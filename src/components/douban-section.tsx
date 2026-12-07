@@ -120,12 +120,14 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
     }
   }, [custom, categories, activeId]);
 
-  // 近一年：2025,2026；「热门」默认中国大陆/中国香港/中国台湾，其余二级分类不区分国家；筛选面板可显式覆盖
+  // 近一年：2025,2026；动漫与综艺不区分国家（按热度随机轮播、按热度排序列表）；
+  // 其余分类「热门」默认中国大陆/中国香港/中国台湾，非「热门」不区分国家；筛选面板可显式覆盖
+  const isGlobalCategory = type === 'anime' || type === 'variety';
   const filterYearRange = yearOptionToRange(filters?.year || '') || '2025,2026';
   const filterGenre = filters?.genre || '';
   const filterSort = filters?.sort || 'T';
-  const carouselCountry = filters?.country || 'CN_HK_TW';
-  const listCountry = filters?.country || (tag === '热门' ? 'CN_HK_TW' : '');
+  const carouselCountry = filters?.country || (isGlobalCategory ? '' : 'CN_HK_TW');
+  const listCountry = filters?.country || (!isGlobalCategory && tag === '热门' ? 'CN_HK_TW' : '');
   const hasExplicitFilter = Boolean(filters?.country || filters?.year || filters?.genre || (filters?.sort && filters.sort !== 'T'));
 
   const shortSourcesKey = type === 'short' ? shortSources.map((s) => s.key).join(',') : '';
