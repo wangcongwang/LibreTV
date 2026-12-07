@@ -7,6 +7,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,6 +20,10 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.media.AudioAttributes;
+import android.media.AudioFormat;
+import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -89,6 +94,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "libretv_settings";
     private static final String TAG = "LibreTV";
     private static final String KEY_URL = "server_url";
+    private static final String KEY_HUAWEI_GUIDED = "huawei_startup_guided";
     private static final String CLOUD_PASSWORD = "__PASSWORD__";
 
     private WebView web;
@@ -1086,27 +1092,76 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 Log.w(TAG, "申请通知权限失败: " + e.getMessage());
             }
+            boolean askedBattery = false;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !batteryOptRequested) {
-                Runnable askBattery = () -> {
-                    try {
-                        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-                        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                    askedBattery = true;
+                    Runnable askBattery = () -> {
+                        try {
                             batteryOptRequested = true;
                             Intent opt = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                             opt.setData(Uri.parse("package:" + getPackageName()));
                             startActivity(opt);
+                        } catch (Exception e) {
+                            Log.w(TAG, "申请电池优化白名单失败: " + e.getMessage());
                         }
-                    } catch (Exception e) {
-                        Log.w(TAG, "申请电池优化白名单失败: " + e.getMessage());
+                    };
+                    if (requestedNotify) {
+                        new Handler(Looper.getMainLooper()).postDelayed(askBattery, 600);
+                    } else {
+                        askBattery.run();
                     }
-                };
-                if (requestedNotify) {
-                    new Handler(Looper.getMainLooper()).postDelayed(askBattery, 600);
-                } else {
-                    askBattery.run();
                 }
             }
+            if (isHuaweiOrHonor() && !getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_HUAWEI_GUIDED, false)) {
+                int delay = (requestedNotify || askedBattery) ? 900 : 100;
+                new Handler(Looper.getMainLooper()).postDelayed(this::showHuaweiStartupGuide, delay);
+            }
         });
+    }
+
+    private boolean isHuaweiOrHonor() {
+        String m = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase();
+        String b = Build.BRAND == null ? "" : Build.BRAND.toLowerCase();
+        return m.contains("huawei") || m.contains("honor") || b.contains("huawei") || b.contains("honor");
+    }
+
+    private void showHuaweiStartupGuide() {
+        if (isFinishing()) return;
+        SharedPreferences sp = getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (sp.getBoolean(KEY_HUAWEI_GUIDED, false)) return;
+        new AlertDialog.Builder(this)
+                .setTitle("保持后台投屏不断流")
+                .setMessage("检测到华为/鸿蒙系统，为防止切后台或息屏后投屏卡住，请在「应用启动管理」中关闭「影小集」的自动管理，并开启「允许后台活动」。")
+                .setPositiveButton("去设置", (d, w) -> {
+                    sp.edit().putBoolean(KEY_HUAWEI_GUIDED, true).apply();
+                    openHuaweiStartupManager();
+                })
+                .setNegativeButton("不再提示", (d, w) -> sp.edit().putBoolean(KEY_HUAWEI_GUIDED, true).apply())
+                .show();
+    }
+
+    private void openHuaweiStartupManager() {
+        String[][] targets = new String[][]{
+                {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+                {"com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+        };
+        for (String[] pair : targets) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new ComponentName(pair[0], pair[1]));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return;
+            } catch (Exception ignored) { }
+        }
+        try {
+            Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            fallback.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(fallback);
+        } catch (Exception ignored) { }
     }
 
     private void stopCastKeepAlive() {
@@ -1138,6 +1193,9 @@ public class MainActivity extends Activity {
         private PowerManager.WakeLock wakeLock;
         private WifiManager.WifiLock wifiLock;
         private MediaSession mediaSession;
+        private AudioTrack silentAudioTrack;
+        private Thread silentAudioThread;
+        private volatile boolean keepSilentAudio = false;
 
         @Override
         public IBinder onBind(Intent intent) {
@@ -1152,6 +1210,7 @@ public class MainActivity extends Activity {
         @Override
         public int onStartCommand(Intent intent, int flags, int startId) {
             if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+                stopSilentAudio();
                 releaseMediaSession();
                 releaseLocks();
                 closeCastProxy();
@@ -1214,7 +1273,75 @@ public class MainActivity extends Activity {
                 }
             }
             acquireLocks();
+            startSilentAudio();
             return START_STICKY;
+        }
+
+        /** 静音 AudioTrack 保活：不申请音频焦点、零音量输出，使鸿蒙等系统识别为真实后台媒体进程从而免于墓碑冻结 */
+        @SuppressWarnings("deprecation")
+        private synchronized void startSilentAudio() {
+            if (keepSilentAudio && silentAudioThread != null && silentAudioThread.isAlive()) return;
+            try {
+                int sampleRate = 8000;
+                int minBuf = AudioTrack.getMinBufferSize(
+                        sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
+                if (minBuf <= 0) minBuf = 1024;
+                final int bufSize = Math.max(minBuf, 1600);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    silentAudioTrack = new AudioTrack(
+                            new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                    .build(),
+                            new AudioFormat.Builder()
+                                    .setSampleRate(sampleRate)
+                                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                    .build(),
+                            bufSize,
+                            AudioTrack.MODE_STREAM,
+                            AudioManager.AUDIO_SESSION_ID_GENERATE);
+                    silentAudioTrack.setVolume(0f);
+                } else {
+                    silentAudioTrack = new AudioTrack(
+                            AudioManager.STREAM_MUSIC, sampleRate,
+                            AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                            bufSize, AudioTrack.MODE_STREAM);
+                    silentAudioTrack.setStereoVolume(0f, 0f);
+                }
+                silentAudioTrack.play();
+                keepSilentAudio = true;
+                silentAudioThread = new Thread(() -> {
+                    byte[] zeros = new byte[bufSize];
+                    while (keepSilentAudio && silentAudioTrack != null) {
+                        try {
+                            int written = silentAudioTrack.write(zeros, 0, zeros.length);
+                            if (written < 0) break;
+                        } catch (Throwable t) {
+                            break;
+                        }
+                    }
+                }, "libretv-silent-keepalive");
+                silentAudioThread.setDaemon(true);
+                silentAudioThread.start();
+            } catch (Throwable t) {
+                Log.w(TAG, "启动静音保活失败: " + t.getMessage());
+                stopSilentAudio();
+            }
+        }
+
+        private synchronized void stopSilentAudio() {
+            keepSilentAudio = false;
+            if (silentAudioThread != null) {
+                silentAudioThread.interrupt();
+                silentAudioThread = null;
+            }
+            if (silentAudioTrack != null) {
+                try { silentAudioTrack.pause(); } catch (Throwable ignored) { }
+                try { silentAudioTrack.flush(); } catch (Throwable ignored) { }
+                try { silentAudioTrack.release(); } catch (Throwable ignored) { }
+                silentAudioTrack = null;
+            }
         }
 
         private void ensureMediaSession(String title) {
@@ -1300,6 +1427,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void onDestroy() {
+            stopSilentAudio();
             releaseMediaSession();
             releaseLocks();
             closeCastProxy();

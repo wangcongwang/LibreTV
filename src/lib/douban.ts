@@ -113,10 +113,18 @@ export async function fetchDoubanRecommend(
             ? '电视剧'
             : '电影';
     parts.push(`tags=${encodeURIComponent(baseTag)}`);
-    if (country) parts.push(`countries=${encodeURIComponent(country)}`);
-    if (genre) parts.push(`genres=${encodeURIComponent(genre)}`);
+    const effectiveCountry = country || (tag === '国产动画' ? '中国大陆' : '');
+    if (effectiveCountry) parts.push(`countries=${encodeURIComponent(effectiveCountry)}`);
+    const skipGenreTags = new Set(['热门', '最新', '豆瓣高分', '冷门佳片', '华语', '国产剧', '动画', '日本动画', '国产动画', '综艺', '电影', '电视剧']);
+    const effectiveGenre = genre || (!skipGenreTags.has(tag) ? tag : '');
+    if (effectiveGenre) parts.push(`genres=${encodeURIComponent(effectiveGenre)}`);
     if (yearRange) parts.push(`year_range=${encodeURIComponent(yearRange)}`);
     raw = (await fetchDoubanNewSearch([parts.join('&')], pageStart, sort)) ?? [];
+    if (raw.length === 0 && pageStart === 0 && yearRange === '2026,2026') {
+      const fallbackParts = parts.filter((p) => !p.startsWith('year_range='));
+      fallbackParts.push(`year_range=${encodeURIComponent('2025,2026')}`);
+      raw = (await fetchDoubanNewSearch([fallbackParts.join('&')], pageStart, sort)) ?? [];
+    }
   } else {
     const mappedQueries = NEW_SEARCH_TAG_PARAMS[tag];
     if (mappedQueries) {

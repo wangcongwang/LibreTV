@@ -66,6 +66,28 @@ function HomeContent() {
   /** 流式搜索中已结算的源（data 就绪前用于增量渲染） */
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const filterPanelRef = useRef<HTMLDivElement>(null);
+
+  // 筛选面板失去焦点（点击面板外部或按 Esc）自动收起
+  useEffect(() => {
+    if (!filterOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (filterPanelRef.current?.contains(target)) return;
+      if (target.closest('[data-filter-trigger="true"]')) return;
+      setFilterOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilterOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [filterOpen]);
 
   // URL 驱动搜索：?s= 变化时回填输入框
   useEffect(() => {
@@ -226,7 +248,7 @@ function HomeContent() {
 
         {filterOpen && (
           <section className="flex justify-center mb-3">
-            <div className="w-full max-w-2xl rounded-2xl border border-line bg-surface-raised p-3.5 shadow-lg space-y-3 animate-fade-in">
+            <div ref={filterPanelRef} className="w-full max-w-2xl rounded-2xl border border-line bg-surface-raised p-3.5 shadow-lg space-y-3 animate-fade-in">
               <FilterRow label="分类">
                 {CATEGORY_OPTIONS.map((opt) => (
                   <FilterPill

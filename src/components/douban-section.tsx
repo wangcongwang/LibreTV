@@ -93,22 +93,24 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
     }
   }, [custom, categories, activeId]);
 
-  const filterCountry = filters?.country || '';
-  const filterYearRange = yearOptionToRange(filters?.year || '');
+  // 默认推荐为中国大陆近半年（2026）热度最大（sort=T）；用户在筛选面板主动选其他条件时可覆盖
+  const filterCountry = filters?.country || '中国大陆';
+  const filterYearRange = yearOptionToRange(filters?.year || '') || '2026,2026';
   const filterGenre = filters?.genre || '';
   const filterSort = filters?.sort || 'T';
-  const hasDoubanFilters = Boolean(filterCountry || filterYearRange || filterGenre || filterSort !== 'T');
+  const hasExplicitFilter = Boolean(filters?.country || filters?.year || filters?.genre || (filters?.sort && filters.sort !== 'T'));
 
   const shortSourcesKey = type === 'short' ? shortSources.map((s) => s.key).join(',') : '';
 
-  // 当前分类热播剧轮播图数据（独立缓存，切换二级分类时不丢失）
+  // 当前分类热播剧轮播图数据（中国大陆近半年热度最高，独立缓存）
   const carouselQuery = useQuery({
-    queryKey: ['douban-carousel', type, shortSourcesKey, yellowFilter],
+    queryKey: ['douban-carousel', type, shortSourcesKey, yellowFilter, filterCountry, filterYearRange, filterGenre, filterSort],
     queryFn: ({ signal }) => {
-      if (type === 'short') return api.shortDrama(shortSources, '热门', 1, yellowFilter, signal);
-      if (type === 'anime') return api.douban('tv', '日本动画', 0, 8, signal);
-      if (type === 'variety') return api.douban('tv', '综艺', 0, 8, signal);
-      return api.douban(type, '热门', 0, 8, signal);
+      const doubanFilters = { country: filterCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort };
+      if (type === 'short' && !hasExplicitFilter) return api.shortDrama(shortSources, '热门', 1, yellowFilter, signal);
+      if (type === 'anime') return api.douban('tv', '国产动画', 0, 8, signal, doubanFilters);
+      if (type === 'variety') return api.douban('tv', '综艺', 0, 8, signal, doubanFilters);
+      return api.douban(type === 'short' ? 'tv' : type, '热门', 0, 8, signal, doubanFilters);
     },
     staleTime: 5 * 60_000,
     retry: false,
@@ -128,10 +130,8 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
     ],
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => {
-      const doubanFilters = hasDoubanFilters
-        ? { country: filterCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort }
-        : undefined;
-      if (type === 'short' && !hasDoubanFilters) {
+      const doubanFilters = { country: filterCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort };
+      if (type === 'short' && !hasExplicitFilter) {
         const page = Math.floor(pageParam / RECOMMEND_PAGE_SIZE) + 1;
         return api.shortDrama(shortSources, tag, page, yellowFilter, signal);
       }
@@ -350,7 +350,7 @@ function CategoryCarousel({
 
   if (loading && items.length === 0) {
     return (
-      <div className="mb-3 rounded-2xl bg-chip animate-pulse h-36 sm:h-48 w-full" />
+      <div className={cn('mb-3 rounded-2xl bg-chip animate-pulse w-full', isTv ? 'h-80' : 'h-56 sm:h-72 md:h-80 lg:h-[360px]')} />
     );
   }
   if (items.length === 0) return null;
@@ -370,8 +370,8 @@ function CategoryCarousel({
   return (
     <div
       className={cn(
-        'relative mb-3 rounded-2xl overflow-hidden border border-line/60 bg-surface-raised select-none cursor-pointer group',
-        isTv ? 'h-56' : 'h-36 sm:h-48'
+        'relative mb-3 rounded-2xl overflow-hidden border border-line/60 bg-black select-none cursor-pointer group',
+        isTv ? 'h-80' : 'h-56 sm:h-72 md:h-80 lg:h-[360px]'
       )}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -393,59 +393,45 @@ function CategoryCarousel({
       role="region"
       aria-label={`${categoryLabel}热播推荐轮播`}
     >
-      {/* 模糊背景图 */}
+      {/* 大屏幕高清全幅轮播背景图 */}
       {active.cover && (
         <SmartImage
           key={active.id}
           url={active.cover}
           mode={imageProxyMode}
           customProxy={customImageProxy}
-          alt=""
-          className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-45 transition-opacity duration-500"
+          alt={active.title}
+          className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+          loading="eager"
         />
       )}
       <div
         aria-hidden
-        className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/30"
+        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15"
       />
 
-      {/* 主体内容：海报 + 标题 + 评分 + 立即前往 */}
-      <div className="relative z-10 h-full flex items-center gap-3.5 sm:gap-5 px-4 sm:px-6 py-3">
-        {active.cover && (
-          <div className="h-full aspect-[2/3] rounded-xl overflow-hidden bg-chip shadow-xl shrink-0 border border-white/10">
-            <SmartImage
-              key={`poster-${active.id}`}
-              url={active.cover}
-              mode={imageProxyMode}
-              customProxy={customImageProxy}
-              alt={active.title}
-              className="w-full h-full object-cover"
-              loading="eager"
-            />
-          </div>
-        )}
-        <div className="min-w-0 flex-1 flex flex-col justify-center gap-1.5 sm:gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent/90 text-on-accent text-[10px] sm:text-xs font-semibold">
-              热播{categoryLabel}
+      {/* 底部信息叠加层：分类标签 + 评分 + 大标题 + 立即前往 */}
+      <div className="relative z-10 h-full flex flex-col justify-end p-4 sm:p-6 md:p-8">
+        <div className="flex items-center gap-2 flex-wrap mb-1.5 sm:mb-2">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-accent text-on-accent text-[11px] sm:text-xs font-semibold shadow">
+            热播{categoryLabel}
+          </span>
+          {active.rating && (
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-black/60 text-amber-300 text-[11px] sm:text-xs font-medium backdrop-blur">
+              ★ {active.rating}
             </span>
-            {active.rating && (
-              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-black/50 text-amber-300 text-[10px] sm:text-xs font-medium">
-                ★ {active.rating}
-              </span>
-            )}
-          </div>
-          <h3 className="text-base sm:text-xl font-bold text-white line-clamp-2 leading-snug">
+          )}
+        </div>
+        <div className="flex items-end justify-between gap-3">
+          <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight drop-shadow">
             {active.title}
           </h3>
-          <div>
-            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium backdrop-blur transition-colors">
-              立即前往
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-              </svg>
-            </span>
-          </div>
+          <span className="shrink-0 inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-accent text-on-accent text-xs sm:text-sm font-semibold shadow-lg transition-transform group-hover:translate-x-0.5">
+            立即前往
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </span>
         </div>
       </div>
 
