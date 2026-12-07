@@ -97,11 +97,24 @@ export async function POST(req: Request) {
     ).map(({ typeName: _t, ...rest }) => rest);
   }
 
-  // 若采集站无结果或未配置，兜底走豆瓣短剧推荐
+  // 若采集站无结果或未配置，兜底走豆瓣对应题材推荐，确保短剧每个二级分类都有内容
   if (items.length === 0) {
+    const shortGenreMap: Record<string, string> = {
+      逆袭: '剧情',
+      甜宠: '爱情',
+      古装: '古装',
+      都市: '爱情',
+      悬疑: '悬疑',
+      战神: '动作',
+      重生: '奇幻',
+    };
     try {
-      const doubanTag = tag && tag !== '热门' ? `短剧` : '短剧';
-      items = await fetchDoubanRecommend('tv', doubanTag, (page - 1) * 24, 24);
+      const genre = tag !== '热门' ? shortGenreMap[tag] || '' : '';
+      items = await fetchDoubanRecommend('tv', '热门', (page - 1) * 24, 24, {
+        genre,
+        yearRange: '2025,2026',
+        sort: 'T',
+      });
     } catch {
       items = [];
     }

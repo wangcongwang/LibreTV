@@ -227,12 +227,28 @@ export async function fetchDoubanRecommend(
       raw = await runQuery('2025,2026');
     }
 
-    // 兜底：若 new_search_subjects 仍返回空，回退到旧版 search_subjects
+    // 兜底 1：若近一年/两年内无结果（如「经典」「访谈」等标签），放宽年份限制再查一次
+    if (raw.length === 0 && pageStart === 0 && yearRange) {
+      raw = await runQuery('');
+    }
+
+    // 兜底 2：若 new_search_subjects 仍返回空，回退到预设多候选或旧版 search_subjects
+    if (raw.length === 0 && pageStart === 0) {
+      const mapped = NEW_SEARCH_TAG_PARAMS[tag];
+      if (mapped) {
+        raw = (await fetchDoubanNewSearch(mapped, pageStart, sort)) ?? [];
+      }
+    }
     if (raw.length === 0 && pageStart === 0) {
       const fallbackTag = isAnimeTag && tag === '动画' ? '日本动画' : tag;
       const target = `${DOUBAN_API}?type=${type}&tag=${encodeURIComponent(fallbackTag)}&sort=recommend&page_limit=${pageSize}&page_start=${pageStart}`;
       const data = await fetchDoubanJson<{ subjects?: DoubanRawSubject[] }>(target);
       if (data?.subjects && data.subjects.length > 0) raw = data.subjects;
+    }
+    // 兜底 3：确保任何二级分类都不为空，回退到所属一级大类热门
+    if (raw.length === 0 && pageStart === 0) {
+      const broadTag = isAnimeTag ? '动漫' : baseTag;
+      raw = (await fetchDoubanNewSearch([`tags=${encodeURIComponent(broadTag)}`], 0, sort)) ?? [];
     }
   } else {
     const mappedQueries = NEW_SEARCH_TAG_PARAMS[tag];
