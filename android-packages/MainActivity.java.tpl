@@ -38,6 +38,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -171,33 +172,52 @@ public class MainActivity extends Activity {
         root.addView(web);
         web.addJavascriptInterface(new LibreCastBridge(), "LibreCast");
 
-        // 启动过渡遮罩：在页面首帧就绪前展示品牌与加载提示，避免黑屏/白屏等待
-        LinearLayout splash = new LinearLayout(this);
-        splash.setOrientation(LinearLayout.VERTICAL);
-        splash.setGravity(Gravity.CENTER);
+        // 启动过渡遮罩：背景图 + 黑色半透明遮罩 + MY Logo 图标与加载提示
+        FrameLayout splash = new FrameLayout(this);
         splash.setBackgroundColor(bgColor);
-        TextView brand = new TextView(this);
-        brand.setText("MY TV");
-        brand.setTextSize(28);
-        brand.setTextColor(Color.parseColor("#00b8e6"));
-        brand.setGravity(Gravity.CENTER);
-        splash.addView(brand);
+
+        int splashBgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
+        if (splashBgId != 0) {
+            ImageView bgView = new ImageView(this);
+            bgView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            bgView.setImageResource(splashBgId);
+            splash.addView(bgView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        View dimOverlay = new View(this);
+        dimOverlay.setBackgroundColor(Color.parseColor("#88000000"));
+        splash.addView(dimOverlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        LinearLayout splashCenter = new LinearLayout(this);
+        splashCenter.setOrientation(LinearLayout.VERTICAL);
+        splashCenter.setGravity(Gravity.CENTER);
+        float density = getResources().getDisplayMetrics().density;
+        int logoPx = Math.round(92 * density);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        logo.setLayoutParams(new LinearLayout.LayoutParams(logoPx, logoPx));
+        splashCenter.addView(logo);
         ProgressBar spinner = new ProgressBar(this);
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sp.topMargin = 32;
+        sp.topMargin = Math.round(20 * density);
         spinner.setLayoutParams(sp);
-        splash.addView(spinner);
+        splashCenter.addView(spinner);
         TextView tip = new TextView(this);
         tip.setText("正在连接...");
         tip.setTextSize(13);
-        tip.setTextColor(Color.parseColor("#8599b2"));
+        tip.setTextColor(Color.parseColor("#D0DCEB"));
         tip.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tp.topMargin = 18;
+        tp.topMargin = Math.round(10 * density);
         tip.setLayoutParams(tp);
-        splash.addView(tip);
+        splashCenter.addView(tip);
+        splash.addView(splashCenter, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         splashView = splash;
         root.addView(splashView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));

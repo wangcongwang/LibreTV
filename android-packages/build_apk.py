@@ -33,7 +33,7 @@ CLOUD_PASSWORD = os.environ.get("LIBRETV_CLOUD_PASSWORD", "ltv-20314d2da63d67a20
 CLOUD_URL = os.environ.get("LIBRETV_CLOUD_URL", "").strip()
 
 VARIANTS = {
-    "phone": {"pkg": "com.libretv.phone", "label": "MY TV 手机", "tv": False},
+    "phone": {"pkg": "com.libretv.phone", "label": "MY TV", "tv": False},
     "tv": {"pkg": "com.libretv.tv", "label": "MY TV", "tv": True},
 }
 
@@ -400,6 +400,16 @@ def build_variant(name: str, cfg: dict, default_url: str) -> Path:
     )
     (values / "styles.xml").write_text(STYLES, encoding="utf-8")
     make_icons(res)
+    for bg_candidate in (
+        ROOT / "splash_bg.jpg",
+        ROOT / "splash_bg.png",
+        ROOT.parent / "public" / "splash_bg.jpg",
+    ):
+        if bg_candidate.exists():
+            drawable_dir = res / "drawable"
+            drawable_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(bg_candidate, drawable_dir / "splash_bg.jpg")
+            break
     (src / "MainActivity.java").write_text(
         MAIN_ACTIVITY.replace("__PKG__", pkg).replace("__PASSWORD__", CLOUD_PASSWORD),
         encoding="utf-8",

@@ -71,15 +71,33 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         view.wantsLayer = true
         view.layer?.backgroundColor = NSColor(calibratedRed: 11/255.0, green: 16/255.0, blue: 26/255.0, alpha: 1.0).cgColor
 
+        if let bgPath = Bundle.main.path(forResource: "splash_bg", ofType: "jpg"),
+           let bgImg = NSImage(contentsOfFile: bgPath) {
+            let bgView = NSImageView(frame: frame)
+            bgView.autoresizingMask = [.width, .height]
+            bgView.imageScaling = .scaleAxesIndependently
+            bgView.image = bgImg
+            view.addSubview(bgView)
+        }
+
+        let dim = NSView(frame: frame)
+        dim.autoresizingMask = [.width, .height]
+        dim.wantsLayer = true
+        dim.layer?.backgroundColor = NSColor(white: 0, alpha: 0.55).cgColor
+        view.addSubview(dim)
+
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .centerX
-        stack.spacing = 12
+        stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
 
-        let titleLabel = NSTextField(labelWithString: "MY TV")
-        titleLabel.font = NSFont.systemFont(ofSize: 32, weight: .bold)
-        titleLabel.textColor = NSColor(calibratedRed: 0.0, green: 184/255.0, blue: 230/255.0, alpha: 1.0)
+        let logoView = NSImageView()
+        logoView.image = NSApp.applicationIconImage
+        logoView.imageScaling = .scaleProportionallyUpOrDown
+        logoView.translatesAutoresizingMaskIntoConstraints = false
+        logoView.widthAnchor.constraint(equalToConstant: 88).isActive = true
+        logoView.heightAnchor.constraint(equalToConstant: 88).isActive = true
 
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
@@ -88,9 +106,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
 
         let tipLabel = NSTextField(labelWithString: "正在连接...")
         tipLabel.font = NSFont.systemFont(ofSize: 13)
-        tipLabel.textColor = NSColor(calibratedRed: 133/255.0, green: 153/255.0, blue: 178/255.0, alpha: 1.0)
+        tipLabel.textColor = NSColor(calibratedRed: 208/255.0, green: 220/255.0, blue: 235/255.0, alpha: 1.0)
 
-        stack.addArrangedSubview(titleLabel)
+        stack.addArrangedSubview(logoView)
         stack.addArrangedSubview(spinner)
         stack.addArrangedSubview(tipLabel)
 
