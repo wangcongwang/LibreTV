@@ -17,6 +17,17 @@ import { EmptyState } from '@/components/states';
 import { Icon } from '@/components/icon';
 import { SiteFooter } from '@/components/site-footer';
 import { useTvMode } from '@/lib/tv-mode';
+import {
+  CATEGORY_OPTIONS,
+  COUNTRY_OPTIONS,
+  DEFAULT_HOME_FILTERS,
+  GENRE_OPTIONS,
+  SORT_OPTIONS,
+  YEAR_OPTIONS,
+  countActiveFilters,
+  matchesSearchFilters,
+  type HomeFilters,
+} from '@/lib/home-filters';
 
 /**
  * 首页：搜索（URL ?s= 驱动，可后退/分享）+ 豆瓣推荐。
@@ -39,6 +50,9 @@ function HomeContent() {
   const router = useRouter();
   const { toast } = useToast();
   const urlQuery = searchParams.get('s') || '';
+  const [filters, setFilters] = useState<HomeFilters>(DEFAULT_HOME_FILTERS);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const activeFilterCount = useMemo(() => countActiveFilters(filters), [filters]);
   // 精确订阅所需字段（对齐 live 页的做法）：搜索流式期间逐源写健康度、
   // 打开设置抽屉/历史面板等无关 store 变化，都不应触发首页整树重渲染
   const customAPIs = useAppStore((s) => s.customAPIs);
@@ -168,13 +182,17 @@ function HomeContent() {
     () => searchQuery.data?.list ?? (isSearching ? streamedList : []),
     [searchQuery.data, isSearching, streamedList]
   );
+  const filteredList = useMemo(
+    () => (activeFilterCount > 0 ? list.filter((item) => matchesSearchFilters(item, filters)) : list),
+    [list, filters, activeFilterCount]
+  );
   const failures =
     searchQuery.data?.failures ??
     streamedOutcomes
       .filter((o) => !o.ok)
       .map((o) => ({ sourceKey: o.sourceKey, error: o.error || '请求失败', timedOut: o.timedOut }));
   // 跨源同名聚合：同名影片合并为一张卡片，展开后可选择具体来源
-  const groups = useMemo(() => aggregateResults(list), [list]);
+  const groups = useMemo(() => aggregateResults(filteredList), [filteredList]);
 
   // 分批渲染：新一次搜索（groups 变化）时重置回首批
   const [visibleCount, setVisibleCount] = useState(RESULT_PAGE_SIZE);
@@ -198,95 +216,209 @@ function HomeContent() {
           />
         )}
 
-        {/* 搜索区：App 式紧凑圆角搜索条 */}
+        {/* 搜索区：App 式紧凑圆角搜索条 + 筛选按钮 */}
         <section className="flex flex-col items-center mb-3 sm:mb-5">
           <h1 className="sr-only">LibreTV 视频搜索</h1>
-          <div ref={searchHistory.containerRef} className="relative w-full max-w-2xl">
-            <form
-              className="w-full"
-              onSubmit={(e) => {
-                e.preventDefault();
-                runSearch(input);
-              }}
-            >
-              {/* 隐藏提交按钮：确保移动端软键盘“搜索”键在无可见按钮时也能正常触发表单提交 */}
-              <button type="submit" className="sr-only" aria-hidden="true" tabIndex={-1}>
-                搜索
-              </button>
-              <div
-                className={cn(
-                  'flex items-center min-h-10 sm:min-h-11 pl-3.5 pr-2 gap-2 border',
-                  'transition-[background-color,border-color,border-radius] duration-200',
-                  searchHistory.visible
-                    ? 'rounded-t-2xl rounded-b-none border-accent border-b-line bg-surface-raised'
-                    : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
-                )}
+          <div className="flex items-center gap-2 w-full max-w-2xl">
+            <div ref={searchHistory.containerRef} className="relative flex-1 min-w-0">
+              <form
+                className="w-full"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runSearch(input);
+                }}
               >
-                <Icon name="search" className="w-4 h-4 text-faint shrink-0" />
-                <input
-                  ref={inputRef}
-                  type="search"
-                  enterKeyHint="search"
-                  className="flex-1 min-w-0 py-1.5 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
-                  placeholder="搜索电影、剧集、短剧、动漫、综艺..."
-                  value={input}
-                  maxLength={100}
-                  onChange={(e) => {
-                    setInput(e.target.value);
-                    searchHistory.resetActive();
-                  }}
-                  onFocus={searchHistory.onFocus}
-                  onKeyDown={(e) => {
-                    searchHistory.onKeyDown(e, pickHistory);
-                    if (
-                      e.key === 'Enter' &&
-                      !e.nativeEvent.isComposing &&
-                      (!searchHistory.visible || searchHistory.activeIndex < 0)
-                    ) {
-                      e.preventDefault();
-                      runSearch(input);
+                {/* 隐藏提交按钮：确保移动端软键盘“搜索”键在无可见按钮时也能正常触发表单提交 */}
+                <button type="submit" className="sr-only" aria-hidden="true" tabIndex={-1}>
+                  搜索
+                </button>
+                <div
+                  className={cn(
+                    'flex items-center min-h-10 sm:min-h-11 pl-3.5 pr-2 gap-2 border',
+                    'transition-[background-color,border-color,border-radius] duration-200',
+                    searchHistory.visible
+                      ? 'rounded-t-2xl rounded-b-none border-accent border-b-line bg-surface-raised'
+                      : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
+                  )}
+                >
+                  <Icon name="search" className="w-4 h-4 text-faint shrink-0" />
+                  <input
+                    ref={inputRef}
+                    type="search"
+                    enterKeyHint="search"
+                    className="flex-1 min-w-0 py-1.5 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+                    placeholder="搜索电影、剧集、短剧、动漫、综艺..."
+                    value={input}
+                    maxLength={100}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      searchHistory.resetActive();
+                    }}
+                    onFocus={searchHistory.onFocus}
+                    onKeyDown={(e) => {
+                      searchHistory.onKeyDown(e, pickHistory);
+                      if (
+                        e.key === 'Enter' &&
+                        !e.nativeEvent.isComposing &&
+                        (!searchHistory.visible || searchHistory.activeIndex < 0)
+                      ) {
+                        e.preventDefault();
+                        runSearch(input);
+                      }
+                    }}
+                    role="combobox"
+                    aria-label="搜索影片"
+                    aria-expanded={searchHistory.visible}
+                    aria-controls="home-search-history"
+                    aria-autocomplete="list"
+                    aria-activedescendant={
+                      searchHistory.visible && searchHistory.activeIndex >= 0
+                        ? `home-search-history-${searchHistory.activeIndex}`
+                        : undefined
                     }
-                  }}
-                  role="combobox"
-                  aria-label="搜索影片"
-                  aria-expanded={searchHistory.visible}
-                  aria-controls="home-search-history"
-                  aria-autocomplete="list"
-                  aria-activedescendant={
-                    searchHistory.visible && searchHistory.activeIndex >= 0
-                      ? `home-search-history-${searchHistory.activeIndex}`
-                      : undefined
-                  }
+                  />
+                  {input && (
+                    <button
+                      type="button"
+                      className="shrink-0 p-1.5 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
+                      onClick={() => {
+                        setInput('');
+                        searchHistory.resetActive();
+                        inputRef.current?.focus();
+                      }}
+                      aria-label="清空"
+                    >
+                      <Icon name="close" className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {/* 最近搜索：与输入框无缝拼接；浮层不占文档流，出现/消失不会顶动下方内容 */}
+              {searchHistory.visible && (
+                <SearchHistoryDropdown
+                  id="home-search-history"
+                  matches={searchHistory.matches}
+                  activeIndex={searchHistory.activeIndex}
+                  onPick={pickHistory}
+                  onRemove={searchHistory.remove}
+                  onClearAll={searchHistory.clearAll}
                 />
-                {input && (
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setFilterOpen((v) => !v)}
+              aria-expanded={filterOpen}
+              className={cn(
+                'shrink-0 inline-flex items-center gap-1.5 min-h-10 sm:min-h-11 px-3.5 rounded-full border text-xs sm:text-sm font-medium transition-colors',
+                filterOpen || activeFilterCount > 0
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-line bg-chip/90 text-muted hover:text-content hover:bg-hover'
+              )}
+            >
+              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+              </svg>
+              <span>筛选</span>
+              {activeFilterCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold leading-none">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {filterOpen && (
+            <div className="w-full max-w-2xl mt-2.5 rounded-2xl border border-line bg-surface-raised p-3.5 shadow-lg space-y-3 animate-fade-in">
+              <FilterRow label="分类">
+                {CATEGORY_OPTIONS.map((opt) => (
+                  <FilterPill
+                    key={opt.value || 'all'}
+                    active={filters.category === opt.value}
+                    onClick={() => setFilters((prev) => ({ ...prev, category: opt.value }))}
+                  >
+                    {opt.label}
+                  </FilterPill>
+                ))}
+              </FilterRow>
+
+              <FilterRow label="上映时间">
+                {YEAR_OPTIONS.map((opt) => (
+                  <FilterPill
+                    key={opt.value || 'all'}
+                    active={filters.year === opt.value}
+                    onClick={() => setFilters((prev) => ({ ...prev, year: opt.value }))}
+                  >
+                    {opt.label}
+                  </FilterPill>
+                ))}
+              </FilterRow>
+
+              <FilterRow label="国家地区">
+                {COUNTRY_OPTIONS.map((opt) => (
+                  <FilterPill
+                    key={opt.value || 'all'}
+                    active={filters.country === opt.value}
+                    onClick={() => setFilters((prev) => ({ ...prev, country: opt.value }))}
+                  >
+                    {opt.label}
+                  </FilterPill>
+                ))}
+              </FilterRow>
+
+              <FilterRow label="题材">
+                {GENRE_OPTIONS.map((g) => (
+                  <FilterPill
+                    key={g || 'all'}
+                    active={filters.genre === g}
+                    onClick={() => setFilters((prev) => ({ ...prev, genre: g }))}
+                  >
+                    {g || '全部'}
+                  </FilterPill>
+                ))}
+              </FilterRow>
+
+              {!urlQuery && (
+                <FilterRow label="排序">
+                  {SORT_OPTIONS.map((opt) => (
+                    <FilterPill
+                      key={opt.value}
+                      active={filters.sort === opt.value}
+                      onClick={() => setFilters((prev) => ({ ...prev, sort: opt.value }))}
+                    >
+                      {opt.label}
+                    </FilterPill>
+                  ))}
+                </FilterRow>
+              )}
+
+              <div className="flex items-center justify-between pt-1 border-t border-line/60">
+                <span className="text-[11px] text-faint">
+                  {activeFilterCount > 0 ? `已选 ${activeFilterCount} 项筛选条件` : '选择上映时间、国家或分类进行筛选'}
+                </span>
+                <div className="flex items-center gap-2">
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm !text-xs"
+                      onClick={() => setFilters(DEFAULT_HOME_FILTERS)}
+                    >
+                      重置
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className="shrink-0 p-1.5 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
-                    onClick={() => {
-                      setInput('');
-                      searchHistory.resetActive();
-                      inputRef.current?.focus();
-                    }}
-                    aria-label="清空"
+                    className="btn-primary btn-sm !text-xs"
+                    onClick={() => setFilterOpen(false)}
                   >
-                    <Icon name="close" className="w-4 h-4" />
+                    收起
                   </button>
-                )}
+                </div>
               </div>
-            </form>
-
-            {/* 最近搜索：与输入框无缝拼接；浮层不占文档流，出现/消失不会顶动下方内容 */}
-            {searchHistory.visible && (
-              <SearchHistoryDropdown
-                id="home-search-history"
-                matches={searchHistory.matches}
-                activeIndex={searchHistory.activeIndex}
-                onPick={pickHistory}
-                onRemove={searchHistory.remove}
-                onClearAll={searchHistory.clearAll}
-              />
-            )}
-          </div>
+            </div>
+          )}
         </section>
 
         {/* 搜索结果 */}
@@ -386,6 +518,7 @@ function HomeContent() {
         {/* 首页推荐（有搜索时隐藏） */}
         {!urlQuery && (
           <RecommendSection
+            filters={filters}
             onPick={(title) => {
               setInput(title);
               runSearch(title);
@@ -398,6 +531,40 @@ function HomeContent() {
 
       <DetailModal item={detailItem} onClose={() => setDetailItem(null)} />
     </div>
+  );
+}
+
+function FilterRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2">
+      <span className="shrink-0 w-14 pt-1 text-xs font-medium text-muted">{label}</span>
+      <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function FilterPill({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'shrink-0 px-2.5 py-1 rounded-full text-xs transition-colors',
+        active ? 'bg-accent text-on-accent font-medium' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+      )}
+    >
+      {children}
+    </button>
   );
 }
 

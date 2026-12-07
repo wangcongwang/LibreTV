@@ -14,9 +14,18 @@ export async function GET(req: Request) {
   const tag = (url.searchParams.get('tag') || '热门').slice(0, 20);
   const pageStart = Math.max(0, parseInt(url.searchParams.get('pageStart') || '0', 10) || 0);
   const pageSize = Math.min(50, Math.max(1, parseInt(url.searchParams.get('pageSize') || '25', 10) || 25));
+  const country = (url.searchParams.get('country') || '').slice(0, 20);
+  const yearRange = (url.searchParams.get('yearRange') || '').slice(0, 20);
+  const genre = (url.searchParams.get('genre') || '').slice(0, 20);
+  const sort = (url.searchParams.get('sort') || 'T').slice(0, 4);
 
   try {
-    const items = await fetchDoubanRecommend(type, tag, pageStart, pageSize);
+    const items = await fetchDoubanRecommend(type, tag, pageStart, pageSize, {
+      country,
+      yearRange,
+      genre,
+      sort,
+    });
     return NextResponse.json({ items });
   } catch (err) {
     return NextResponse.json(

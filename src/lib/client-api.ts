@@ -196,8 +196,19 @@ export const api = {
     }
   },
 
-  douban: (type: 'movie' | 'tv', tag: string, pageStart: number, pageSize: number, signal?: AbortSignal) => {
+  douban: (
+    type: 'movie' | 'tv',
+    tag: string,
+    pageStart: number,
+    pageSize: number,
+    signal?: AbortSignal,
+    filters?: { country?: string; yearRange?: string; genre?: string; sort?: string }
+  ) => {
     const sp = new URLSearchParams({ type, tag, pageStart: String(pageStart), pageSize: String(pageSize) });
+    if (filters?.country) sp.set('country', filters.country);
+    if (filters?.yearRange) sp.set('yearRange', filters.yearRange);
+    if (filters?.genre) sp.set('genre', filters.genre);
+    if (filters?.sort && filters.sort !== 'T') sp.set('sort', filters.sort);
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
 

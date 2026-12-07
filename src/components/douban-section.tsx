@@ -18,25 +18,26 @@ import {
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
 import { useTvMode } from '@/lib/tv-mode';
+import { yearOptionToRange, type HomeFilters } from '@/lib/home-filters';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
 /** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），二选一展示 */
-export function RecommendSection({ onPick }: { onPick: (title: string) => void }) {
+export function RecommendSection({ onPick, filters }: { onPick: (title: string) => void; filters?: HomeFilters }) {
   const doubanEnabled = useAppStore((s) => s.doubanEnabled);
   const recommendSource = useAppStore((s) => s.recommendSource);
 
   if (!doubanEnabled) return null;
   if (recommendSource === 'bangumi') return <BangumiView onPick={onPick} />;
   if (recommendSource === 'hot-list') return <HotListView onPick={onPick} />;
-  return <DoubanView onPick={onPick} />;
+  return <DoubanView onPick={onPick} filters={filters} />;
 }
 
 /**
  * 豆瓣推荐：电影 / 剧集 / 短剧 / 动漫 / 综艺 切换 + 标签筛选；
  * 设置里配置了自定义栏目时改为按栏目切换。
  */
-function DoubanView({ onPick }: { onPick: (title: string) => void }) {
+function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filters?: HomeFilters }) {
   const isTv = useTvMode();
   const rawCategories = useAppStore((s) => s.doubanCategories);
   const customAPIs = useAppStore((s) => s.customAPIs);
@@ -60,6 +61,13 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   const [tag, setTag] = useState(first?.tag ?? '热门');
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!custom && filters?.category && filters.category !== type) {
+      setType(filters.category);
+      setTag('热门');
+    }
+  }, [custom, filters?.category, type]);
+
   // 设置里增删/重排栏目后，保证当前选中项仍然有效（失效则回到第一个）
   useEffect(() => {
     if (!custom) {
@@ -74,24 +82,43 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
     }
   }, [custom, categories, activeId]);
 
+  const filterCountry = filters?.country || '';
+  const filterYearRange = yearOptionToRange(filters?.year || '');
+  const filterGenre = filters?.genre || '';
+  const filterSort = filters?.sort || 'T';
+  const hasDoubanFilters = Boolean(filterCountry || filterYearRange || filterGenre || filterSort !== 'T');
+
   const query = useInfiniteQuery({
-    queryKey: ['douban-scroll', type, tag, RECOMMEND_PAGE_SIZE, type === 'short' ? shortSources.map((s) => s.key).join(',') : ''],
+    queryKey: [
+      'douban-scroll',
+      type,
+      tag,
+      RECOMMEND_PAGE_SIZE,
+      type === 'short' ? shortSources.map((s) => s.key).join(',') : '',
+      filterCountry,
+      filterYearRange,
+      filterGenre,
+      filterSort,
+    ],
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => {
-      if (type === 'short') {
+      const doubanFilters = hasDoubanFilters
+        ? { country: filterCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort }
+        : undefined;
+      if (type === 'short' && !hasDoubanFilters) {
         const page = Math.floor(pageParam / RECOMMEND_PAGE_SIZE) + 1;
         return api.shortDrama(shortSources, tag, page, yellowFilter, signal);
       }
       if (type === 'anime') {
-        if (tag === '动画电影') return api.douban('movie', '动画', pageParam, RECOMMEND_PAGE_SIZE, signal);
+        if (tag === '动画电影') return api.douban('movie', '动画', pageParam, RECOMMEND_PAGE_SIZE, signal, doubanFilters);
         const doubanTag = tag === '热门' ? '日本动画' : tag;
-        return api.douban('tv', doubanTag, pageParam, RECOMMEND_PAGE_SIZE, signal);
+        return api.douban('tv', doubanTag, pageParam, RECOMMEND_PAGE_SIZE, signal, doubanFilters);
       }
       if (type === 'variety') {
         const doubanTag = tag === '热门' ? '综艺' : tag;
-        return api.douban('tv', doubanTag, pageParam, RECOMMEND_PAGE_SIZE, signal);
+        return api.douban('tv', doubanTag, pageParam, RECOMMEND_PAGE_SIZE, signal, doubanFilters);
       }
-      return api.douban(type, tag, pageParam, RECOMMEND_PAGE_SIZE, signal);
+      return api.douban(type === 'short' ? 'tv' : type, tag, pageParam, RECOMMEND_PAGE_SIZE, signal, doubanFilters);
     },
     getNextPageParam: (last, pages, offset) => nextRecommendationOffset(last, pages, offset),
     retry: false,

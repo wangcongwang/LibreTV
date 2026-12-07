@@ -21,6 +21,13 @@ interface DoubanRawSubject {
   url?: string;
 }
 
+export interface DoubanFilterOptions {
+  country?: string;
+  yearRange?: string;
+  genre?: string;
+  sort?: string;
+}
+
 /** 豆瓣旧版 search_subjects 仅支持固定几个索引标签；其余二级标签走 new_search_subjects */
 const NEW_SEARCH_TAG_PARAMS: Record<string, string[]> = {
   国产动画: ['tags=动画&countries=中国大陆', 'genres=动画&countries=中国大陆'],
@@ -65,10 +72,11 @@ async function fetchDoubanJson<T>(target: string): Promise<T | undefined> {
 
 async function fetchDoubanNewSearch(
   queryCandidates: string[],
-  pageStart: number
+  pageStart: number,
+  sort = 'T'
 ): Promise<DoubanRawSubject[] | undefined> {
   for (const q of queryCandidates) {
-    const target = `${DOUBAN_NEW_API}?sort=T&range=0,10&${q}&start=${pageStart}`;
+    const target = `${DOUBAN_NEW_API}?sort=${encodeURIComponent(sort)}&range=0,10&${q}&start=${pageStart}`;
     const data = await fetchDoubanJson<{ data?: DoubanRawSubject[] }>(target);
     if (data?.data && data.data.length > 0) return data.data;
   }
@@ -79,32 +87,56 @@ export async function fetchDoubanRecommend(
   type: 'movie' | 'tv',
   tag: string,
   pageStart: number,
-  pageSize: number
+  pageSize: number,
+  filters?: DoubanFilterOptions
 ): Promise<DoubanItem[]> {
-  const cacheKey = `douban:${type}:${tag}:${pageStart}:${pageSize}`;
+  const country = filters?.country?.trim() || '';
+  const yearRange = filters?.yearRange?.trim() || '';
+  const genre = filters?.genre?.trim() || '';
+  const sort = filters?.sort && ['T', 'R', 'S'].includes(filters.sort) ? filters.sort : 'T';
+  const hasFilters = Boolean(country || yearRange || genre || sort !== 'T');
+
+  const cacheKey = `douban:${type}:${tag}:${pageStart}:${pageSize}:${country}:${yearRange}:${genre}:${sort}`;
   const cached = getCache<DoubanItem[]>(cacheKey);
   if (cached) return cached;
 
   let raw: DoubanRawSubject[] | undefined;
 
-  const mappedQueries = NEW_SEARCH_TAG_PARAMS[tag];
-  if (mappedQueries) {
-    raw = await fetchDoubanNewSearch(mappedQueries, pageStart);
-  }
+  if (hasFilters) {
+    const parts: string[] = [];
+    const baseTag =
+      tag === '日本动画' || tag === '国产动画' || tag === '动画'
+        ? '动画'
+        : tag === '综艺'
+          ? '综艺'
+          : type === 'tv'
+            ? '电视剧'
+            : '电影';
+    parts.push(`tags=${encodeURIComponent(baseTag)}`);
+    if (country) parts.push(`countries=${encodeURIComponent(country)}`);
+    if (genre) parts.push(`genres=${encodeURIComponent(genre)}`);
+    if (yearRange) parts.push(`year_range=${encodeURIComponent(yearRange)}`);
+    raw = (await fetchDoubanNewSearch([parts.join('&')], pageStart, sort)) ?? [];
+  } else {
+    const mappedQueries = NEW_SEARCH_TAG_PARAMS[tag];
+    if (mappedQueries) {
+      raw = await fetchDoubanNewSearch(mappedQueries, pageStart);
+    }
 
-  if (!raw) {
-    const target = `${DOUBAN_API}?type=${type}&tag=${encodeURIComponent(tag)}&sort=recommend&page_limit=${pageSize}&page_start=${pageStart}`;
-    const data = await fetchDoubanJson<{ subjects?: DoubanRawSubject[] }>(target);
-    raw = data?.subjects;
-  }
+    if (!raw) {
+      const target = `${DOUBAN_API}?type=${type}&tag=${encodeURIComponent(tag)}&sort=recommend&page_limit=${pageSize}&page_start=${pageStart}`;
+      const data = await fetchDoubanJson<{ subjects?: DoubanRawSubject[] }>(target);
+      raw = data?.subjects;
+    }
 
-  // 旧接口不支持的标签会返回空数组，自动降级到 new_search_subjects
-  if (raw && raw.length === 0 && pageStart === 0) {
-    const fallback = await fetchDoubanNewSearch(
-      [`tags=${encodeURIComponent(tag)}`, `genres=${encodeURIComponent(tag)}`],
-      pageStart
-    );
-    if (fallback && fallback.length > 0) raw = fallback;
+    // 旧接口不支持的标签会返回空数组，自动降级到 new_search_subjects
+    if (raw && raw.length === 0 && pageStart === 0) {
+      const fallback = await fetchDoubanNewSearch(
+        [`tags=${encodeURIComponent(tag)}`, `genres=${encodeURIComponent(tag)}`],
+        pageStart
+      );
+      if (fallback && fallback.length > 0) raw = fallback;
+    }
   }
 
   if (!raw) throw new Error('豆瓣推荐获取失败');
