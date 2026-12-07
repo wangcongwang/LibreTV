@@ -1304,7 +1304,7 @@ public class MainActivity extends Activity {
         if (sp.getBoolean(KEY_HUAWEI_GUIDED, false)) return;
         new AlertDialog.Builder(this)
                 .setTitle("保持后台投屏不断流")
-                .setMessage("检测到华为/鸿蒙系统，为防止切后台或息屏后投屏卡住，请在「应用启动管理」中关闭「影小集」的自动管理，并开启「允许后台活动」。")
+                .setMessage("检测到华为/鸿蒙系统，为防止切后台或息屏后投屏卡住，请进入「应用详情 → 电池 / 耗电」，开启「允许后台运行」或设为「不受限制」。")
                 .setPositiveButton("去设置", (d, w) -> {
                     sp.edit().putBoolean(KEY_HUAWEI_GUIDED, true).apply();
                     openHuaweiStartupManager();
@@ -1337,25 +1337,17 @@ public class MainActivity extends Activity {
     }
 
     private void openHuaweiStartupManager() {
-        String[][] targets = new String[][]{
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"},
-                {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
-                {"com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
-                {"com.hihonor.systemmanager", "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity"},
-        };
-        for (String[] pair : targets) {
-            try {
-                Intent i = new Intent();
-                i.setComponent(new ComponentName(pair[0], pair[1]));
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(i);
-                return;
-            } catch (Exception ignored) { }
-        }
+        // 鸿蒙系统已取消 EMUI 的“应用启动管理”，统一直接跳到本应用的「应用详情」页（可在「电池 / 耗电」中开启允许后台运行）
         try {
-            Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-            fallback.setData(Uri.parse("package:" + getPackageName()));
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            return;
+        } catch (Exception ignored) { }
+        try {
+            Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(fallback);
         } catch (Exception ignored) { }
     }

@@ -554,7 +554,7 @@ function PlaybackPanel() {
   );
 }
 
-/** 手机端后台保活与权限：电池优化白名单 + 应用启动管理 + 悬浮窗权限一键跳转 */
+/** 手机端后台保活与权限：电池优化白名单 + 应用详情后台运行 + 悬浮窗权限一键跳转 */
 function NativeKeepAlivePanel() {
   const { toast } = useToast();
   const [hasOverlay, setHasOverlay] = useState<boolean | null>(null);
@@ -632,8 +632,8 @@ function NativeKeepAlivePanel() {
       </div>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm text-content">应用启动管理</div>
-          <div className="text-xs text-faint">华为/鸿蒙请关闭自动管理并开启「允许后台活动」，防止后台投屏断流</div>
+          <div className="text-sm text-content">后台运行设置（应用详情）</div>
+          <div className="text-xs text-faint">鸿蒙/华为请进入「应用详情 → 电池 / 耗电」，开启「允许后台运行」或设为「不受限制」</div>
         </div>
         <button
           type="button"

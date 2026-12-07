@@ -476,7 +476,7 @@ export function CastPanel({
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted">3. 应用启动管理（允许后台活动）</span>
+                  <span className="text-muted">3. 后台运行（应用详情 → 电池/耗电 → 允许后台运行）</span>
                   <button
                     type="button"
                     className="btn-primary btn-sm !text-[11px]"
