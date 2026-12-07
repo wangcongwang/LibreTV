@@ -16,6 +16,7 @@ import { db, progressKeyOf } from '@/lib/db';
 import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/states';
 import { Icon } from '@/components/icon';
+import { SmartImage } from '@/components/smart-image';
 import { SiteFooter } from '@/components/site-footer';
 import { useTvMode } from '@/lib/tv-mode';
 import {
@@ -62,6 +63,8 @@ function HomeContent() {
   const yellowFilter = useAppStore((s) => s.yellowFilter);
   const sourceHealth = useAppStore((s) => s.sourceHealth);
   const subscriptions = useAppStore((s) => s.subscriptions);
+  const imageProxyMode = useAppStore((s) => s.imageProxyMode);
+  const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [input, setInput] = useState(urlQuery);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   /** 流式搜索中已结算的源（data 就绪前用于增量渲染） */
@@ -73,6 +76,7 @@ function HomeContent() {
     sourceUrl?: string;
     vodId: string;
     title: string;
+    pic?: string;
     episodeIndex: number;
     position: number;
   } | null>(null);
@@ -93,6 +97,7 @@ function HomeContent() {
           sourceUrl: latest.sourceUrl,
           vodId: latest.vodId,
           title: latest.title,
+          pic: latest.pic,
           episodeIndex: latest.episodeIndex,
           position: pos,
         });
@@ -505,11 +510,24 @@ function HomeContent() {
               );
             }}
           >
-            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-accent/15 text-accent shrink-0">
-              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
-                <path d="M8 5v14l11-7z" />
-              </svg>
-            </span>
+            {resumeBanner.pic ? (
+              <div className="relative w-9 h-12 rounded-lg overflow-hidden bg-chip shrink-0 border border-line/60">
+                <SmartImage
+                  url={resumeBanner.pic}
+                  mode={imageProxyMode}
+                  customProxy={customImageProxy}
+                  alt={resumeBanner.title}
+                  className="w-full h-full object-cover"
+                  loading="eager"
+                />
+              </div>
+            ) : (
+              <span className="inline-flex items-center justify-center w-9 h-12 rounded-lg bg-accent/15 text-accent shrink-0">
+                <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              </span>
+            )}
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs sm:text-sm font-medium text-content">
                 继续追剧：{resumeBanner.title}
