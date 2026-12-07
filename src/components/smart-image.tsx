@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { buildImageCandidates } from '@/lib/utils';
+import { cacheCoverImage, getCachedCoverUrl } from '@/lib/image-cache';
 
 interface SmartImageProps {
   /** 原始图片地址（未经代理加工，降级链由本组件按加载方式生成） */
@@ -16,10 +17,10 @@ interface SmartImageProps {
 }
 
 /**
- * 带降级链的封面图组件：direct 模式按 buildImageCandidates 的顺序加载，
- * onError 逐级回退（豆瓣图：直连 → 公共镜像 → 内置代理）；
- * 全部失败后触发 onExhausted 并停止渲染，由调用方展示占位图。
- * referrerPolicy=no-referrer：不向图床暴露来源页，规避部分站点的 Referer 校验。
+ * 带降级链与本机缓存的封面图组件：
+ * - 优先从本机 Cache Storage 命中秒开（零网络请求）；
+ * - 未命中时按 buildImageCandidates 顺序加载，加载成功后异步写入本机缓存；
+ * - 全部失败后触发 onExhausted 并停止渲染，由调用方展示占位图。
  */
 export function SmartImage({
   url,
@@ -32,16 +33,28 @@ export function SmartImage({
 }: SmartImageProps) {
   const candidates = buildImageCandidates(url, mode, customProxy);
   const [idx, setIdx] = useState(0);
+  const [cachedUrl, setCachedUrl] = useState<string | null>(null);
 
-  // 地址或加载方式变化时重置降级进度
-  useEffect(() => setIdx(0), [url, mode, customProxy]);
   useEffect(() => {
-    if (idx >= candidates.length) onExhausted?.();
-    // 候选数组随 url/mode 变化，length 是充分的稳定信号
-  }, [idx, candidates.length, onExhausted]);
+    setIdx(0);
+    setCachedUrl(null);
+    if (!url) return;
+    let alive = true;
+    void getCachedCoverUrl(url).then((hit) => {
+      if (alive && hit) setCachedUrl(hit);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [url, mode, customProxy]);
 
-  const src = candidates[idx];
+  useEffect(() => {
+    if (!cachedUrl && idx >= candidates.length) onExhausted?.();
+  }, [cachedUrl, idx, candidates.length, onExhausted]);
+
+  const src = cachedUrl || candidates[idx];
   if (!src) return null;
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
@@ -50,7 +63,13 @@ export function SmartImage({
       className={className}
       loading={loading}
       referrerPolicy="no-referrer"
-      onError={() => setIdx((i) => i + 1)}
+      onLoad={() => {
+        if (url && !cachedUrl) void cacheCoverImage(url, src);
+      }}
+      onError={() => {
+        if (cachedUrl) setCachedUrl(null);
+        else setIdx((i) => i + 1);
+      }}
     />
   );
 }

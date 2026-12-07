@@ -201,6 +201,21 @@ export const api = {
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
 
+  /** 首页短剧推荐（优先从已启用点播源拉取最新短剧，兜底豆瓣短剧） */
+  shortDrama: (
+    sources: SourceConfig[],
+    tag: string,
+    page: number,
+    filterAdult: boolean,
+    signal?: AbortSignal
+  ) =>
+    request<DoubanResponse>('/api/short-drama', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sources, tag, page, filterAdult }),
+      signal,
+    }),
+
   /** Bangumi 每日放送（免 key），首页推荐的另一数据源 */
   bangumiCalendar: (signal?: AbortSignal) => request<BangumiCalendarResponse>('/api/bangumi/calendar', { signal }),
 

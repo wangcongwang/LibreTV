@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
-import { useAppStore } from '@/lib/store';
+import { useAppStore, resolveSource } from '@/lib/store';
 import { cn } from '@/lib/utils';
-import type { DoubanItem } from '@/lib/types';
+import type { DoubanItem, SourceConfig } from '@/lib/types';
 import {
   MOVIE_TAGS,
   TV_TAGS,
+  SHORT_TAGS,
   normalizeDoubanCategories,
   type DoubanCategory,
 } from '@/lib/douban-categories';
@@ -35,12 +36,24 @@ export function RecommendSection({ onPick }: { onPick: (title: string) => void }
  */
 function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   const rawCategories = useAppStore((s) => s.doubanCategories);
+  const customAPIs = useAppStore((s) => s.customAPIs);
+  const envSources = useAppStore((s) => s.envSources);
+  const selectedKeys = useAppStore((s) => s.selectedKeys);
+  const yellowFilter = useAppStore((s) => s.yellowFilter);
+  const shortSources = useMemo(
+    () =>
+      selectedKeys
+        .map((k) => resolveSource({ customAPIs, envSources }, k))
+        .filter((s): s is SourceConfig => Boolean(s)),
+    [customAPIs, envSources, selectedKeys]
+  );
+
   // 编辑中的空名称/空标签条目不会进入首页；填完即自动生效
   const categories = useMemo(() => normalizeDoubanCategories(rawCategories), [rawCategories]);
   const custom = categories.length > 0;
   const first = categories[0];
   const [activeId, setActiveId] = useState<string | null>(first?.id ?? null);
-  const [type, setType] = useState<'movie' | 'tv'>(first?.type ?? 'movie');
+  const [type, setType] = useState<'movie' | 'tv' | 'short'>(first?.type ?? 'movie');
   const [tag, setTag] = useState(first?.tag ?? '热门');
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
@@ -59,14 +72,20 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   }, [custom, categories, activeId]);
 
   const query = useInfiniteQuery({
-    queryKey: ['douban-scroll', type, tag, RECOMMEND_PAGE_SIZE],
+    queryKey: ['douban-scroll', type, tag, RECOMMEND_PAGE_SIZE, type === 'short' ? shortSources.map((s) => s.key).join(',') : ''],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => api.douban(type, tag, pageParam, RECOMMEND_PAGE_SIZE, signal),
+    queryFn: ({ pageParam, signal }) => {
+      if (type === 'short') {
+        const page = Math.floor(pageParam / RECOMMEND_PAGE_SIZE) + 1;
+        return api.shortDrama(shortSources, tag, page, yellowFilter, signal);
+      }
+      return api.douban(type, tag, pageParam, RECOMMEND_PAGE_SIZE, signal);
+    },
     getNextPageParam: (last, pages, offset) => nextRecommendationOffset(last, pages, offset),
     retry: false,
   });
 
-  const tags = type === 'movie' ? MOVIE_TAGS : TV_TAGS;
+  const tags = type === 'movie' ? MOVIE_TAGS : type === 'tv' ? TV_TAGS : SHORT_TAGS;
   const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
@@ -80,7 +99,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
     return () => observer.disconnect();
   }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, type, tag]);
 
-  const switchType = (t: 'movie' | 'tv') => {
+  const switchType = (t: 'movie' | 'tv' | 'short') => {
     if (t === type) return;
     setType(t);
     setTag('热门');
@@ -104,6 +123,9 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
               </TypeButton>
               <TypeButton active={type === 'tv'} onClick={() => switchType('tv')}>
                 剧集
+              </TypeButton>
+              <TypeButton active={type === 'short'} onClick={() => switchType('short')}>
+                短剧
               </TypeButton>
             </div>
           </div>
