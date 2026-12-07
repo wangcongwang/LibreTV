@@ -74,17 +74,67 @@ def ensure_keystore() -> None:
     )
 
 
+def _prepare_square_icon(img: Image.Image) -> Image.Image:
+    """若原图四周有深色/纯色外框留白，自动裁切到主图标区域后再输出标准圆角/正方形尺寸。"""
+    rgba = img.convert("RGBA")
+    w, h = rgba.size
+    if w < 64 or h < 64:
+        return rgba
+    corner = rgba.getpixel((0, 0))
+    def close(c1, c2):
+        return abs(c1[0] - c2[0]) + abs(c1[1] - c2[1]) + abs(c1[2] - c2[2]) < 24
+    if close(corner, rgba.getpixel((w - 1, 0))) and close(corner, rgba.getpixel((0, h - 1))):
+        left, top, right, bottom = 0, 0, w - 1, h - 1
+        mid_y, mid_x = h // 2, w // 2
+        while left < w // 4 and close(corner, rgba.getpixel((left, mid_y))):
+            left += 1
+        while right > w * 3 // 4 and close(corner, rgba.getpixel((right, mid_y))):
+            right -= 1
+        while top < h // 4 and close(corner, rgba.getpixel((mid_x, top))):
+            top += 1
+        while bottom > h * 3 // 4 and close(corner, rgba.getpixel((mid_x, bottom))):
+            bottom -= 1
+        if right - left > w * 0.5 and bottom - top > h * 0.5 and (left > 4 or top > 4):
+            rgba = rgba.crop((left, top, right + 1, bottom + 1))
+    side = min(rgba.size)
+    if rgba.width != rgba.height:
+        ox = (rgba.width - side) // 2
+        oy = (rgba.height - side) // 2
+        rgba = rgba.crop((ox, oy, ox + side, oy + side))
+    return rgba
+
+
+def sync_web_icons_if_needed() -> None:
+    """若存在用户提供的 android-packages/app_icon.png 或 LIBRETV_ICON_PATH，自动生成全套网页与桌面尺寸图标。"""
+    env_icon = os.environ.get("LIBRETV_ICON_PATH", "").strip()
+    candidates = [Path(env_icon)] if env_icon else []
+    candidates += [ROOT / "app_icon.png", ROOT / "app_icon.jpg", ROOT / "app_icon.jpeg"]
+    src = next((p for p in candidates if p.exists() and p.is_file()), None)
+    if src is None:
+        return
+    base = _prepare_square_icon(Image.open(src))
+    icons_dir = ROOT.parent / "public" / "icons"
+    icons_dir.mkdir(parents=True, exist_ok=True)
+    for sz in (512, 192, 144, 96, 48):
+        base.resize((sz, sz), Image.Resampling.LANCZOS).save(icons_dir / f"icon-{sz}.png")
+    base.resize((180, 180), Image.Resampling.LANCZOS).save(icons_dir / "apple-touch-icon.png")
+    base.resize((48, 48), Image.Resampling.LANCZOS).save(
+        ROOT.parent / "public" / "favicon.ico", format="ICO", sizes=[(16, 16), (32, 32), (48, 48)]
+    )
+    print(f"已根据 {src.name} 重新生成全套网页/桌面图标")
+
+
 def make_icons(res: Path) -> None:
     sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
     src_icon = ROOT.parent / "public" / "icons" / "icon-512.png"
-    base_img = Image.open(src_icon).convert("RGBA") if src_icon.exists() else None
+    base_img = _prepare_square_icon(Image.open(src_icon)) if src_icon.exists() else None
     for density, size in sizes.items():
         folder = res / f"mipmap-{density}"
         folder.mkdir(parents=True, exist_ok=True)
         if base_img is not None:
             img = base_img.resize((size, size), Image.Resampling.LANCZOS)
         else:
-            img = Image.new("RGBA", (size, size), (11, 16, 26, 255))
+            img = Image.new("RGBA", (size, size), (7, 19, 48, 255))
             draw = ImageDraw.Draw(img)
             pad = max(2, size // 10)
             draw.rounded_rectangle(
@@ -108,6 +158,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 {leanback_feature}
     <application
@@ -474,6 +525,7 @@ def main() -> None:
     for tool in (AAPT2, D8, ZIPALIGN, APKSIGNER, ANDROID_JAR):
         if not tool.exists():
             raise RuntimeError(f"缺少 Android SDK 组件: {tool}")
+    sync_web_icons_if_needed()
     ensure_keystore()
     default_url = CLOUD_URL or f"http://{lan_ip()}:8080"
     print(f"默认服务器地址: {default_url}")

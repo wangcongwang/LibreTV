@@ -549,7 +549,95 @@ function PlaybackPanel() {
       />
 
       <VideoCachePanel />
+      <NativeKeepAlivePanel />
     </section>
+  );
+}
+
+/** 手机端后台保活与权限：应用启动管理 + 悬浮窗权限一键跳转 */
+function NativeKeepAlivePanel() {
+  const { toast } = useToast();
+  const [hasOverlay, setHasOverlay] = useState<boolean | null>(null);
+
+  const getBridge = () => {
+    if (typeof window === 'undefined') return null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (window as any).LibreCast ?? null;
+  };
+
+  const refreshOverlay = useCallback(() => {
+    const bridge = getBridge();
+    if (bridge && typeof bridge.hasOverlayPermission === 'function') {
+      try {
+        setHasOverlay(Boolean(bridge.hasOverlayPermission()));
+      } catch {
+        setHasOverlay(null);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshOverlay();
+    window.addEventListener('focus', refreshOverlay);
+    return () => window.removeEventListener('focus', refreshOverlay);
+  }, [refreshOverlay]);
+
+  return (
+    <div className="space-y-3 pt-3 mt-3 border-t border-line">
+      <div className="text-xs font-semibold text-muted">后台保活与权限</div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm text-content">应用启动管理</div>
+          <div className="text-xs text-faint">华为/鸿蒙请关闭自动管理并开启「允许后台活动」，防止后台投屏断流</div>
+        </div>
+        <button
+          type="button"
+          className="btn-primary btn-sm shrink-0"
+          onClick={() => {
+            const bridge = getBridge();
+            if (bridge && typeof bridge.openStartupManager === 'function') {
+              bridge.openStartupManager();
+            } else {
+              toast('请在手机客户端中使用此功能', 'info');
+            }
+          }}
+        >
+          去设置
+        </button>
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm text-content">
+            悬浮窗权限
+            {hasOverlay !== null && (
+              <span
+                className={cn(
+                  'ml-1.5 text-[10px] px-1.5 py-0.5 rounded align-middle',
+                  hasOverlay ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'
+                )}
+              >
+                {hasOverlay ? '已授权' : '未授权'}
+              </span>
+            )}
+          </div>
+          <div className="text-xs text-faint">允许应用在其他应用上层显示（画中画 / 后台投屏保活辅助）</div>
+        </div>
+        <button
+          type="button"
+          className="btn-ghost btn-sm shrink-0"
+          onClick={() => {
+            const bridge = getBridge();
+            if (bridge && typeof bridge.requestOverlayPermission === 'function') {
+              bridge.requestOverlayPermission();
+            } else {
+              toast('请在手机客户端中使用此功能', 'info');
+            }
+          }}
+        >
+          {hasOverlay ? '已授权' : '去授权'}
+        </button>
+      </div>
+    </div>
   );
 }
 

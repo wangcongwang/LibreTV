@@ -20,6 +20,7 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
@@ -150,6 +151,21 @@ public class MainActivity extends Activity {
         public String stop(String id) {
             return controlLocal(id, "stop", "", "", 0);
         }
+
+        @JavascriptInterface
+        public void openStartupManager() {
+            runOnUiThread(() -> openHuaweiStartupManager());
+        }
+
+        @JavascriptInterface
+        public boolean hasOverlayPermission() {
+            return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void requestOverlayPermission() {
+            runOnUiThread(() -> MainActivity.this.requestOverlayPermission());
+        }
     }
 
     @Override
@@ -161,7 +177,7 @@ public class MainActivity extends Activity {
         }
 
         root = new FrameLayout(this);
-        int bgColor = Color.parseColor("#0b101a");
+        int bgColor = Color.parseColor("#071330");
         root.setBackgroundColor(bgColor);
         // 适配 Android 15 默认 Edge-to-Edge：为状态栏与底部系统导航栏留出安全内边距，避免遮挡网页顶栏与底栏
         root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -183,41 +199,28 @@ public class MainActivity extends Activity {
         });
 
         web = new WebView(this);
-        web.setBackgroundColor(bgColor);
+        web.setBackgroundColor(Color.parseColor("#0b101a"));
         web.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(web);
         web.addJavascriptInterface(new LibreCastBridge(), "LibreCast");
 
-        // 启动过渡遮罩：背景图（毛玻璃模糊）+ 轻微暗化 + MY Logo 图标
+        // 启动过渡遮罩：与桌面图标同色系深海蓝渐变，与图标融为一体
         FrameLayout splash = new FrameLayout(this);
-        splash.setBackgroundColor(bgColor);
-
-        int splashBgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
-        if (splashBgId != 0) {
-            Bitmap blurredBg = blurResourceBitmap(splashBgId);
-            if (blurredBg != null) {
-                ImageView bgView = new ImageView(this);
-                bgView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                bgView.setImageBitmap(blurredBg);
-                if (Build.VERSION.SDK_INT >= 31) {
-                    bgView.setRenderEffect(RenderEffect.createBlurEffect(48f, 48f, Shader.TileMode.CLAMP));
-                }
-                splash.addView(bgView, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-            }
-        }
-
-        View dimOverlay = new View(this);
-        dimOverlay.setBackgroundColor(Color.parseColor("#4D0b101a"));
-        splash.addView(dimOverlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        GradientDrawable splashGradient = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{
+                        Color.parseColor("#0c1f4d"),
+                        Color.parseColor("#071330"),
+                        Color.parseColor("#04091b")
+                });
+        splash.setBackground(splashGradient);
 
         LinearLayout splashCenter = new LinearLayout(this);
         splashCenter.setOrientation(LinearLayout.VERTICAL);
         splashCenter.setGravity(Gravity.CENTER);
         float density = getResources().getDisplayMetrics().density;
-        int logoPx = Math.round(92 * density);
+        int logoPx = Math.round(112 * density);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.mipmap.ic_launcher);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -1162,6 +1165,25 @@ public class MainActivity extends Activity {
             fallback.setData(Uri.parse("package:" + getPackageName()));
             startActivity(fallback);
         } catch (Exception ignored) { }
+    }
+
+    private void requestOverlayPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "悬浮窗权限已开启", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                fallback.setData(Uri.parse("package:" + getPackageName()));
+                startActivity(fallback);
+            } catch (Exception ignored) { }
+        }
     }
 
     private void stopCastKeepAlive() {

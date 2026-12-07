@@ -72,29 +72,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         let view = NSView(frame: frame)
         view.autoresizingMask = [.width, .height]
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor(calibratedRed: 11/255.0, green: 16/255.0, blue: 26/255.0, alpha: 1.0).cgColor
 
-        if let bgPath = Bundle.main.path(forResource: "splash_bg", ofType: "jpg"),
-           let bgImg = NSImage(contentsOfFile: bgPath) {
-            let bgView = NSImageView(frame: frame)
-            bgView.autoresizingMask = [.width, .height]
-            bgView.imageScaling = .scaleAxesIndependently
-            bgView.image = bgImg
-            view.addSubview(bgView)
-
-            let blur = NSVisualEffectView(frame: frame)
-            blur.autoresizingMask = [.width, .height]
-            blur.material = .hudWindow
-            blur.blendingMode = .withinWindow
-            blur.state = .active
-            view.addSubview(blur)
-        }
-
-        let dim = NSView(frame: frame)
-        dim.autoresizingMask = [.width, .height]
-        dim.wantsLayer = true
-        dim.layer?.backgroundColor = NSColor(calibratedRed: 11/255.0, green: 16/255.0, blue: 26/255.0, alpha: 0.35).cgColor
-        view.addSubview(dim)
+        let grad = CAGradientLayer()
+        grad.colors = [
+            NSColor(calibratedRed: 12/255.0, green: 31/255.0, blue: 77/255.0, alpha: 1.0).cgColor,
+            NSColor(calibratedRed: 7/255.0, green: 19/255.0, blue: 48/255.0, alpha: 1.0).cgColor,
+            NSColor(calibratedRed: 4/255.0, green: 9/255.0, blue: 27/255.0, alpha: 1.0).cgColor,
+        ]
+        grad.startPoint = CGPoint(x: 0, y: 1)
+        grad.endPoint = CGPoint(x: 1, y: 0)
+        grad.frame = frame
+        grad.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        view.layer?.addSublayer(grad)
 
         let stack = NSStackView()
         stack.orientation = .vertical

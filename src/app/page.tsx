@@ -11,7 +11,8 @@ import { useAppStore, resolveSource, isInDisabledSubscription, isSourceDisabled 
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, SourceSearchOutcome } from '@/lib/types';
 
-import { cn, formatDisableTtl, validateSourceUrl } from '@/lib/utils';
+import { buildWatchUrl, cn, formatDisableTtl, formatTime, validateSourceUrl } from '@/lib/utils';
+import { db, progressKeyOf } from '@/lib/db';
 import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/states';
 import { Icon } from '@/components/icon';
@@ -67,6 +68,46 @@ function HomeContent() {
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const filterPanelRef = useRef<HTMLDivElement>(null);
+  const [resumeBanner, setResumeBanner] = useState<{
+    sourceKey: string;
+    sourceUrl?: string;
+    vodId: string;
+    title: string;
+    episodeIndex: number;
+    position: number;
+  } | null>(null);
+
+  // 每次进入 APP 提示上次追剧进度，点击继续追剧，不点击 5 秒后自动消失
+  useEffect(() => {
+    let cancelled = false;
+    let hideTimer: ReturnType<typeof setTimeout> | null = null;
+    (async () => {
+      try {
+        const latest = await db.history.orderBy('timestamp').reverse().first();
+        if (!latest || cancelled) return;
+        const prog = await db.progress.get(progressKeyOf(latest.sourceKey, latest.vodId, latest.episodeIndex));
+        if (cancelled) return;
+        const pos = Math.max(prog?.position ?? 0, latest.playbackPosition ?? 0);
+        setResumeBanner({
+          sourceKey: latest.sourceKey,
+          sourceUrl: latest.sourceUrl,
+          vodId: latest.vodId,
+          title: latest.title,
+          episodeIndex: latest.episodeIndex,
+          position: pos,
+        });
+        hideTimer = setTimeout(() => {
+          if (!cancelled) setResumeBanner(null);
+        }, 5000);
+      } catch {
+        /* 忽略 */
+      }
+    })();
+    return () => {
+      cancelled = true;
+      if (hideTimer) clearTimeout(hideTimer);
+    };
+  }, []);
 
   // 筛选面板失去焦点（点击面板外部或按 Esc）自动收起
   useEffect(() => {
@@ -443,6 +484,55 @@ function HomeContent() {
           />
         )}
       </main>
+
+      {resumeBanner && !urlQuery && (
+        <div className="fixed bottom-16 sm:bottom-5 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:max-w-md z-30 flex items-center gap-2.5 rounded-2xl border border-accent/40 bg-surface-raised/95 backdrop-blur px-3.5 py-2.5 shadow-2xl animate-fade-in">
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+            onClick={() => {
+              const b = resumeBanner;
+              setResumeBanner(null);
+              router.push(
+                buildWatchUrl({
+                  sourceKey: b.sourceKey,
+                  vodId: b.vodId,
+                  index: b.episodeIndex,
+                  title: b.title,
+                  sourceUrl: b.sourceUrl,
+                  position: b.position,
+                })
+              );
+            }}
+          >
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-accent/15 text-accent shrink-0">
+              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs sm:text-sm font-medium text-content">
+                继续追剧：{resumeBanner.title}
+              </p>
+              <p className="truncate text-[11px] text-muted">
+                上次看到 第 {resumeBanner.episodeIndex + 1} 集
+                {resumeBanner.position > 3 ? ` · ${formatTime(resumeBanner.position)}` : ''}
+              </p>
+            </div>
+            <span className="shrink-0 px-2.5 py-1 rounded-full bg-accent text-on-accent text-xs font-medium">
+              继续观看
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="关闭提示"
+            className="shrink-0 p-1 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
+            onClick={() => setResumeBanner(null)}
+          >
+            <Icon name="close" className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <SiteFooter />
 
