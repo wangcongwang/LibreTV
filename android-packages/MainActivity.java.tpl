@@ -49,6 +49,7 @@ import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -117,6 +118,7 @@ public class MainActivity extends Activity {
     private Button settingsButton;
     private boolean isTvDevice;
     private boolean batteryOptRequested = false;
+    private long lastBackPressAt = 0L;
     private final Map<String, Device> castDevices = new ConcurrentHashMap<>();
     private static volatile Device activeCastDevice;
     private static volatile ServerSocket castProxyServer;
@@ -292,6 +294,22 @@ public class MainActivity extends Activity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 hideSplash();
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                try {
+                    String currentUrl = view != null ? view.getUrl() : null;
+                    if (currentUrl == null || currentUrl.isEmpty()) currentUrl = loadUrl();
+                    if (view != null && root != null) {
+                        root.removeView(view);
+                        view.destroy();
+                    }
+                    if (currentUrl != null && !currentUrl.isEmpty()) {
+                        recreate();
+                    }
+                } catch (Throwable ignored) { }
+                return true;
             }
         });
         chromeClient = new WebChromeClient() {
@@ -556,10 +574,35 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (customView != null) {
             chromeClient.onHideCustomView();
-        } else if (web.canGoBack()) {
-            web.goBack();
-        } else {
-            super.onBackPressed();
+            return;
+        }
+        if (web == null) {
+            moveTaskToBack(true);
+            return;
+        }
+        try {
+            web.evaluateJavascript(
+                    "(function(){try{return window.__libreTvHandleBack?Boolean(window.__libreTvHandleBack()):false;}catch(e){return false;}})();",
+                    val -> {
+                        if ("true".equals(val)) {
+                            return;
+                        }
+                        if (web != null && web.canGoBack()) {
+                            web.goBack();
+                            return;
+                        }
+                        long now = System.currentTimeMillis();
+                        if (now - lastBackPressAt < 2000L) {
+                            lastBackPressAt = 0L;
+                            moveTaskToBack(true);
+                        } else {
+                            lastBackPressAt = now;
+                            Toast.makeText(MainActivity.this, "再按一次返回桌面", Toast.LENGTH_SHORT).show();
+                        }
+                    });
+        } catch (Throwable t) {
+            if (web.canGoBack()) web.goBack();
+            else moveTaskToBack(true);
         }
     }
 
@@ -1734,6 +1777,14 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (web != null) {
+            try {
+                if (root != null) root.removeView(web);
+                web.stopLoading();
+                web.destroy();
+            } catch (Throwable ignored) { }
+            web = null;
+        }
         super.onDestroy();
         // 不在此处停止 CastKeepAliveService 或关闭投屏中转代理，确保划掉 App 后电视仍可继续播放
     }

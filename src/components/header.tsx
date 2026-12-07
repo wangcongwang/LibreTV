@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { SourceManagerDrawer } from './source-manager';
 import { HistoryPanel } from './history-panel';
@@ -44,6 +44,36 @@ export function Header({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [internalQuery, setInternalQuery] = useState('');
   const internalInputRef = useRef<HTMLInputElement>(null);
+
+  // 供 Android / 鸿蒙 WebView 原生返回键优先关闭当前打开的弹窗/抽屉（历史/下载/设置/筛选等）
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).__libreTvHandleBack = () => {
+      if (historyOpen) {
+        setHistoryOpen(false);
+        return true;
+      }
+      if (settingsOpen) {
+        setSettingsOpen(false);
+        return true;
+      }
+      if (document.querySelector('[role="alertdialog"], [role="dialog"][aria-modal="true"]')) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return true;
+      }
+      if (filterConfig?.open) {
+        filterConfig.onToggle();
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      delete (window as any).__libreTvHandleBack;
+    };
+  }, [historyOpen, settingsOpen, filterConfig]);
 
   const isControlled = searchValue !== undefined;
   const query = isControlled ? searchValue : internalQuery;

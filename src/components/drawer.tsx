@@ -94,11 +94,48 @@ export function Drawer({
     setEntered(false);
     const timer = setTimeout(() => {
       setMounted(false);
-      restoreFocusRef.current?.focus?.();
+      try {
+        restoreFocusRef.current?.focus?.();
+      } catch {
+        /* 节点已卸载时忽略 */
+      }
       restoreFocusRef.current = null;
     }, EXIT_MS);
     return () => clearTimeout(timer);
   }, [open, modal]);
+
+  // 模态抽屉（历史 / 下载 / 设置）打开时压入一条虚拟历史状态，拦截浏览器/手机系统返回键只关闭抽屉而不退出或崩溃
+  const pushedHistoryRef = useRef(false);
+  useEffect(() => {
+    if (!open || !modal || typeof window === 'undefined') return;
+    let active = true;
+    try {
+      window.history.pushState({ ...(window.history.state || {}), __libreTvDrawer: true }, '');
+      pushedHistoryRef.current = true;
+    } catch {
+      pushedHistoryRef.current = false;
+    }
+    const onPopState = () => {
+      if (!active) return;
+      pushedHistoryRef.current = false;
+      onClose();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      active = false;
+      window.removeEventListener('popstate', onPopState);
+      if (pushedHistoryRef.current) {
+        pushedHistoryRef.current = false;
+        try {
+          if (window.history.state && (window.history.state as Record<string, unknown>).__libreTvDrawer) {
+            window.history.back();
+          }
+        } catch {
+          /* 忽略 */
+        }
+      }
+    };
+  }, [open, modal, onClose]);
 
   // 打开期间锁定背景滚动（移动端可避免滚动穿透）；非模态不锁，页面照常可用
   useEffect(() => {
