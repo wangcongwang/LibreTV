@@ -209,7 +209,7 @@ export function CastPanel({
         setActiveCast({
           deviceId: device.id,
           deviceName: device.name,
-          title: title || 'LibreTV',
+          title: title || 'MY TV',
           watchPath,
           isNative: Boolean(bridge),
         });

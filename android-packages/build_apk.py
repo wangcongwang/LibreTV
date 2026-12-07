@@ -33,8 +33,8 @@ CLOUD_PASSWORD = os.environ.get("LIBRETV_CLOUD_PASSWORD", "ltv-20314d2da63d67a20
 CLOUD_URL = os.environ.get("LIBRETV_CLOUD_URL", "").strip()
 
 VARIANTS = {
-    "phone": {"pkg": "com.libretv.phone", "label": "LibreTV 手机", "tv": False},
-    "tv": {"pkg": "com.libretv.tv", "label": "LibreTV TV", "tv": True},
+    "phone": {"pkg": "com.libretv.phone", "label": "MY TV 手机", "tv": False},
+    "tv": {"pkg": "com.libretv.tv", "label": "MY TV", "tv": True},
 }
 
 
@@ -69,32 +69,29 @@ def ensure_keystore() -> None:
             "-keyalg", "RSA",
             "-keysize", "2048",
             "-validity", "10000",
-            "-dname", "CN=LibreTV, OU=LibreTV, O=LibreTV, L=Local, ST=Local, C=CN",
+            "-dname", "CN=MY TV, OU=MY TV, O=MY TV, L=Local, ST=Local, C=CN",
         ]
     )
 
 
 def make_icons(res: Path) -> None:
     sizes = {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}
+    src_icon = ROOT.parent / "public" / "icons" / "icon-512.png"
+    base_img = Image.open(src_icon).convert("RGBA") if src_icon.exists() else None
     for density, size in sizes.items():
         folder = res / f"mipmap-{density}"
         folder.mkdir(parents=True, exist_ok=True)
-        img = Image.new("RGBA", (size, size), (11, 16, 26, 255))
-        draw = ImageDraw.Draw(img)
-        pad = max(2, size // 10)
-        draw.rounded_rectangle(
-            [pad, pad, size - pad, size - pad],
-            radius=max(3, size // 5),
-            fill=(0, 184, 230, 255),
-        )
-        # 播放三角
-        cx, cy = size / 2, size / 2
-        tri = [
-            (cx - size * 0.10, cy - size * 0.14),
-            (cx - size * 0.10, cy + size * 0.14),
-            (cx + size * 0.17, cy),
-        ]
-        draw.polygon(tri, fill=(8, 19, 31, 255))
+        if base_img is not None:
+            img = base_img.resize((size, size), Image.Resampling.LANCZOS)
+        else:
+            img = Image.new("RGBA", (size, size), (11, 16, 26, 255))
+            draw = ImageDraw.Draw(img)
+            pad = max(2, size // 10)
+            draw.rounded_rectangle(
+                [pad, pad, size - pad, size - pad],
+                radius=max(3, size // 5),
+                fill=(0, 184, 230, 255),
+            )
         img.save(folder / "ic_launcher.png")
 
 
@@ -110,6 +107,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 {leanback_feature}
     <application

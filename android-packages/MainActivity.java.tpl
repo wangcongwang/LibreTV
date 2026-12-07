@@ -12,13 +12,16 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.PowerManager;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -84,6 +87,7 @@ public class MainActivity extends Activity {
     private WebChromeClient chromeClient;
     private Button settingsButton;
     private boolean isTvDevice;
+    private boolean batteryOptRequested = false;
     private final Map<String, Device> castDevices = new HashMap<>();
     private static volatile ServerSocket castProxyServer;
     private static volatile int castProxyPort = -1;
@@ -173,7 +177,7 @@ public class MainActivity extends Activity {
         splash.setGravity(Gravity.CENTER);
         splash.setBackgroundColor(bgColor);
         TextView brand = new TextView(this);
-        brand.setText("LibreTV");
+        brand.setText("MY TV");
         brand.setTextSize(28);
         brand.setTextColor(Color.parseColor("#00b8e6"));
         brand.setGravity(Gravity.CENTER);
@@ -763,7 +767,7 @@ public class MainActivity extends Activity {
     private void handleProxyClient(Socket client) {
         HttpURLConnection conn = null;
         try (Socket sock = client) {
-            sock.setSoTimeout(30000);
+            sock.setSoTimeout(60000);
             sock.setTcpNoDelay(true);
             sock.setSendBufferSize(128 * 1024);
             BufferedReader reader = new BufferedReader(
@@ -801,8 +805,9 @@ public class MainActivity extends Activity {
             conn = (HttpURLConnection) targetUrl.openConnection();
             conn.setRequestMethod(method);
             conn.setInstanceFollowRedirects(true);
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(20000);
+            conn.setUseCaches(false);
+            conn.setConnectTimeout(12000);
+            conn.setReadTimeout(30000);
             conn.setRequestProperty("User-Agent",
                     "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
             if (rangeHeader != null) conn.setRequestProperty("Range", rangeHeader);
@@ -942,6 +947,23 @@ public class MainActivity extends Activity {
 
     private void startCastKeepAlive(String title) {
         try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                        != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !batteryOptRequested) {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                    batteryOptRequested = true;
+                    Intent opt = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                    opt.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(opt);
+                }
+            }
+        } catch (Exception ignored) { }
+        try {
             Intent intent = new Intent(this, CastKeepAliveService.class);
             intent.setAction(CastKeepAliveService.ACTION_START);
             intent.putExtra("title", title == null ? "LibreTV" : title);
@@ -970,7 +992,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** 前台保活服务：在后台投屏时保持 CPU WakeLock 与 Wi-Fi 高性能锁，防止划掉 App、锁屏或切后台后卡顿断流 */
+    /** 前台保活服务：在后台投屏时保持 CPU WakeLock 与 Wi-Fi 低延迟锁，防止息屏或划掉 App 后卡顿断流 */
     public static class CastKeepAliveService extends Service {
         static final String ACTION_START = "com.libretv.CAST_START";
         static final String ACTION_STOP = "com.libretv.CAST_STOP";
@@ -1013,7 +1035,7 @@ public class MainActivity extends Activity {
             Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(this, CHANNEL_ID)
                     : new Notification.Builder(this);
-            nb.setContentTitle("LibreTV 正在后台投屏")
+            nb.setContentTitle("MY TV 正在后台投屏")
                     .setContentText(title)
                     .setSmallIcon(android.R.drawable.stat_sys_upload_done)
                     .setOngoing(true);
@@ -1023,7 +1045,11 @@ public class MainActivity extends Activity {
             } else {
                 nb.addAction(android.R.drawable.ic_media_pause, "停止投屏", stopPending);
             }
-            startForeground(NOTIFY_ID, nb.build());
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFY_ID, nb.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFY_ID, nb.build());
+            }
             acquireLocks();
             return START_STICKY;
         }
@@ -1054,7 +1080,10 @@ public class MainActivity extends Activity {
                 if (wifiLock == null) {
                     WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
                     if (wm != null) {
-                        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "LibreTV:CastWifiLock");
+                        int mode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                                ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                                : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                        wifiLock = wm.createWifiLock(mode, "LibreTV:CastWifiLock");
                         wifiLock.setReferenceCounted(false);
                     }
                 }

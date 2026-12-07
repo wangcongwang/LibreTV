@@ -38,10 +38,10 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
     <>
       <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
         <div className={cn('mx-auto px-4 flex items-center gap-2 sm:gap-3', isTv ? 'max-w-7xl h-16 px-8' : 'max-w-6xl h-12 sm:h-14')}>
-          <Link href="/" aria-label="LibreTV 首页" className="flex items-center gap-2 shrink-0 rounded-lg p-1">
+          <Link href="/" aria-label="MY TV 首页" className="flex items-center gap-2 shrink-0 rounded-lg p-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/icon-512.png" alt="LibreTV" className={cn('rounded-lg', isTv ? 'w-8 h-8' : 'w-7 h-7')} />
-            <span className={cn('font-semibold brand-gradient', isTv ? 'text-base' : 'sm:hidden text-sm')}>LibreTV</span>
+            <img src="/icons/icon-512.png" alt="MY TV" className={cn('rounded-lg', isTv ? 'w-8 h-8' : 'w-7 h-7')} />
+            <span className={cn('font-semibold brand-gradient', isTv ? 'text-base' : 'sm:hidden text-sm')}>MY TV</span>
           </Link>
 
           {showSearch && (
