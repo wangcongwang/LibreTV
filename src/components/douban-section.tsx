@@ -377,12 +377,20 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
   );
 }
 
-/** 当前分类热播剧轮播图：自动轮播、左右切换、滑动切换，点击立即前往 */
+/** 将豆瓣缩略封面升级为高清大图，避免横幅轮播放大发糊 */
+function toHighResCover(url?: string): string | undefined {
+  if (!url) return url;
+  return url.replace(
+    /\/view\/photo\/(?:s_ratio_poster|m_ratio_poster|s|m)\/public\//i,
+    '/view/photo/l/public/'
+  );
+}
+
+/** 当前分类热播剧轮播图：圆角矩形、2:1 宽高比（高度为宽度的一半）、高清满幅裁切 */
 function CategoryCarousel({
   items,
   loading,
   categoryLabel,
-  isTv,
   onPick,
 }: {
   items: DoubanItem[];
@@ -410,21 +418,13 @@ function CategoryCarousel({
   }, [paused, items.length]);
 
   if (loading && items.length === 0) {
-    return (
-      <div
-        className={cn(
-          'mb-3 bg-chip animate-pulse',
-          isTv
-            ? 'w-full rounded-2xl h-48'
-            : '-mx-3 w-[calc(100%+1.5rem)] rounded-none h-72 sm:mx-0 sm:w-full sm:rounded-2xl sm:h-48 md:h-52'
-        )}
-      />
-    );
+    return <div className="mb-3 w-full aspect-[2/1] rounded-2xl bg-chip animate-pulse" />;
   }
   if (items.length === 0) return null;
 
   const safeIdx = index % items.length;
   const active = items[safeIdx];
+  const highResCover = toHighResCover(active.cover);
 
   const prev = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -437,12 +437,7 @@ function CategoryCarousel({
 
   return (
     <div
-      className={cn(
-        'relative mb-3 overflow-hidden border border-line/60 bg-slate-950 select-none cursor-pointer group',
-        isTv
-          ? 'w-full rounded-2xl h-48'
-          : '-mx-3 w-[calc(100%+1.5rem)] rounded-none h-72 sm:mx-0 sm:w-full sm:rounded-2xl sm:h-48 md:h-52'
-      )}
+      className="relative mb-3 w-full aspect-[2/1] rounded-2xl overflow-hidden border border-line/60 bg-slate-950 select-none cursor-pointer group"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={(e) => {
@@ -463,32 +458,21 @@ function CategoryCarousel({
       role="region"
       aria-label={`${categoryLabel}热播推荐轮播`}
     >
-      {/* 模糊氛围背景 + 完整清晰主海报（保持原有底部信息叠加样式，手机全宽、宽屏短版） */}
-      {active.cover && (
-        <SmartImage
-          key={`bg-${active.id}`}
-          url={active.cover}
-          mode={imageProxyMode}
-          customProxy={customImageProxy}
-          alt=""
-          className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-50 pointer-events-none"
-          loading="eager"
-        />
-      )}
-      {active.cover && (
+      {/* 高清主海报：完整填满圆角矩形，偏中上部裁切保留人物与主视觉 */}
+      {highResCover && (
         <SmartImage
           key={`poster-${active.id}`}
-          url={active.cover}
+          url={highResCover}
           mode={imageProxyMode}
           customProxy={customImageProxy}
           alt={active.title}
-          className="absolute inset-0 w-full h-full object-contain object-center transition-transform duration-700 group-hover:scale-[1.03]"
+          className="absolute inset-0 w-full h-full object-cover object-[50%_22%] transition-transform duration-700 group-hover:scale-[1.03]"
           loading="eager"
         />
       )}
       <div
         aria-hidden
-        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15"
+        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/10"
       />
 
       {/* 底部信息叠加层：分类标签 + 评分 + 大标题 + 立即前往 */}
