@@ -270,3 +270,8 @@ body {
 .tv-mode .art-control-next-episode {
   display: flex !important;
 }
+
+/* 网页全屏时确保播放器覆盖在页面顶栏之上 */
+.art-video-player.art-fullscreen-web {
+  z-index: 9999 !important;
+}

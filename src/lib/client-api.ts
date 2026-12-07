@@ -212,6 +212,15 @@ export const api = {
     return request<DoubanResponse>(`/api/douban?${sp.toString()}`, { signal });
   },
 
+  /** 实时搜索联想 */
+  suggest: (q: string, signal?: AbortSignal) => {
+    const sp = new URLSearchParams({ q });
+    return request<{ suggestions: { title: string; year?: string; type?: string }[] }>(
+      `/api/suggest?${sp.toString()}`,
+      { signal }
+    );
+  },
+
   /** 首页短剧推荐（优先从已启用点播源拉取最新短剧，兜底豆瓣短剧） */
   shortDrama: (
     sources: SourceConfig[],

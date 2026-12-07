@@ -287,13 +287,13 @@ function WatchContent() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
+      <header className="sticky top-0 z-30 bg-surface/90 backdrop-blur border-b border-line">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center gap-1.5 sm:gap-3">
           <BackButton />
           <HomeButton />
           <div className="min-w-0">
             <h1 className="text-sm font-medium text-content truncate">{videoTitle}</h1>
-            <p className="text-xs text-faint">
+            <p className="text-xs text-faint truncate">
               {source.name}
               {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} 集`}
             </p>
@@ -328,7 +328,7 @@ function WatchContent() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 pt-0 pb-20 sm:py-4">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
           <div>
-            <div ref={playerFrameRef} className="sticky top-14 z-30 lg:static -mx-4 sm:mx-0 aspect-video bg-black sm:rounded-lg overflow-hidden">
+            <div ref={playerFrameRef} className="sticky top-14 z-40 lg:static -mx-4 sm:mx-0 aspect-video bg-black sm:rounded-lg overflow-hidden">
               {currentUrl ? (
                 <PlayerShell
                   url={currentUrl}
