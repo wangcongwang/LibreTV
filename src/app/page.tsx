@@ -144,6 +144,8 @@ function HomeContent() {
       toast('请先在设置中添加并勾选点播源', 'warning');
       return;
     }
+    searchHistory.close();
+    inputRef.current?.blur();
     router.push(`/?s=${encodeURIComponent(query)}`, { scroll: false });
     searchHistory.record(query);
   };
@@ -195,13 +197,8 @@ function HomeContent() {
         )}
 
         {/* 搜索区 */}
-        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-4 sm:mb-6' : 'mt-2 mb-5 sm:mt-8 sm:mb-8')}>
-          {!urlQuery && (
-            <header className="text-center mb-4 sm:mb-6">
-              <h1 className="text-3xl sm:text-5xl font-bold brand-gradient">LibreTV</h1>
-            </header>
-          )}
-          {urlQuery && <h1 className="sr-only">LibreTV 视频搜索</h1>}
+        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-4 sm:mb-6' : 'mt-1 mb-5 sm:mt-3 sm:mb-7')}>
+          <h1 className="sr-only">LibreTV 视频搜索</h1>
           {/* 定位容器比胶囊宽一圈：浮层按它的宽度对齐，接缝处不会与胶囊边框错位 1px */}
           <div ref={searchHistory.containerRef} className="relative w-full max-w-2xl">
             <form
@@ -211,26 +208,26 @@ function HomeContent() {
                 runSearch(input);
               }}
             >
-              {/* 输入框与搜索按钮合并为一个胶囊：内部无边框，焦点态由容器统一表达；
-                  下拉展开时改为「上圆下直」并隐去底边，与下方浮层拼成同一个面板 */}
+              {/* 隐藏提交按钮：确保移动端软键盘“搜索”键在无可见按钮时也能正常触发表单提交 */}
+              <button type="submit" className="sr-only" aria-hidden="true" tabIndex={-1}>
+                搜索
+              </button>
               <div
                 className={cn(
-                  // 12px 圆角矩形（非胶囊）：收起态与展开态共用同一组上圆角，
-                  // 展开时输入框这部分形状完全不发生变化，上下圆角也与下拉保持一致；
-                  // 右侧与上下不留内边距，由搜索按钮拉伸填满、与搜索框边缘贴合
-                  'flex items-stretch min-h-12 pl-4 border',
+                  'flex items-center min-h-11 sm:min-h-12 pl-3.5 pr-2 gap-2 border',
                   'transition-[background-color,border-color,border-radius] duration-200',
                   searchHistory.visible
-                    ? // 展开时：外框（含上圆角）沿用输入框的聚焦样式不变，只把底边改为内部分隔线，
-                      // 使输入区在展开状态下仍是边界清晰的独立输入框，而非与列表糊成一片
-                      'rounded-t-xl rounded-b-none border-accent border-b-line bg-surface-raised'
+                    ? 'rounded-t-xl rounded-b-none border-accent border-b-line bg-surface-raised'
                     : 'rounded-xl border-line bg-chip focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
                 )}
               >
+                <Icon name="search" className="w-4 h-4 text-faint shrink-0" />
                 <input
                   ref={inputRef}
-                  className="flex-1 min-w-0 pr-2 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none"
-                  placeholder="输入影片名称..."
+                  type="search"
+                  enterKeyHint="search"
+                  className="flex-1 min-w-0 py-2 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+                  placeholder="输入影片名称，按键盘搜索..."
                   value={input}
                   maxLength={100}
                   onChange={(e) => {
@@ -238,7 +235,17 @@ function HomeContent() {
                     searchHistory.resetActive();
                   }}
                   onFocus={searchHistory.onFocus}
-                  onKeyDown={(e) => searchHistory.onKeyDown(e, pickHistory)}
+                  onKeyDown={(e) => {
+                    searchHistory.onKeyDown(e, pickHistory);
+                    if (
+                      e.key === 'Enter' &&
+                      !e.nativeEvent.isComposing &&
+                      (!searchHistory.visible || searchHistory.activeIndex < 0)
+                    ) {
+                      e.preventDefault();
+                      runSearch(input);
+                    }
+                  }}
                   role="combobox"
                   aria-label="搜索影片"
                   aria-expanded={searchHistory.visible}
@@ -253,7 +260,7 @@ function HomeContent() {
                 {input && (
                   <button
                     type="button"
-                    className="shrink-0 self-center mr-1 p-1.5 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
+                    className="shrink-0 p-1.5 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
                     onClick={() => {
                       setInput('');
                       searchHistory.resetActive();
@@ -264,19 +271,6 @@ function HomeContent() {
                     <Icon name="close" className="w-4 h-4" />
                   </button>
                 )}
-                {/* 主操作按钮：贴合搜索框右端——右侧圆角跟随容器、左侧直角，展开时右下角
-                    跟着容器一起改直角；按压改用亮度反馈（缩放会让贴合边缘露出缝隙） */}
-                <button
-                  type="submit"
-                  className={cn(
-                    'btn-primary shrink-0 px-4 font-medium transition-[background-color,filter] active:brightness-90',
-                    '!rounded-l-none',
-                    searchHistory.visible ? '!rounded-tr-xl !rounded-br-none' : '!rounded-r-xl'
-                  )}
-                >
-                  <Icon name="search" className="w-4 h-4" />
-                  搜索
-                </button>
               </div>
             </form>
 
