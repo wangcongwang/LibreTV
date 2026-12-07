@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'MY TV - 免费在线视频搜索与观看平台',
-    short_name: 'MY TV',
+    name: '影小集 - 免费在线视频搜索与观看平台',
+    short_name: '影小集',
     description: '免费在线视频搜索与观看平台',
     start_url: '/',
     display: 'standalone',

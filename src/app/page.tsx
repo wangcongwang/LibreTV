@@ -10,7 +10,7 @@ import { AggregatedCard, aggregateResults } from '@/components/video-card';
 import { useAppStore, resolveSource, isInDisabledSubscription, isSourceDisabled } from '@/lib/store';
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, SourceSearchOutcome } from '@/lib/types';
-import { SearchHistoryDropdown, useSearchHistory } from '@/components/search-history';
+
 import { cn, formatDisableTtl, validateSourceUrl } from '@/lib/utils';
 import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/states';
@@ -151,9 +151,6 @@ function HomeContent() {
     staleTime: 300_000,
   });
 
-  // 最近搜索改为搜索框下拉（聚焦展开、按输入过滤），不再常驻首屏
-  const searchHistory = useSearchHistory(input);
-
   const runSearch = (q: string) => {
     const query = q.trim().slice(0, 100);
     if (!query) {
@@ -165,16 +162,8 @@ function HomeContent() {
       toast('请先在设置中添加并勾选点播源', 'warning');
       return;
     }
-    searchHistory.close();
     inputRef.current?.blur();
     router.push(`/?s=${encodeURIComponent(query)}`, { scroll: false });
-    searchHistory.record(query);
-  };
-
-  const pickHistory = (text: string) => {
-    setInput(text);
-    searchHistory.close();
-    runSearch(text);
   };
 
   const isSearching = Boolean(urlQuery) && searchQuery.isFetching && !searchQuery.data;
@@ -206,9 +195,21 @@ function HomeContent() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <Header />
+      <Header
+        showSearch
+        searchValue={input}
+        onSearchChange={setInput}
+        onSearchSubmit={runSearch}
+        onSearchClear={() => setInput('')}
+        searchInputRef={inputRef}
+        filterConfig={{
+          open: filterOpen,
+          activeCount: activeFilterCount,
+          onToggle: () => setFilterOpen((v) => !v),
+        }}
+      />
 
-      <main className={cn('relative flex-1 w-full mx-auto', isTv ? 'max-w-7xl px-8 py-5' : 'max-w-6xl px-3 sm:px-4 pt-3 pb-20 sm:py-6')}>
+      <main className={cn('relative flex-1 w-full mx-auto', isTv ? 'max-w-7xl px-8 py-5' : 'max-w-6xl px-3 sm:px-4 pt-2 pb-20 sm:py-5')}>
         {/* 首屏氛围渐变 */}
         {!urlQuery && (
           <div
@@ -221,123 +222,11 @@ function HomeContent() {
           />
         )}
 
-        {/* 搜索区：App 式紧凑圆角搜索条 + 筛选按钮 */}
-        <section className="flex flex-col items-center mb-3 sm:mb-5">
-          <h1 className="sr-only">MY TV 视频搜索</h1>
-          <div className="flex items-center gap-2 w-full max-w-2xl">
-            <div ref={searchHistory.containerRef} className="relative flex-1 min-w-0">
-              <form
-                className="w-full"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  runSearch(input);
-                }}
-              >
-                {/* 隐藏提交按钮：确保移动端软键盘“搜索”键在无可见按钮时也能正常触发表单提交 */}
-                <button type="submit" className="sr-only" aria-hidden="true" tabIndex={-1}>
-                  搜索
-                </button>
-                <div
-                  className={cn(
-                    'flex items-center min-h-10 sm:min-h-11 pl-3.5 pr-2 gap-2 border',
-                    'transition-[background-color,border-color,border-radius] duration-200',
-                    searchHistory.visible
-                      ? 'rounded-t-2xl rounded-b-none border-accent border-b-line bg-surface-raised'
-                      : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
-                  )}
-                >
-                  <Icon name="search" className="w-4 h-4 text-faint shrink-0" />
-                  <input
-                    ref={inputRef}
-                    type="search"
-                    enterKeyHint="search"
-                    className="flex-1 min-w-0 py-1.5 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
-                    placeholder="搜索电影、剧集、短剧、动漫、综艺..."
-                    value={input}
-                    maxLength={100}
-                    onChange={(e) => {
-                      setInput(e.target.value);
-                      searchHistory.resetActive();
-                    }}
-                    onFocus={searchHistory.onFocus}
-                    onKeyDown={(e) => {
-                      searchHistory.onKeyDown(e, pickHistory);
-                      if (
-                        e.key === 'Enter' &&
-                        !e.nativeEvent.isComposing &&
-                        (!searchHistory.visible || searchHistory.activeIndex < 0)
-                      ) {
-                        e.preventDefault();
-                        runSearch(input);
-                      }
-                    }}
-                    role="combobox"
-                    aria-label="搜索影片"
-                    aria-expanded={searchHistory.visible}
-                    aria-controls="home-search-history"
-                    aria-autocomplete="list"
-                    aria-activedescendant={
-                      searchHistory.visible && searchHistory.activeIndex >= 0
-                        ? `home-search-history-${searchHistory.activeIndex}`
-                        : undefined
-                    }
-                  />
-                  {input && (
-                    <button
-                      type="button"
-                      className="shrink-0 p-1.5 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
-                      onClick={() => {
-                        setInput('');
-                        searchHistory.resetActive();
-                        inputRef.current?.focus();
-                      }}
-                      aria-label="清空"
-                    >
-                      <Icon name="close" className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </form>
+        <h1 className="sr-only">影小集 视频搜索</h1>
 
-              {/* 最近搜索与联想：与输入框无缝拼接；浮层不占文档流，出现/消失不会顶动下方内容 */}
-              {searchHistory.visible && (
-                <SearchHistoryDropdown
-                  id="home-search-history"
-                  suggestions={searchHistory.suggestions}
-                  matches={searchHistory.matches}
-                  activeIndex={searchHistory.activeIndex}
-                  onPick={pickHistory}
-                  onRemove={searchHistory.remove}
-                  onClearAll={searchHistory.clearAll}
-                />
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setFilterOpen((v) => !v)}
-              aria-expanded={filterOpen}
-              className={cn(
-                'shrink-0 inline-flex items-center gap-1.5 min-h-10 sm:min-h-11 px-3.5 rounded-full border text-xs sm:text-sm font-medium transition-colors',
-                filterOpen || activeFilterCount > 0
-                  ? 'border-accent bg-accent/15 text-accent'
-                  : 'border-line bg-chip/90 text-muted hover:text-content hover:bg-hover'
-              )}
-            >
-              <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-              </svg>
-              <span>筛选</span>
-              {activeFilterCount > 0 && (
-                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold leading-none">
-                  {activeFilterCount}
-                </span>
-              )}
-            </button>
-          </div>
-
-          {filterOpen && (
-            <div className="w-full max-w-2xl mt-2.5 rounded-2xl border border-line bg-surface-raised p-3.5 shadow-lg space-y-3 animate-fade-in">
+        {filterOpen && (
+          <section className="flex justify-center mb-3">
+            <div className="w-full max-w-2xl rounded-2xl border border-line bg-surface-raised p-3.5 shadow-lg space-y-3 animate-fade-in">
               <FilterRow label="分类">
                 {CATEGORY_OPTIONS.map((opt) => (
                   <FilterPill
@@ -424,8 +313,8 @@ function HomeContent() {
                 </div>
               </div>
             </div>
-          )}
-        </section>
+          </section>
+        )}
 
         {/* 搜索结果 */}
         {urlQuery && (
@@ -602,7 +491,7 @@ function NoSourceGuide({ hasSources = false }: { hasSources?: boolean }) {
           <>点击右上角「设置」，勾选要参与搜索的点播源后重新搜索。</>
         ) : (
           <>
-            MY TV 不内置任何采集站。点击右上角「设置 → 添加 API」，填入一个
+            影小集 不内置任何采集站。点击「设置 → 添加 API」，填入一个
             Apple CMS 采集站地址（如 <code className="text-accent text-xs">https://example.com/api.php/provide/vod</code>），
             勾选后即可开始搜索。
           </>

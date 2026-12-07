@@ -386,10 +386,10 @@ export function PlayerShell({
         if (override !== null) restoreOverrideRef.current = null;
         const currentDuration = artRef.current?.duration || video.duration || duration;
         let prefetchAnchor = video.currentTime;
-        if (saved > 10 && Number.isFinite(currentDuration) && saved < currentDuration - 2) {
+        if (saved > 3 && Number.isFinite(currentDuration) && saved < currentDuration - 2) {
           if (artRef.current) artRef.current.currentTime = saved;
           prefetchAnchor = saved;
-          showHint(`已从 ${formatTime(saved)} 继续播放`);
+          showHint(`已从上次位置 ${formatTime(saved)} 继续播放`);
         }
         restoredRef.current = true;
         restoreCleanupRef.current?.();

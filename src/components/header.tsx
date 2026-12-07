@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { SourceManagerDrawer } from './source-manager';
 import { HistoryPanel } from './history-panel';
@@ -11,20 +11,61 @@ import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { cn } from '@/lib/utils';
 import { useTvMode } from '@/lib/tv-mode';
 
-/** 顶部导航：Logo、搜索框（首页外）、历史、设置；手机端改为底部 App Tab 栏；TV 端使用遥控器友好顶栏 */
-export function Header({ showSearch = false }: { showSearch?: boolean }) {
+export interface HeaderFilterConfig {
+  open: boolean;
+  activeCount: number;
+  onToggle: () => void;
+}
+
+interface HeaderProps {
+  showSearch?: boolean;
+  searchValue?: string;
+  onSearchChange?: (value: string) => void;
+  onSearchSubmit?: (value: string) => void;
+  onSearchClear?: () => void;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+  filterConfig?: HeaderFilterConfig;
+}
+
+/** 顶部导航：Logo + 搜索框（全端位于 title 栏）+ 右侧功能按钮；手机端底部 4 格 Tab 栏（首页/历史/下载/设置） */
+export function Header({
+  showSearch = true,
+  searchValue,
+  onSearchChange,
+  onSearchSubmit,
+  onSearchClear,
+  searchInputRef,
+  filterConfig,
+}: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
   const isTv = useTvMode();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [query, setQuery] = useState('');
+  const [internalQuery, setInternalQuery] = useState('');
+  const internalInputRef = useRef<HTMLInputElement>(null);
+
+  const isControlled = searchValue !== undefined;
+  const query = isControlled ? searchValue : internalQuery;
+  const setQuery = (val: string) => {
+    if (isControlled) onSearchChange?.(val);
+    else setInternalQuery(val);
+  };
+  const inputRef = searchInputRef ?? internalInputRef;
+
   const searchHistory = useSearchHistory(query);
 
   const submitSearch = (text: string) => {
     const q = text.trim().slice(0, 100);
+    if (onSearchSubmit) {
+      searchHistory.close();
+      onSearchSubmit(text);
+      if (q) searchHistory.record(q);
+      return;
+    }
     if (!q) return;
     searchHistory.close();
+    inputRef.current?.blur();
     router.push(`/?s=${encodeURIComponent(q)}`, { scroll: false });
     searchHistory.record(q);
   };
@@ -37,47 +78,93 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
   return (
     <>
       <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
-        <div className={cn('mx-auto px-4 flex items-center gap-2 sm:gap-3', isTv ? 'max-w-7xl h-16 px-8' : 'max-w-6xl h-12 sm:h-14')}>
-          <Link href="/" aria-label="MY TV 首页" className="flex items-center shrink-0 rounded-lg p-1">
+        <div
+          className={cn(
+            'mx-auto flex items-center gap-2 sm:gap-3',
+            isTv ? 'max-w-7xl h-16 px-8' : 'max-w-6xl h-12 sm:h-14 px-3 sm:px-4'
+          )}
+        >
+          <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 rounded-lg p-1">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/icon-512.png" alt="MY TV" className={cn('rounded-lg', isTv ? 'w-8 h-8' : 'w-7 h-7')} />
+            <img src="/icons/icon-512.png" alt="影小集" className={cn('rounded-lg', isTv ? 'w-8 h-8' : 'w-7 h-7')} />
           </Link>
 
           {showSearch && (
-            <form
-              className="flex-1 max-w-xl hidden sm:block"
-              onSubmit={(e) => {
-                e.preventDefault();
-                submitSearch(query);
-              }}
-            >
-              <div ref={searchHistory.containerRef} className="relative">
-                <input
-                  className={cn(
-                    'input w-full h-9',
-                    searchHistory.visible &&
-                      'rounded-b-none border-accent border-b-line bg-surface-raised focus-visible:ring-0'
-                  )}
-                  aria-label="搜索影片"
-                  placeholder="搜索影片..."
-                  value={query}
-                  maxLength={100}
-                  onChange={(e) => {
-                    setQuery(e.target.value);
-                    searchHistory.resetActive();
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 sm:max-w-xl">
+              <div ref={searchHistory.containerRef} className="relative flex-1 min-w-0">
+                <form
+                  className="w-full"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    submitSearch(query);
                   }}
-                  onFocus={searchHistory.onFocus}
-                  onKeyDown={(e) => searchHistory.onKeyDown(e, pickHistory)}
-                  role="combobox"
-                  aria-expanded={searchHistory.visible}
-                  aria-controls="header-search-history"
-                  aria-autocomplete="list"
-                  aria-activedescendant={
-                    searchHistory.visible && searchHistory.activeIndex >= 0
-                      ? `header-search-history-${searchHistory.activeIndex}`
-                      : undefined
-                  }
-                />
+                >
+                  <button type="submit" className="sr-only" aria-hidden="true" tabIndex={-1}>
+                    搜索
+                  </button>
+                  <div
+                    className={cn(
+                      'flex items-center h-8 sm:h-9 pl-2.5 sm:pl-3 pr-1.5 gap-1.5 sm:gap-2 border',
+                      'transition-[background-color,border-color,border-radius] duration-200',
+                      searchHistory.visible
+                        ? 'rounded-t-xl rounded-b-none border-accent border-b-line bg-surface-raised'
+                        : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
+                    )}
+                  >
+                    <Icon name="search" className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-faint shrink-0" />
+                    <input
+                      ref={inputRef}
+                      type="search"
+                      enterKeyHint="search"
+                      className="flex-1 min-w-0 py-1 bg-transparent text-xs sm:text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+                      aria-label="搜索影片"
+                      placeholder="搜索电影、剧集、短剧、动漫、综艺..."
+                      value={query}
+                      maxLength={100}
+                      onChange={(e) => {
+                        setQuery(e.target.value);
+                        searchHistory.resetActive();
+                      }}
+                      onFocus={searchHistory.onFocus}
+                      onKeyDown={(e) => {
+                        searchHistory.onKeyDown(e, pickHistory);
+                        if (
+                          e.key === 'Enter' &&
+                          !e.nativeEvent.isComposing &&
+                          (!searchHistory.visible || searchHistory.activeIndex < 0)
+                        ) {
+                          e.preventDefault();
+                          submitSearch(query);
+                        }
+                      }}
+                      role="combobox"
+                      aria-expanded={searchHistory.visible}
+                      aria-controls="header-search-history"
+                      aria-autocomplete="list"
+                      aria-activedescendant={
+                        searchHistory.visible && searchHistory.activeIndex >= 0
+                          ? `header-search-history-${searchHistory.activeIndex}`
+                          : undefined
+                      }
+                    />
+                    {query && (
+                      <button
+                        type="button"
+                        className="shrink-0 p-1 rounded-full text-faint hover:text-content hover:bg-hover transition-colors"
+                        onClick={() => {
+                          setQuery('');
+                          onSearchClear?.();
+                          searchHistory.resetActive();
+                          inputRef.current?.focus();
+                        }}
+                        aria-label="清空"
+                      >
+                        <Icon name="close" className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </form>
+
                 {searchHistory.visible && (
                   <SearchHistoryDropdown
                     id="header-search-history"
@@ -90,14 +177,35 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
                   />
                 )}
               </div>
-            </form>
+
+              {filterConfig && (
+                <button
+                  type="button"
+                  onClick={filterConfig.onToggle}
+                  aria-expanded={filterConfig.open}
+                  className={cn(
+                    'shrink-0 inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border text-xs font-medium transition-colors',
+                    filterConfig.open || filterConfig.activeCount > 0
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : 'border-line bg-chip/90 text-muted hover:text-content hover:bg-hover'
+                  )}
+                >
+                  <svg className="w-3.5 h-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                  </svg>
+                  <span>筛选</span>
+                  {filterConfig.activeCount > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold leading-none">
+                      {filterConfig.activeCount}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
           )}
 
-          {/* 窄屏占位：把顶栏右侧按钮推到最右 */}
-          {!isTv && <div className="flex-1 sm:hidden" />}
-
           {/* TV 端 / 桌面 / 平板：遥控器友好顶栏（TV 端带文字标签，方便遥控器定位） */}
-          <nav className={cn('items-center gap-1 ml-auto', isTv ? 'flex gap-2' : 'hidden sm:flex')}>
+          <nav className={cn('items-center gap-1 ml-auto shrink-0', isTv ? 'flex gap-2' : 'hidden sm:flex')}>
             {isTv && (
               <Link
                 href="/"
@@ -151,25 +259,16 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
               </>
             )}
           </nav>
-
-          {/* 手机顶栏右侧：设置按钮 */}
-          {!isTv && (
-            <div className="sm:hidden flex items-center gap-1 shrink-0">
-              <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
-                <Icon name="gear" />
-              </IconButton>
-            </div>
-          )}
         </div>
       </header>
 
-      {/* 手机 App 底部导航栏：首页 / 历史 / 下载（TV 端隐藏） */}
+      {/* 手机 App 底部导航栏：首页 / 历史 / 下载 / 设置（TV 端隐藏） */}
       {!isTv && (
         <nav
           aria-label="底部导航"
           className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="grid grid-cols-3 h-14">
+          <div className="grid grid-cols-4 h-14">
             <BottomTabLink href="/" active={pathname === '/'} icon="home" label="首页" />
             <BottomTabButton
               icon="clock"
@@ -182,6 +281,12 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
               label="下载"
               active={false}
               onClick={requestShowDownloadManager}
+            />
+            <BottomTabButton
+              icon="gear"
+              label="设置"
+              active={settingsOpen}
+              onClick={() => setSettingsOpen(true)}
             />
           </div>
         </nav>

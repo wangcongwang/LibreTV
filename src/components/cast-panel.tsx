@@ -209,7 +209,7 @@ export function CastPanel({
         setActiveCast({
           deviceId: device.id,
           deviceName: device.name,
-          title: title || 'MY TV',
+          title: title || '影小集',
           watchPath,
           isNative: Boolean(bridge),
         });

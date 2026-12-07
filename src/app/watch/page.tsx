@@ -161,13 +161,19 @@ function WatchContent() {
     [router, searchParams, episodes, directUrl]
   );
 
-  // 进度恢复优先级：URL position 参数 > IndexedDB 记录
+  // 进度恢复优先级：URL position 参数 > IndexedDB 剧集进度 > 观看历史进度
   const getRestorePosition = useCallback(async () => {
-    const urlPos = parseInt(searchParams.get('position') || '0', 10) || 0;
-    if (urlPos > 0) return urlPos;
+    if (searchParams.has('position')) {
+      return parseInt(searchParams.get('position') || '0', 10) || 0;
+    }
     if (!vodId) return 0;
     const entry = await db.progress.get(progressKeyOf(sourceKey, vodId, currentIndex));
-    return entry?.position ?? 0;
+    if (entry?.position && entry.position > 3) return entry.position;
+    const hist = await db.history.get(`${sourceKey}_${vodId}`);
+    if (hist && hist.episodeIndex === currentIndex && hist.playbackPosition > 3) {
+      return hist.playbackPosition;
+    }
+    return 0;
   }, [searchParams, sourceKey, vodId, currentIndex]);
 
   // 写入观看历史（进入页面即记录，进度后续增量更新）

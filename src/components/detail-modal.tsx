@@ -5,20 +5,19 @@ import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, VideoDetail } from '@/lib/types';
-import { buildWatchUrl } from '@/lib/utils';
+import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
 import { formatRemarks } from '@/lib/remarks';
 import { SmartImage } from './smart-image';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
-import { cn } from '@/lib/utils';
-import { addSearchHistory } from '@/lib/db';
+import { addSearchHistory, db, progressKeyOf } from '@/lib/db';
 import { copyToClipboard } from '@/lib/clipboard';
 import { EmptyState, ErrorState, LoadingState } from './states';
 import { useFocusTrap } from './use-focus-trap';
 import { Icon } from './icon';
 
 /**
- * 详情弹窗：剧集列表 + 排序 + 复制链接。
+ * 详情弹窗：剧集列表 + 排序 + 复制链接 + 上次播放进度提示。
  * 剧集点击 → /watch 路由（URL 携带定位参数，可分享、可后退）。
  */
 
@@ -32,6 +31,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const [error, setError] = useState('');
   const [reversed, setReversed] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
+  const [resumeInfo, setResumeInfo] = useState<{ episodeIndex: number; position: number; duration: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
 
@@ -61,15 +61,40 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     if (!item) {
       setDetail(null);
       setError('');
+      setResumeInfo(null);
       return;
     }
+    let cancelled = false;
+    (async () => {
+      try {
+        const hist = await db.history.get(`${item.sourceKey}_${item.vodId}`);
+        if (!hist || cancelled) {
+          if (!cancelled) setResumeInfo(null);
+          return;
+        }
+        const prog = await db.progress.get(progressKeyOf(item.sourceKey, item.vodId, hist.episodeIndex));
+        if (cancelled) return;
+        const pos = Math.max(prog?.position ?? 0, hist.playbackPosition ?? 0);
+        const dur = prog?.duration || hist.duration || 0;
+        if (pos > 3 || hist.episodeIndex > 0) {
+          setResumeInfo({ episodeIndex: hist.episodeIndex, position: pos, duration: dur });
+        } else {
+          setResumeInfo(null);
+        }
+      } catch {
+        if (!cancelled) setResumeInfo(null);
+      }
+    })();
+
     const source = resolveSource(store, item.sourceKey, {
       url: item.sourceUrl,
       name: item.sourceName,
     });
     if (!source) {
       setError('点播源配置不存在（可能已被删除），请在设置中重新添加');
-      return;
+      return () => {
+        cancelled = true;
+      };
     }
     setLoading(true);
     setError('');
@@ -84,7 +109,10 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         setError(err instanceof Error ? err.message : '获取详情失败');
       })
       .finally(() => setLoading(false));
-    return () => controller.abort();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item]);
 
@@ -102,7 +130,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
 
-  const play = (index: number) => {
+  const play = async (index: number, overridePosition?: number) => {
     if (!detail || !detail.episodes[index]) return;
     const source = resolveSource(store, item.sourceKey, {
       url: item.sourceUrl,
@@ -110,6 +138,23 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     });
     queryClient.setQueryData(['detail', item.sourceKey, item.vodId, source?.url], detail);
     addSearchHistory(item.name).catch(() => {});
+
+    let pos = overridePosition;
+    if (pos === undefined) {
+      try {
+        const prog = await db.progress.get(progressKeyOf(item.sourceKey, item.vodId, index));
+        if (prog && prog.position > 3) {
+          pos = prog.position;
+        } else if (resumeInfo && resumeInfo.episodeIndex === index && resumeInfo.position > 3) {
+          pos = resumeInfo.position;
+        }
+      } catch {
+        /* 忽略 */
+      }
+    }
+    if (typeof pos === 'number' && pos > 3) {
+      toast(`继续播放第 ${index + 1} 集 · 上次看到 ${formatTime(pos)}`, 'info');
+    }
     router.push(
       buildWatchUrl({
         sourceKey: item.sourceKey,
@@ -117,6 +162,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         index,
         title: item.name,
         sourceUrl: item.sourceUrl,
+        position: pos,
       })
     );
   };
@@ -185,9 +231,6 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                     mode={store.imageProxyMode}
                     customProxy={store.customImageProxy}
                     alt={item.name}
-                    // self-start 不能省：这一行是 flex（默认 align-items: stretch），
-                    // 少了它海报会被信息列的高度拉变形，aspect-[2/3] 让位给拉伸高度，
-                    // 手机与桌面同样中招（原实现的 self-center sm:self-start 就是干这个的）。
                     className="w-20 sm:w-32 aspect-[2/3] object-cover rounded-lg bg-chip shrink-0 self-start"
                     loading="eager"
                     onExhausted={() => setPosterFailed(true)}
@@ -212,6 +255,34 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
               {episodes.length > 0 ? (
                 <>
+                  {resumeInfo && resumeInfo.episodeIndex < detail.episodes.length && (
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <p className="text-xs sm:text-sm font-medium text-content">
+                          上次看到：第 {resumeInfo.episodeIndex + 1} 集
+                          {resumeInfo.position > 3 ? ` · ${formatTime(resumeInfo.position)}` : ''}
+                          {resumeInfo.duration > 0 ? ` / ${formatTime(resumeInfo.duration)}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm !text-xs"
+                          onClick={() => void play(resumeInfo.episodeIndex, 0)}
+                        >
+                          从头播放
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-primary btn-sm !text-xs"
+                          onClick={() => void play(resumeInfo.episodeIndex, resumeInfo.position)}
+                        >
+                          继续播放
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <div className="flex items-center gap-2">
                       <button
@@ -235,11 +306,16 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                   <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 gap-2 max-h-[40vh] overflow-y-auto scrollbar-thin pr-1">
                     {episodes.map((_, i) => {
                       const realIndex = reversed ? detail.episodes.length - 1 - i : i;
+                      const isLastWatched = resumeInfo?.episodeIndex === realIndex;
                       return (
                         <button
                           key={realIndex}
-                          className="btn-ghost btn-sm !px-1 text-center"
-                          onClick={() => play(realIndex)}
+                          className={cn(
+                            'btn-ghost btn-sm !px-1 text-center relative',
+                            isLastWatched && '!border-accent !text-accent bg-accent/10 font-semibold'
+                          )}
+                          onClick={() => void play(realIndex)}
+                          title={isLastWatched ? '上次观看' : undefined}
                         >
                           {realIndex + 1}
                         </button>

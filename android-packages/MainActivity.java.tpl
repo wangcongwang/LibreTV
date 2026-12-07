@@ -1063,7 +1063,7 @@ public class MainActivity extends Activity {
         try {
             Intent intent = new Intent(this, CastKeepAliveService.class);
             intent.setAction(CastKeepAliveService.ACTION_START);
-            intent.putExtra("title", title == null ? "MY TV" : title);
+            intent.putExtra("title", title == null ? "影小集" : title);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent);
             } else {
@@ -1179,7 +1179,7 @@ public class MainActivity extends Activity {
             Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(this, CHANNEL_ID)
                     : new Notification.Builder(this);
-            nb.setContentTitle("MY TV 正在后台投屏")
+            nb.setContentTitle("影小集 正在后台投屏")
                     .setContentText(title)
                     .setSmallIcon(android.R.drawable.stat_sys_upload_done)
                     .setCategory(Notification.CATEGORY_TRANSPORT)
@@ -1234,7 +1234,7 @@ public class MainActivity extends Activity {
                 }
                 mediaSession.setMetadata(new MediaMetadata.Builder()
                         .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-                        .putString(MediaMetadata.METADATA_KEY_ARTIST, "MY TV 投屏中")
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, "影小集 投屏中")
                         .build());
                 mediaSession.setPlaybackState(new PlaybackState.Builder()
                         .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY)

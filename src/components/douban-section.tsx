@@ -17,10 +17,19 @@ import {
 } from '@/lib/douban-categories';
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
+import { SmartImage } from './smart-image';
 import { useTvMode } from '@/lib/tv-mode';
 import { yearOptionToRange, type HomeFilters } from '@/lib/home-filters';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+const TYPE_LABELS: Record<'movie' | 'tv' | 'short' | 'anime' | 'variety', string> = {
+  movie: '电影',
+  tv: '剧集',
+  short: '短剧',
+  anime: '动漫',
+  variety: '综艺',
+};
 
 /** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），二选一展示 */
 export function RecommendSection({ onPick, filters }: { onPick: (title: string) => void; filters?: HomeFilters }) {
@@ -34,8 +43,10 @@ export function RecommendSection({ onPick, filters }: { onPick: (title: string) 
 }
 
 /**
- * 豆瓣推荐：电影 / 剧集 / 短剧 / 动漫 / 综艺 切换 + 标签筛选；
- * 设置里配置了自定义栏目时改为按栏目切换。
+ * 豆瓣推荐：
+ * 1. 一级分类（电影 / 剧集 / 短剧 / 动漫 / 综艺）吸顶在 title 栏下方；
+ * 2. 一级分类下方展示当前分类的热播剧轮播图，点击立即前往；
+ * 3. 轮播图下方为当前分类的二级分类（向上滑动时吸顶在一级分类下方）。
  */
 function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filters?: HomeFilters }) {
   const isTv = useTvMode();
@@ -88,13 +99,28 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
   const filterSort = filters?.sort || 'T';
   const hasDoubanFilters = Boolean(filterCountry || filterYearRange || filterGenre || filterSort !== 'T');
 
+  const shortSourcesKey = type === 'short' ? shortSources.map((s) => s.key).join(',') : '';
+
+  // 当前分类热播剧轮播图数据（独立缓存，切换二级分类时不丢失）
+  const carouselQuery = useQuery({
+    queryKey: ['douban-carousel', type, shortSourcesKey, yellowFilter],
+    queryFn: ({ signal }) => {
+      if (type === 'short') return api.shortDrama(shortSources, '热门', 1, yellowFilter, signal);
+      if (type === 'anime') return api.douban('tv', '日本动画', 0, 8, signal);
+      if (type === 'variety') return api.douban('tv', '综艺', 0, 8, signal);
+      return api.douban(type, '热门', 0, 8, signal);
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+
   const query = useInfiniteQuery({
     queryKey: [
       'douban-scroll',
       type,
       tag,
       RECOMMEND_PAGE_SIZE,
-      type === 'short' ? shortSources.map((s) => s.key).join(',') : '',
+      shortSourcesKey,
       filterCountry,
       filterYearRange,
       filterGenre,
@@ -135,6 +161,7 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
             ? ANIME_TAGS
             : VARIETY_TAGS;
   const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
+  const carouselItems = useMemo(() => (carouselQuery.data?.items ?? []).slice(0, 8), [carouselQuery.data]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
   useEffect(() => {
@@ -162,34 +189,56 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
 
   return (
     <section aria-label="影视推荐">
+      {/* 1. 一级分类：吸顶在 title 栏下方 */}
+      {!custom && (
+        <div
+          className={cn(
+            'sticky z-30 bg-page/95 backdrop-blur border-b border-line/70',
+            isTv ? 'top-16 -mx-8 px-8 py-2 mb-3' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4 mb-3'
+          )}
+        >
+          <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-5 sm:inline-flex sm:gap-1')}>
+            <TypeButton active={type === 'movie'} isTv={isTv} onClick={() => switchType('movie')}>
+              电影
+            </TypeButton>
+            <TypeButton active={type === 'tv'} isTv={isTv} onClick={() => switchType('tv')}>
+              剧集
+            </TypeButton>
+            <TypeButton active={type === 'short'} isTv={isTv} onClick={() => switchType('short')}>
+              短剧
+            </TypeButton>
+            <TypeButton active={type === 'anime'} isTv={isTv} onClick={() => switchType('anime')}>
+              动漫
+            </TypeButton>
+            <TypeButton active={type === 'variety'} isTv={isTv} onClick={() => switchType('variety')}>
+              综艺
+            </TypeButton>
+          </div>
+        </div>
+      )}
+
+      {/* 2. 当前分类热播剧轮播图：点击立即前往 */}
+      <CategoryCarousel
+        items={carouselItems}
+        loading={carouselQuery.isLoading}
+        categoryLabel={TYPE_LABELS[type]}
+        isTv={isTv}
+        onPick={onPick}
+      />
+
+      {/* 3. 二级分类：位于轮播图下方，向上滑动时吸顶在一级分类下方 */}
       <div
         className={cn(
-          'sticky z-30 bg-page/95 backdrop-blur pt-1 pb-2 mb-3 border-b border-line/40',
-          isTv ? 'top-16 -mx-8 px-8' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4'
+          'sticky z-20 bg-page/95 backdrop-blur py-2 mb-3 border-b border-line/40',
+          custom
+            ? isTv
+              ? 'top-16 -mx-8 px-8'
+              : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4'
+            : isTv
+              ? 'top-[7.5rem] -mx-8 px-8'
+              : 'top-[5.25rem] sm:top-[5.75rem] -mx-3 px-3 sm:-mx-4 sm:px-4'
         )}
       >
-        {!custom && (
-          <div className={cn('mb-2.5', isTv ? 'mb-3' : 'border-b border-line/70')}>
-            <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-5 sm:inline-flex sm:gap-1')}>
-              <TypeButton active={type === 'movie'} isTv={isTv} onClick={() => switchType('movie')}>
-                电影
-              </TypeButton>
-              <TypeButton active={type === 'tv'} isTv={isTv} onClick={() => switchType('tv')}>
-                剧集
-              </TypeButton>
-              <TypeButton active={type === 'short'} isTv={isTv} onClick={() => switchType('short')}>
-                短剧
-              </TypeButton>
-              <TypeButton active={type === 'anime'} isTv={isTv} onClick={() => switchType('anime')}>
-                动漫
-              </TypeButton>
-              <TypeButton active={type === 'variety'} isTv={isTv} onClick={() => switchType('variety')}>
-                综艺
-              </TypeButton>
-            </div>
-          </div>
-        )}
-
         {custom ? (
           <div className={cn('flex items-center gap-2', isTv ? 'flex-wrap' : 'overflow-x-auto no-scrollbar sm:flex-wrap')}>
             {categories.map((c) => (
@@ -264,6 +313,185 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
         </div>
       )}
     </section>
+  );
+}
+
+/** 当前分类热播剧轮播图：自动轮播、左右切换、滑动切换，点击立即前往 */
+function CategoryCarousel({
+  items,
+  loading,
+  categoryLabel,
+  isTv,
+  onPick,
+}: {
+  items: DoubanItem[];
+  loading: boolean;
+  categoryLabel: string;
+  isTv?: boolean;
+  onPick: (title: string) => void;
+}) {
+  const imageProxyMode = useAppStore((s) => s.imageProxyMode);
+  const customImageProxy = useAppStore((s) => s.customImageProxy);
+  const [index, setIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const touchStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    setIndex(0);
+  }, [categoryLabel, items.length]);
+
+  useEffect(() => {
+    if (paused || items.length <= 1) return;
+    const timer = setInterval(() => {
+      setIndex((i) => (i + 1) % items.length);
+    }, 4500);
+    return () => clearInterval(timer);
+  }, [paused, items.length]);
+
+  if (loading && items.length === 0) {
+    return (
+      <div className="mb-3 rounded-2xl bg-chip animate-pulse h-36 sm:h-48 w-full" />
+    );
+  }
+  if (items.length === 0) return null;
+
+  const safeIdx = index % items.length;
+  const active = items[safeIdx];
+
+  const prev = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIndex((i) => (i - 1 + items.length) % items.length);
+  };
+  const next = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setIndex((i) => (i + 1) % items.length);
+  };
+
+  return (
+    <div
+      className={cn(
+        'relative mb-3 rounded-2xl overflow-hidden border border-line/60 bg-surface-raised select-none cursor-pointer group',
+        isTv ? 'h-56' : 'h-36 sm:h-48'
+      )}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onTouchStart={(e) => {
+        setPaused(true);
+        touchStartX.current = e.touches[0]?.clientX ?? null;
+      }}
+      onTouchEnd={(e) => {
+        setPaused(false);
+        const start = touchStartX.current;
+        const end = e.changedTouches[0]?.clientX;
+        touchStartX.current = null;
+        if (start != null && end != null && Math.abs(end - start) > 36) {
+          if (end < start) setIndex((i) => (i + 1) % items.length);
+          else setIndex((i) => (i - 1 + items.length) % items.length);
+        }
+      }}
+      onClick={() => onPick(active.title)}
+      role="region"
+      aria-label={`${categoryLabel}热播推荐轮播`}
+    >
+      {/* 模糊背景图 */}
+      {active.cover && (
+        <SmartImage
+          key={active.id}
+          url={active.cover}
+          mode={imageProxyMode}
+          customProxy={customImageProxy}
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover blur-xl scale-110 opacity-45 transition-opacity duration-500"
+        />
+      )}
+      <div
+        aria-hidden
+        className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/60 to-black/30"
+      />
+
+      {/* 主体内容：海报 + 标题 + 评分 + 立即前往 */}
+      <div className="relative z-10 h-full flex items-center gap-3.5 sm:gap-5 px-4 sm:px-6 py-3">
+        {active.cover && (
+          <div className="h-full aspect-[2/3] rounded-xl overflow-hidden bg-chip shadow-xl shrink-0 border border-white/10">
+            <SmartImage
+              key={`poster-${active.id}`}
+              url={active.cover}
+              mode={imageProxyMode}
+              customProxy={customImageProxy}
+              alt={active.title}
+              className="w-full h-full object-cover"
+              loading="eager"
+            />
+          </div>
+        )}
+        <div className="min-w-0 flex-1 flex flex-col justify-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-accent/90 text-on-accent text-[10px] sm:text-xs font-semibold">
+              热播{categoryLabel}
+            </span>
+            {active.rating && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-black/50 text-amber-300 text-[10px] sm:text-xs font-medium">
+                ★ {active.rating}
+              </span>
+            )}
+          </div>
+          <h3 className="text-base sm:text-xl font-bold text-white line-clamp-2 leading-snug">
+            {active.title}
+          </h3>
+          <div>
+            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium backdrop-blur transition-colors">
+              立即前往
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 左右切换箭头（桌面/TV 悬停显示） */}
+      {items.length > 1 && (
+        <>
+          <button
+            type="button"
+            onClick={prev}
+            aria-label="上一张"
+            className="hidden sm:flex items-center justify-center absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 text-white/90 hover:bg-black/75 opacity-0 group-hover:opacity-100 transition-opacity"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={next}
+            aria-label="下一张"
+            className="hidden sm:flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 text-white/90 hover:bg-black/75 opacity-0 group-hover:opacity-100 transition-opacity"
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+          <div
+            className="absolute bottom-2 right-3 sm:right-5 z-20 flex items-center gap-1.5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {items.map((it, i) => (
+              <button
+                key={it.id}
+                type="button"
+                aria-label={`切换到第 ${i + 1} 张：${it.title}`}
+                onClick={() => setIndex(i)}
+                className={cn(
+                  'h-1.5 rounded-full transition-all',
+                  i === safeIdx ? 'w-4 bg-accent' : 'w-1.5 bg-white/40 hover:bg-white/70'
+                )}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 

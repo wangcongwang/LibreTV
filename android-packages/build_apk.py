@@ -33,8 +33,8 @@ CLOUD_PASSWORD = os.environ.get("LIBRETV_CLOUD_PASSWORD", "ltv-20314d2da63d67a20
 CLOUD_URL = os.environ.get("LIBRETV_CLOUD_URL", "").strip()
 
 VARIANTS = {
-    "phone": {"pkg": "com.libretv.phone", "label": "MY TV", "tv": False},
-    "tv": {"pkg": "com.libretv.tv", "label": "MY TV", "tv": True},
+    "phone": {"pkg": "com.libretv.phone", "label": "影小集", "tv": False},
+    "tv": {"pkg": "com.libretv.tv", "label": "影小集", "tv": True},
 }
 
 
