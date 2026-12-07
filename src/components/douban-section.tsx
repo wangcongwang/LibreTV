@@ -10,6 +10,8 @@ import {
   MOVIE_TAGS,
   TV_TAGS,
   SHORT_TAGS,
+  ANIME_TAGS,
+  VARIETY_TAGS,
   normalizeDoubanCategories,
   type DoubanCategory,
 } from '@/lib/douban-categories';
@@ -30,9 +32,8 @@ export function RecommendSection({ onPick }: { onPick: (title: string) => void }
 }
 
 /**
- * 豆瓣推荐：影视切换 + 标签筛选；设置里配置了自定义栏目时改为按栏目切换。
- * 首批 50 条，滚动接近列表末尾时获取下一批真实数据；分类之间隔离缓存。
- * 空页/完全重复页停止；下一页失败时保留现有卡片，用户可以重试。
+ * 豆瓣推荐：电影 / 剧集 / 短剧 / 动漫 / 综艺 切换 + 标签筛选；
+ * 设置里配置了自定义栏目时改为按栏目切换。
  */
 function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   const rawCategories = useAppStore((s) => s.doubanCategories);
@@ -53,7 +54,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   const custom = categories.length > 0;
   const first = categories[0];
   const [activeId, setActiveId] = useState<string | null>(first?.id ?? null);
-  const [type, setType] = useState<'movie' | 'tv' | 'short'>(first?.type ?? 'movie');
+  const [type, setType] = useState<'movie' | 'tv' | 'short' | 'anime' | 'variety'>(first?.type ?? 'movie');
   const [tag, setTag] = useState(first?.tag ?? '热门');
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
@@ -79,13 +80,31 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
         const page = Math.floor(pageParam / RECOMMEND_PAGE_SIZE) + 1;
         return api.shortDrama(shortSources, tag, page, yellowFilter, signal);
       }
+      if (type === 'anime') {
+        if (tag === '动画电影') return api.douban('movie', '动画', pageParam, RECOMMEND_PAGE_SIZE, signal);
+        const doubanTag = tag === '热门' ? '日本动画' : tag;
+        return api.douban('tv', doubanTag, pageParam, RECOMMEND_PAGE_SIZE, signal);
+      }
+      if (type === 'variety') {
+        const doubanTag = tag === '热门' ? '综艺' : tag;
+        return api.douban('tv', doubanTag, pageParam, RECOMMEND_PAGE_SIZE, signal);
+      }
       return api.douban(type, tag, pageParam, RECOMMEND_PAGE_SIZE, signal);
     },
     getNextPageParam: (last, pages, offset) => nextRecommendationOffset(last, pages, offset),
     retry: false,
   });
 
-  const tags = type === 'movie' ? MOVIE_TAGS : type === 'tv' ? TV_TAGS : SHORT_TAGS;
+  const tags =
+    type === 'movie'
+      ? MOVIE_TAGS
+      : type === 'tv'
+        ? TV_TAGS
+        : type === 'short'
+          ? SHORT_TAGS
+          : type === 'anime'
+            ? ANIME_TAGS
+            : VARIETY_TAGS;
   const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
@@ -99,7 +118,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
     return () => observer.disconnect();
   }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, type, tag]);
 
-  const switchType = (t: 'movie' | 'tv' | 'short') => {
+  const switchType = (t: 'movie' | 'tv' | 'short' | 'anime' | 'variety') => {
     if (t === type) return;
     setType(t);
     setTag('热门');
@@ -116,8 +135,8 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
     <section aria-label="影视推荐">
       {!custom && (
         <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="flex bg-chip rounded-lg p-0.5">
+          <div className="flex items-center gap-2 overflow-x-auto">
+            <div className="flex bg-chip rounded-lg p-0.5 shrink-0">
               <TypeButton active={type === 'movie'} onClick={() => switchType('movie')}>
                 电影
               </TypeButton>
@@ -126,6 +145,12 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
               </TypeButton>
               <TypeButton active={type === 'short'} onClick={() => switchType('short')}>
                 短剧
+              </TypeButton>
+              <TypeButton active={type === 'anime'} onClick={() => switchType('anime')}>
+                动漫
+              </TypeButton>
+              <TypeButton active={type === 'variety'} onClick={() => switchType('variety')}>
+                综艺
               </TypeButton>
             </div>
           </div>
