@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,6 +21,7 @@ import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -125,6 +127,25 @@ public class MainActivity extends Activity {
 
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        // 适配 Android 15 默认 Edge-to-Edge：为状态栏与底部系统导航栏留出安全内边距，避免遮挡网页顶栏与底栏
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (customView != null) {
+                v.setPadding(0, 0, 0, 0);
+                return insets;
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            } else {
+                v.setPadding(
+                        insets.getSystemWindowInsetLeft(),
+                        insets.getSystemWindowInsetTop(),
+                        insets.getSystemWindowInsetRight(),
+                        insets.getSystemWindowInsetBottom());
+            }
+            return insets;
+        });
+
         web = new WebView(this);
         web.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -132,13 +153,17 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new LibreCastBridge(), "LibreCast");
 
         settingsButton = new Button(this);
-        settingsButton.setText("设置");
-        settingsButton.setTextSize(12);
-        settingsButton.setAlpha(0.75f);
+        settingsButton.setText("服务器");
+        settingsButton.setTextSize(10);
+        settingsButton.setAlpha(0.5f);
+        settingsButton.setPadding(18, 8, 18, 8);
+        settingsButton.setMinimumWidth(0);
+        settingsButton.setMinimumHeight(0);
         FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        bp.gravity = Gravity.TOP | Gravity.END;
-        bp.setMargins(12, 12, 12, 12);
+        // 放到右侧中部，避免遮挡顶部导航栏与底部 App Tab 栏
+        bp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+        bp.setMargins(0, 0, 8, 0);
         settingsButton.setLayoutParams(bp);
         settingsButton.setOnClickListener(v -> showUrlDialog(false));
         root.addView(settingsButton);
@@ -167,6 +192,7 @@ public class MainActivity extends Activity {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 web.setVisibility(View.GONE);
                 settingsButton.setVisibility(View.GONE);
+                root.requestApplyInsets();
             }
 
             @Override
@@ -176,6 +202,7 @@ public class MainActivity extends Activity {
                 customView = null;
                 web.setVisibility(View.VISIBLE);
                 settingsButton.setVisibility(View.VISIBLE);
+                root.requestApplyInsets();
                 if (customViewCallback != null) customViewCallback.onCustomViewHidden();
                 customViewCallback = null;
             }
