@@ -181,12 +181,12 @@ function HomeContent() {
     <div className="min-h-screen flex flex-col">
       <Header />
 
-      <main className="relative flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+      <main className="relative flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 pt-3 pb-20 sm:py-6">
         {/* 首屏氛围渐变 */}
         {!urlQuery && (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-[420px] -z-10"
+            className="pointer-events-none absolute inset-x-0 top-0 h-[320px] sm:h-[420px] -z-10"
             style={{
               background:
                 'radial-gradient(60% 60% at 50% 0%, rgba(35,173,229,0.10) 0%, rgba(35,173,229,0.03) 45%, transparent 75%)',
@@ -195,10 +195,10 @@ function HomeContent() {
         )}
 
         {/* 搜索区 */}
-        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-6' : 'mt-8 mb-8')}>
+        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-4 sm:mb-6' : 'mt-2 mb-5 sm:mt-8 sm:mb-8')}>
           {!urlQuery && (
-            <header className="text-center mb-6">
-              <h1 className="text-4xl sm:text-5xl font-bold brand-gradient">LibreTV</h1>
+            <header className="text-center mb-4 sm:mb-6">
+              <h1 className="text-3xl sm:text-5xl font-bold brand-gradient">LibreTV</h1>
             </header>
           )}
           {urlQuery && <h1 className="sr-only">LibreTV 视频搜索</h1>}

@@ -10,6 +10,7 @@ import {
   startChromecast,
   stopChromecast,
 } from '@/lib/chromecast';
+import { useCastSession } from '@/lib/cast-session';
 
 /**
  * 投屏面板：DLNA / Chromecast / AirPlay / 推送到电视浏览器。
@@ -100,7 +101,9 @@ export function CastPanel({
   const [castBusy, setCastBusy] = useState(false);
   const [castReady, setCastReady] = useState(false);
   const [castActive, setCastActive] = useState(false);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const activeCast = useCastSession((s) => s.activeCast);
+  const setActiveCast = useCastSession((s) => s.setActiveCast);
+  const activeId = activeCast?.deviceId ?? null;
   const [airplayOk, setAirplayOk] = useState(false);
   const [qr, setQr] = useState('');
   const [error, setError] = useState('');
@@ -197,6 +200,15 @@ export function CastPanel({
     setMessage('');
     try {
       const bridge = getNativeBridge();
+      // 若之前正在向另一台设备投屏，先停止旧设备，确保新投屏干净替换老投屏
+      if (action === 'play' && activeCast && activeCast.deviceId !== device.id) {
+        try {
+          if (bridge) bridge.stop(activeCast.deviceId);
+          else await postJson('/api/cast/control', { deviceId: activeCast.deviceId, action: 'stop' });
+        } catch {
+          /* 旧设备离线时忽略 */
+        }
+      }
       if (bridge) {
         const position = action === 'play' && !live ? (getPosition?.() ?? 0) : 0;
         const raw =
@@ -217,10 +229,21 @@ export function CastPanel({
         });
       }
       if (action === 'play') {
-        setActiveId(device.id);
+        // 投屏成功后暂停本机播放器，减少手机耗电与带宽抢占，并允许用户继续浏览其他影视
+        try {
+          getVideoRef.current?.()?.pause();
+        } catch {
+          /* 忽略 */
+        }
+        setActiveCast({
+          deviceId: device.id,
+          deviceName: device.name,
+          title: title || 'LibreTV',
+          isNative: Boolean(bridge),
+        });
         setMessage(`已投屏到 ${device.name}`);
       } else if (action === 'stop') {
-        setActiveId(null);
+        setActiveCast(null);
         setMessage('已结束投屏');
       } else {
         setMessage('已暂停电视上的播放');
@@ -267,7 +290,7 @@ export function CastPanel({
         }
       }
       setCastActive(false);
-      setActiveId(null);
+      setActiveCast(null);
       setMessage('已结束投屏');
     } catch (err) {
       setError(err instanceof Error ? err.message : '结束投屏失败');
@@ -441,5 +464,49 @@ export function CastPanel({
       </div>
     </div>,
     target ?? document.body
+  );
+}
+
+/** 全局悬浮投屏状态条：投屏期间用户切到其他页面继续浏览时仍可一键停止 */
+export function GlobalCastBanner() {
+  const activeCast = useCastSession((s) => s.activeCast);
+  const setActiveCast = useCastSession((s) => s.setActiveCast);
+  const [stopping, setStopping] = useState(false);
+
+  if (!activeCast) return null;
+
+  const stop = async () => {
+    setStopping(true);
+    try {
+      const bridge = getNativeBridge();
+      if (bridge) {
+        bridge.stop(activeCast.deviceId);
+      } else {
+        await postJson('/api/cast/control', { deviceId: activeCast.deviceId, action: 'stop' });
+      }
+    } catch {
+      /* 设备离线时仍清理前端状态 */
+    } finally {
+      setActiveCast(null);
+      setStopping(false);
+    }
+  };
+
+  return (
+    <div className="fixed bottom-16 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-30 flex items-center gap-2.5 rounded-xl border border-line bg-surface-raised/95 backdrop-blur px-3 py-2 shadow-lg">
+      <span className="inline-block w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-xs font-medium text-content">正在投屏：{activeCast.title}</p>
+        <p className="truncate text-[10px] text-muted">{activeCast.deviceName} · 选新片投屏将自动替换</p>
+      </div>
+      <button
+        type="button"
+        className="btn-ghost btn-sm shrink-0 !text-xs"
+        disabled={stopping}
+        onClick={() => void stop()}
+      >
+        {stopping ? '停止中…' : '停止'}
+      </button>
+    </div>
   );
 }

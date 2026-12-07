@@ -190,9 +190,6 @@ async function soap(device: CastDevice, action: string, actionBody: string): Pro
       'Content-Type': 'text/xml; charset="utf-8"',
       SOAPACTION: `"${device.serviceType}#${action}"`,
       'User-Agent': 'LibreTV/1.0 DLNA/1.0 UPnP/1.0',
-      'X-AV-Client-Info': 'av=5.0; cn="Home Multimedia Controller"; mn="LibreTV"; mv="1.0";',
-      'getcontentFeatures.dlna.org': '1',
-      'transferMode.dlna.org': 'Streaming',
       'Accept-Encoding': 'identity',
       Connection: 'close',
     },
@@ -245,16 +242,30 @@ async function setAvTransport(
 
 export async function castPlay(device: CastDevice, options: CastPlayOptions): Promise<void> {
   const { url, title = 'LibreTV', position = 0 } = options;
+  const ns = device.serviceType;
+  // 部分电视若上一路投屏未结束会拒绝新的 SetAVTransportURI，先尽力 Stop 一次
+  try {
+    await soap(device, 'Stop', `<u:Stop xmlns:u="${ns}"><InstanceID>0</InstanceID></u:Stop>`);
+  } catch {
+    /* 设备本来处于停止/空闲状态时忽略 */
+  }
   const escapedUrl = escapeXml(url);
   const lower = url.toLowerCase();
-  const guess = lower.includes('.m3u8')
+  const isHls = lower.includes('.m3u8');
+  const guess = isHls
     ? 'application/vnd.apple.mpegurl'
     : lower.includes('.flv')
       ? 'video/x-flv'
       : lower.includes('.webm')
         ? 'video/webm'
         : 'video/mp4';
-  const candidates = Array.from(new Set([guess, 'video/mp4', 'application/octet-stream', '*/*']));
+  const candidates = Array.from(
+    new Set(
+      isHls
+        ? [guess, 'application/x-mpegURL', 'video/mp4', 'application/octet-stream', '*/*']
+        : [guess, 'video/mp4', 'application/octet-stream', '*/*']
+    )
+  );
   let setOk = false;
   let lastError: unknown;
   for (const mime of candidates) {
@@ -272,11 +283,10 @@ export async function castPlay(device: CastDevice, options: CastPlayOptions): Pr
       await setAvTransport(device, escapedUrl, title, null);
       setOk = true;
     } catch (err) {
-      lastError = err;
+      lastError = lastError ?? err;
     }
   }
   if (!setOk) throw lastError instanceof Error ? lastError : new Error('设备拒绝 SetAVTransportURI');
-  const ns = device.serviceType;
   await soap(device, 'Play', `<u:Play xmlns:u="${ns}"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play>`);
   // 部分设备在 Play 之前处于 STOPPED/TRANSITIONING 状态，先 Seek 会返回 402/701；
   // 放到 Play 之后并容错，避免不支持立即 Seek 的电视中断投屏

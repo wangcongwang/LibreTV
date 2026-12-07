@@ -2,11 +2,19 @@ package __PKG__;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.Service;
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.IBinder;
+import android.os.PowerManager;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -26,20 +34,30 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
 import java.net.MulticastSocket;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,6 +74,10 @@ public class MainActivity extends Activity {
     private WebChromeClient chromeClient;
     private Button settingsButton;
     private final Map<String, Device> castDevices = new HashMap<>();
+    private ServerSocket castProxyServer;
+    private int castProxyPort = -1;
+    private final String castProxyToken = UUID.randomUUID().toString().replace("-", "");
+    private final ExecutorService castProxyExecutor = Executors.newCachedThreadPool();
 
     private static class Device {
         String id;
@@ -396,16 +418,23 @@ public class MainActivity extends Activity {
                 if (url == null || !url.matches("(?i)^https?://.+")) {
                     return errorJson("当前地址不是直链，无法投屏；请换用可直接访问的片源");
                 }
+                // 部分电视若上一路投屏未结束会拒绝 SetAVTransportURI，先尽力 Stop 一次
+                try {
+                    soap(d, "Stop", "<u:Stop xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID></u:Stop>");
+                } catch (Exception ignored) { }
                 String escapedUrl = escapeXml(url);
                 String lower = url.toLowerCase();
+                boolean isHls = lower.contains(".m3u8");
                 String guess = "video/mp4";
-                if (lower.contains(".m3u8")) guess = "application/vnd.apple.mpegurl";
+                if (isHls) guess = "application/vnd.apple.mpegurl";
                 else if (lower.contains(".flv")) guess = "video/x-flv";
                 else if (lower.contains(".webm")) guess = "video/webm";
                 else if (lower.contains(".mpd")) guess = "application/dash+xml";
 
                 // 部分电视只接受特定 protocolInfo；按标准 MIME 依次尝试，不模拟任何商业客户端
-                String[] candidates = {guess, "video/mp4", "application/octet-stream", "*/*"};
+                String[] candidates = isHls
+                        ? new String[]{guess, "application/x-mpegURL", "video/mp4", "application/octet-stream", "*/*"}
+                        : new String[]{guess, "video/mp4", "application/octet-stream", "*/*"};
                 Exception lastError = null;
                 boolean setOk = false;
                 for (String mime : candidates) {
@@ -423,12 +452,38 @@ public class MainActivity extends Activity {
                         setAvTransport(d, escapedUrl, title, null);
                         setOk = true;
                     } catch (Exception e) {
+                        if (lastError == null) lastError = e;
+                    }
+                }
+                // 海信等部分电视只支持 http:// 而不支持 https://（报错 Only HTTP and file: resource identifiers are supported）：
+                // 若直连 https:// 被拒绝，自动通过手机本地 HTTP 代理中转成局域网 http:// 地址再重试
+                if (!setOk && lower.startsWith("https://")) {
+                    try {
+                        String proxyBase = ensureCastProxy(new URL(d.location).getHost());
+                        String proxiedUrl = proxyBase + "/cast?token=" + castProxyToken
+                                + "&url=" + URLEncoder.encode(url, "UTF-8");
+                        String escapedProxiedUrl = escapeXml(proxiedUrl);
+                        for (String mime : candidates) {
+                            try {
+                                setAvTransport(d, escapedProxiedUrl, title, mime);
+                                setOk = true;
+                                break;
+                            } catch (Exception e) {
+                                lastError = e;
+                            }
+                        }
+                        if (!setOk) {
+                            setAvTransport(d, escapedProxiedUrl, title, null);
+                            setOk = true;
+                        }
+                    } catch (Exception e) {
                         lastError = e;
                     }
                 }
                 if (!setOk) throw lastError != null ? lastError : new Exception("设备拒绝 SetAVTransportURI");
                 soap(d, "Play", "<u:Play xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID>"
                         + "<Speed>1</Speed></u:Play>");
+                startCastKeepAlive(title);
                 if (position > 1) {
                     try {
                         soap(d, "Seek", "<u:Seek xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID>"
@@ -440,6 +495,7 @@ public class MainActivity extends Activity {
             } else if ("pause".equals(action)) {
                 soap(d, "Pause", "<u:Pause xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID></u:Pause>");
             } else {
+                stopCastKeepAlive();
                 soap(d, "Stop", "<u:Stop xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID></u:Stop>");
             }
             return okJson();
@@ -480,14 +536,9 @@ public class MainActivity extends Activity {
                 + "<s:Body>" + body + "</s:Body></s:Envelope>";
         HttpURLConnection conn = (HttpURLConnection) new URL(d.controlUrl).openConnection();
         conn.setRequestMethod("POST");
-        // 标准 DLNA/UPnP 控制头：部分电视对这些头有强校验，缺失会返回 412/500
         conn.setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"");
         conn.setRequestProperty("SOAPACTION", "\"" + d.serviceType + "#" + action + "\"");
         conn.setRequestProperty("User-Agent", "LibreTV/1.0 DLNA/1.0 UPnP/1.0");
-        conn.setRequestProperty("X-AV-Client-Info",
-                "av=5.0; cn=\"Home Multimedia Controller\"; mn=\"LibreTV\"; mv=\"1.0\";");
-        conn.setRequestProperty("getcontentFeatures.dlna.org", "1");
-        conn.setRequestProperty("transferMode.dlna.org", "Streaming");
         conn.setRequestProperty("Accept-Encoding", "identity");
         conn.setRequestProperty("Connection", "close");
         conn.setDoOutput(true);
@@ -533,5 +584,329 @@ public class MainActivity extends Activity {
     private String clock(int seconds) {
         int total = Math.max(0, seconds);
         return String.format("%02d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60);
+    }
+
+    // —————————————————— 本地 HTTP 投屏中转代理（解决海信等电视不支持 https://） ——————————————————
+
+    private synchronized String ensureCastProxy(String targetHost) throws Exception {
+        if (castProxyServer == null || castProxyServer.isClosed()) {
+            castProxyServer = new ServerSocket(0);
+            castProxyPort = castProxyServer.getLocalPort();
+            Thread acceptThread = new Thread(() -> {
+                while (castProxyServer != null && !castProxyServer.isClosed()) {
+                    try {
+                        Socket client = castProxyServer.accept();
+                        castProxyExecutor.submit(() -> handleProxyClient(client));
+                    } catch (Exception ignored) {
+                        break;
+                    }
+                }
+            }, "libretv-cast-proxy");
+            acceptThread.setDaemon(true);
+            acceptThread.start();
+        }
+        String localIp = null;
+        try (DatagramSocket ds = new DatagramSocket()) {
+            ds.connect(InetAddress.getByName(targetHost), 1900);
+            localIp = ds.getLocalAddress().getHostAddress();
+        } catch (Exception ignored) { }
+        if (localIp == null || localIp.isEmpty() || "0.0.0.0".equals(localIp)) {
+            throw new Exception("无法获取本机局域网 IP");
+        }
+        return "http://" + localIp + ":" + castProxyPort;
+    }
+
+    private void handleProxyClient(Socket client) {
+        HttpURLConnection conn = null;
+        try (Socket sock = client) {
+            sock.setSoTimeout(30000);
+            sock.setTcpNoDelay(true);
+            sock.setSendBufferSize(128 * 1024);
+            BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(sock.getInputStream(), StandardCharsets.ISO_8859_1));
+            String requestLine = reader.readLine();
+            if (requestLine == null || requestLine.isEmpty()) return;
+            String[] parts = requestLine.split(" ");
+            if (parts.length < 2) return;
+            String method = parts[0].toUpperCase();
+            if (!"GET".equals(method) && !"HEAD".equals(method)) {
+                sendPlainError(sock.getOutputStream(), 405, "Method Not Allowed");
+                return;
+            }
+            String path = parts[1];
+            String rangeHeader = null;
+            String hostHeader = null;
+            String line;
+            while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                int colon = line.indexOf(':');
+                if (colon > 0) {
+                    String k = line.substring(0, colon).trim().toLowerCase();
+                    String v = line.substring(colon + 1).trim();
+                    if ("range".equals(k)) rangeHeader = v;
+                    else if ("host".equals(k)) hostHeader = v;
+                }
+            }
+            String token = queryParam(path, "token");
+            String target = queryParam(path, "url");
+            if (!castProxyToken.equals(token) || target == null
+                    || (!target.startsWith("http://") && !target.startsWith("https://"))) {
+                sendPlainError(sock.getOutputStream(), 403, "Forbidden");
+                return;
+            }
+            URL targetUrl = new URL(target);
+            conn = (HttpURLConnection) targetUrl.openConnection();
+            conn.setRequestMethod(method);
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(20000);
+            conn.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
+            if (rangeHeader != null) conn.setRequestProperty("Range", rangeHeader);
+
+            int status = conn.getResponseCode();
+            String contentType = conn.getContentType();
+            if (contentType == null) contentType = "application/octet-stream";
+            long contentLength = conn.getContentLengthLong();
+            String contentRange = conn.getHeaderField("Content-Range");
+            String acceptRanges = conn.getHeaderField("Accept-Ranges");
+
+            InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            OutputStream out = sock.getOutputStream();
+            boolean maybeHls = target.toLowerCase().contains(".m3u8")
+                    || contentType.toLowerCase().contains("mpegurl");
+
+            if ("GET".equals(method) && status >= 200 && status < 300 && maybeHls && in != null) {
+                String body = readAll(in);
+                if (body.trim().startsWith("#EXTM3U")) {
+                    String host = (hostHeader != null && !hostHeader.isEmpty())
+                            ? hostHeader : sock.getLocalAddress().getHostAddress() + ":" + castProxyPort;
+                    String rewritten = rewriteM3u8(body, conn.getURL(), "http://" + host);
+                    byte[] bytes = rewritten.getBytes(StandardCharsets.UTF_8);
+                    StringBuilder resp = new StringBuilder();
+                    resp.append("HTTP/1.1 200 OK\r\n")
+                        .append("Content-Type: application/vnd.apple.mpegurl\r\n")
+                        .append("Content-Length: ").append(bytes.length).append("\r\n")
+                        .append("Connection: close\r\n\r\n");
+                    out.write(resp.toString().getBytes(StandardCharsets.ISO_8859_1));
+                    out.write(bytes);
+                    out.flush();
+                    return;
+                }
+                byte[] raw = body.getBytes(StandardCharsets.UTF_8);
+                StringBuilder resp = new StringBuilder();
+                resp.append("HTTP/1.1 ").append(status).append(" OK\r\n")
+                    .append("Content-Type: ").append(contentType).append("\r\n")
+                    .append("Content-Length: ").append(raw.length).append("\r\n")
+                    .append("Connection: close\r\n\r\n");
+                out.write(resp.toString().getBytes(StandardCharsets.ISO_8859_1));
+                out.write(raw);
+                out.flush();
+                return;
+            }
+
+            StringBuilder resp = new StringBuilder();
+            resp.append("HTTP/1.1 ").append(status).append(status == 206 ? " Partial Content" : " OK").append("\r\n")
+                .append("Content-Type: ").append(contentType).append("\r\n");
+            if (contentLength >= 0) resp.append("Content-Length: ").append(contentLength).append("\r\n");
+            if (contentRange != null) resp.append("Content-Range: ").append(contentRange).append("\r\n");
+            if (acceptRanges != null) resp.append("Accept-Ranges: ").append(acceptRanges).append("\r\n");
+            resp.append("Connection: close\r\n\r\n");
+            out.write(resp.toString().getBytes(StandardCharsets.ISO_8859_1));
+
+            if ("GET".equals(method) && in != null) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                }
+                in.close();
+            }
+            out.flush();
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    private String rewriteM3u8(String content, URL baseUrl, String proxyOrigin) {
+        StringBuilder sb = new StringBuilder();
+        String[] lines = content.split("\r?\n");
+        Pattern uriAttr = Pattern.compile("URI=\"([^\"]+)\"");
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) {
+                sb.append(line).append("\n");
+                continue;
+            }
+            if (trimmed.startsWith("#")) {
+                Matcher m = uriAttr.matcher(line);
+                if (m.find()) {
+                    StringBuffer buf = new StringBuffer();
+                    m.reset();
+                    while (m.find()) {
+                        String abs = resolveUrl(baseUrl, m.group(1));
+                        String proxied = proxyOrigin + "/cast?token=" + castProxyToken
+                                + "&url=" + urlEncode(abs);
+                        m.appendReplacement(buf, Matcher.quoteReplacement("URI=\"" + proxied + "\""));
+                    }
+                    m.appendTail(buf);
+                    sb.append(buf).append("\n");
+                } else {
+                    sb.append(line).append("\n");
+                }
+            } else {
+                String abs = resolveUrl(baseUrl, trimmed);
+                sb.append(proxyOrigin).append("/cast?token=").append(castProxyToken)
+                  .append("&url=").append(urlEncode(abs)).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    private String resolveUrl(URL base, String ref) {
+        try { return new URL(base, ref).toString(); }
+        catch (Exception e) { return ref; }
+    }
+
+    private String urlEncode(String v) {
+        try { return URLEncoder.encode(v, "UTF-8"); }
+        catch (Exception e) { return v; }
+    }
+
+    private String queryParam(String path, String key) {
+        int q = path.indexOf('?');
+        if (q < 0) return null;
+        String query = path.substring(q + 1);
+        for (String pair : query.split("&")) {
+            int eq = pair.indexOf('=');
+            if (eq > 0 && pair.substring(0, eq).equals(key)) {
+                try { return URLDecoder.decode(pair.substring(eq + 1), "UTF-8"); }
+                catch (Exception e) { return null; }
+            }
+        }
+        return null;
+    }
+
+    private void sendPlainError(OutputStream out, int code, String msg) throws Exception {
+        byte[] b = msg.getBytes(StandardCharsets.UTF_8);
+        String header = "HTTP/1.1 " + code + " " + msg + "\r\nContent-Length: " + b.length
+                + "\r\nConnection: close\r\n\r\n";
+        out.write(header.getBytes(StandardCharsets.ISO_8859_1));
+        out.write(b);
+        out.flush();
+    }
+
+    private void startCastKeepAlive(String title) {
+        try {
+            Intent intent = new Intent(this, CastKeepAliveService.class);
+            intent.setAction(CastKeepAliveService.ACTION_START);
+            intent.putExtra("title", title == null ? "LibreTV" : title);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent);
+            } else {
+                startService(intent);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void stopCastKeepAlive() {
+        try {
+            Intent intent = new Intent(this, CastKeepAliveService.class);
+            intent.setAction(CastKeepAliveService.ACTION_STOP);
+            startService(intent);
+        } catch (Exception ignored) { }
+    }
+
+    /** 前台保活服务：在后台投屏时保持 CPU WakeLock 与 Wi-Fi 高性能锁，防止锁屏或切后台后卡顿断流 */
+    public static class CastKeepAliveService extends Service {
+        static final String ACTION_START = "com.libretv.CAST_START";
+        static final String ACTION_STOP = "com.libretv.CAST_STOP";
+        private static final String CHANNEL_ID = "libretv_cast";
+        private static final int NOTIFY_ID = 1001;
+
+        private PowerManager.WakeLock wakeLock;
+        private WifiManager.WifiLock wifiLock;
+
+        @Override
+        public IBinder onBind(Intent intent) {
+            return null;
+        }
+
+        @Override
+        public int onStartCommand(Intent intent, int flags, int startId) {
+            if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+                releaseLocks();
+                stopForeground(true);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            String title = intent != null ? intent.getStringExtra("title") : null;
+            if (title == null || title.isEmpty()) title = "正在投屏";
+            ensureChannel();
+            Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, CHANNEL_ID)
+                    : new Notification.Builder(this);
+            Notification n = nb.setContentTitle("LibreTV 正在后台投屏")
+                    .setContentText(title)
+                    .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                    .setOngoing(true)
+                    .build();
+            startForeground(NOTIFY_ID, n);
+            acquireLocks();
+            return START_STICKY;
+        }
+
+        private void ensureChannel() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
+                    NotificationChannel ch = new NotificationChannel(
+                            CHANNEL_ID, "投屏后台保活", NotificationManager.IMPORTANCE_LOW);
+                    nm.createNotificationChannel(ch);
+                }
+            }
+        }
+
+        private void acquireLocks() {
+            try {
+                if (wakeLock == null) {
+                    PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                    if (pm != null) {
+                        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LibreTV:CastWakeLock");
+                        wakeLock.setReferenceCounted(false);
+                    }
+                }
+                if (wakeLock != null && !wakeLock.isHeld()) wakeLock.acquire();
+            } catch (Exception ignored) { }
+            try {
+                if (wifiLock == null) {
+                    WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                    if (wm != null) {
+                        wifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "LibreTV:CastWifiLock");
+                        wifiLock.setReferenceCounted(false);
+                    }
+                }
+                if (wifiLock != null && !wifiLock.isHeld()) wifiLock.acquire();
+            } catch (Exception ignored) { }
+        }
+
+        private void releaseLocks() {
+            try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (Exception ignored) { }
+            try { if (wifiLock != null && wifiLock.isHeld()) wifiLock.release(); } catch (Exception ignored) { }
+        }
+
+        @Override
+        public void onDestroy() {
+            releaseLocks();
+            super.onDestroy();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        stopCastKeepAlive();
+        try { if (castProxyServer != null) castProxyServer.close(); } catch (Exception ignored) { }
+        castProxyExecutor.shutdownNow();
     }
 }
