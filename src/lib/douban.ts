@@ -91,10 +91,16 @@ const COUNTRY_TAG_MAP: Record<string, string> = {
   韩国: '韩国',
   日剧: '日本',
   日本: '日本',
+  日本动画: '日本',
   港剧: '中国香港',
   国产剧: '中国大陆',
   国产动画: '中国大陆',
   华语: 'CN_HK_TW',
+};
+
+const GENRE_TAG_MAP: Record<string, string> = {
+  选秀: '音乐',
+  动画电影: '动画',
 };
 
 const SORT_TAG_MAP: Record<string, string> = {
@@ -120,6 +126,7 @@ const SKIP_GENRE_TAGS = new Set([
   '国产剧',
   '港剧',
   '动画',
+  '动漫',
   '日本动画',
   '国产动画',
   '动画电影',
@@ -165,42 +172,52 @@ export async function fetchDoubanRecommend(
   let raw: DoubanRawSubject[] | undefined;
 
   if (hasFilters) {
+    const isAnimeTag =
+      tag === '日本动画' || tag === '国产动画' || tag === '动画' || tag === '动画电影' || tag === '动漫';
     const baseTag =
-      tag === '日本动画' || tag === '国产动画' || tag === '动画' || tag === '动画电影'
-        ? '动画'
-        : tag === '综艺'
-          ? '综艺'
-          : type === 'tv'
-            ? '电视剧'
-            : '电影';
+      tag === '动画电影'
+        ? '电影'
+        : isAnimeTag
+          ? '动漫'
+          : tag === '综艺'
+            ? '综艺'
+            : type === 'tv'
+              ? '电视剧'
+              : '电影';
     const effectiveCountry = country || COUNTRY_TAG_MAP[tag] || '';
-    const effectiveGenre = genre || (!SKIP_GENRE_TAGS.has(tag) ? tag : '');
+    const effectiveGenre = genre || GENRE_TAG_MAP[tag] || (!SKIP_GENRE_TAGS.has(tag) ? tag : '');
 
-    const queryForCountry = async (c: string, yr: string): Promise<DoubanRawSubject[]> => {
-      const parts: string[] = [`tags=${encodeURIComponent(baseTag)}`];
-      if (c) parts.push(`countries=${encodeURIComponent(c)}`);
-      if (effectiveGenre) parts.push(`genres=${encodeURIComponent(effectiveGenre)}`);
-      if (yr) parts.push(`year_range=${encodeURIComponent(yr)}`);
-      return (await fetchDoubanNewSearch([parts.join('&')], pageStart, sort)) ?? [];
+    const buildCandidates = (c: string, yr: string): string[] => {
+      const build = (t: string, g: string) => {
+        const parts: string[] = [];
+        if (t) parts.push(`tags=${encodeURIComponent(t)}`);
+        if (c) parts.push(`countries=${encodeURIComponent(c)}`);
+        if (g) parts.push(`genres=${encodeURIComponent(g)}`);
+        if (yr) parts.push(`year_range=${encodeURIComponent(yr)}`);
+        return parts.join('&');
+      };
+      if (isAnimeTag && tag !== '动画电影') {
+        return [
+          build('动漫', effectiveGenre),
+          build('', effectiveGenre || '动画'),
+          build('电视剧', effectiveGenre || '动画'),
+          build('动画', effectiveGenre),
+        ];
+      }
+      return [build(baseTag, effectiveGenre)];
     };
 
     const runQuery = async (yr: string): Promise<DoubanRawSubject[]> => {
       if (effectiveCountry === 'CN_HK_TW') {
         const subStart = Math.floor(pageStart / 3);
-        const fetchRegion = async (c: string) => {
-          const parts: string[] = [`tags=${encodeURIComponent(baseTag)}`, `countries=${encodeURIComponent(c)}`];
-          if (effectiveGenre) parts.push(`genres=${encodeURIComponent(effectiveGenre)}`);
-          if (yr) parts.push(`year_range=${encodeURIComponent(yr)}`);
-          return (await fetchDoubanNewSearch([parts.join('&')], subStart, sort)) ?? [];
-        };
         const groups = await Promise.all([
-          fetchRegion('中国大陆'),
-          fetchRegion('中国香港'),
-          fetchRegion('中国台湾'),
+          fetchDoubanNewSearch(buildCandidates('中国大陆', yr), subStart, sort).then((r) => r ?? []),
+          fetchDoubanNewSearch(buildCandidates('中国香港', yr), subStart, sort).then((r) => r ?? []),
+          fetchDoubanNewSearch(buildCandidates('中国台湾', yr), subStart, sort).then((r) => r ?? []),
         ]);
         return interleaveSubjects(groups, pageSize || 20);
       }
-      return queryForCountry(effectiveCountry, yr);
+      return (await fetchDoubanNewSearch(buildCandidates(effectiveCountry, yr), pageStart, sort)) ?? [];
     };
 
     raw = await runQuery(yearRange);
@@ -208,6 +225,14 @@ export async function fetchDoubanRecommend(
       raw = await runQuery('2024,2026');
     } else if (raw.length === 0 && pageStart === 0 && yearRange === '2026,2026') {
       raw = await runQuery('2025,2026');
+    }
+
+    // 兜底：若 new_search_subjects 仍返回空，回退到旧版 search_subjects
+    if (raw.length === 0 && pageStart === 0) {
+      const fallbackTag = isAnimeTag && tag === '动画' ? '日本动画' : tag;
+      const target = `${DOUBAN_API}?type=${type}&tag=${encodeURIComponent(fallbackTag)}&sort=recommend&page_limit=${pageSize}&page_start=${pageStart}`;
+      const data = await fetchDoubanJson<{ subjects?: DoubanRawSubject[] }>(target);
+      if (data?.subjects && data.subjects.length > 0) raw = data.subjects;
     }
   } else {
     const mappedQueries = NEW_SEARCH_TAG_PARAMS[tag];
