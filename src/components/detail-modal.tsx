@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, VideoDetail } from '@/lib/types';
 import { buildWatchUrl } from '@/lib/utils';
@@ -24,6 +25,7 @@ import { Icon } from './icon';
 export function DetailModal({ item, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
   const store = useAppStore();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const [detail, setDetail] = useState<VideoDetail | null>(null);
   const [loading, setLoading] = useState(false);
@@ -32,6 +34,13 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const [posterFailed, setPosterFailed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+
+  // 打开详情弹窗时提前预加载 /watch 路由与播放器 chunk，消除首次点击播放的等待
+  useEffect(() => {
+    if (!item) return;
+    router.prefetch('/watch');
+    void import('@/components/player-shell');
+  }, [item, router]);
 
   // 打开时把焦点移入弹窗、Tab 圈闭在弹窗内、关闭后归还焦点
   useFocusTrap(Boolean(item), panelRef);
@@ -95,6 +104,11 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   const play = (index: number) => {
     if (!detail || !detail.episodes[index]) return;
+    const source = resolveSource(store, item.sourceKey, {
+      url: item.sourceUrl,
+      name: item.sourceName,
+    });
+    queryClient.setQueryData(['detail', item.sourceKey, item.vodId, source?.url], detail);
     addSearchHistory(item.name).catch(() => {});
     router.push(
       buildWatchUrl({

@@ -13,16 +13,26 @@ import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.RenderEffect;
+import android.graphics.Shader;
+import android.media.MediaMetadata;
+import android.media.session.MediaSession;
+import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -40,7 +50,6 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -71,12 +80,14 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** LibreTV WebView 壳：内置密码自动登录 + 本机 DLNA 发现/控制（JS Bridge） */
 public class MainActivity extends Activity {
     private static final String PREFS = "libretv_settings";
+    private static final String TAG = "LibreTV";
     private static final String KEY_URL = "server_url";
     private static final String CLOUD_PASSWORD = "__PASSWORD__";
 
@@ -172,21 +183,27 @@ public class MainActivity extends Activity {
         root.addView(web);
         web.addJavascriptInterface(new LibreCastBridge(), "LibreCast");
 
-        // 启动过渡遮罩：背景图 + 黑色半透明遮罩 + MY Logo 图标与加载提示
+        // 启动过渡遮罩：背景图（毛玻璃模糊）+ 轻微暗化 + MY Logo 图标
         FrameLayout splash = new FrameLayout(this);
         splash.setBackgroundColor(bgColor);
 
         int splashBgId = getResources().getIdentifier("splash_bg", "drawable", getPackageName());
         if (splashBgId != 0) {
-            ImageView bgView = new ImageView(this);
-            bgView.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            bgView.setImageResource(splashBgId);
-            splash.addView(bgView, new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            Bitmap blurredBg = blurResourceBitmap(splashBgId);
+            if (blurredBg != null) {
+                ImageView bgView = new ImageView(this);
+                bgView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                bgView.setImageBitmap(blurredBg);
+                if (Build.VERSION.SDK_INT >= 31) {
+                    bgView.setRenderEffect(RenderEffect.createBlurEffect(48f, 48f, Shader.TileMode.CLAMP));
+                }
+                splash.addView(bgView, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
         }
 
         View dimOverlay = new View(this);
-        dimOverlay.setBackgroundColor(Color.parseColor("#88000000"));
+        dimOverlay.setBackgroundColor(Color.parseColor("#4D0b101a"));
         splash.addView(dimOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -200,22 +217,6 @@ public class MainActivity extends Activity {
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
         logo.setLayoutParams(new LinearLayout.LayoutParams(logoPx, logoPx));
         splashCenter.addView(logo);
-        ProgressBar spinner = new ProgressBar(this);
-        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sp.topMargin = Math.round(20 * density);
-        spinner.setLayoutParams(sp);
-        splashCenter.addView(spinner);
-        TextView tip = new TextView(this);
-        tip.setText("正在连接...");
-        tip.setTextSize(13);
-        tip.setTextColor(Color.parseColor("#D0DCEB"));
-        tip.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tp.topMargin = Math.round(10 * density);
-        tip.setLayoutParams(tp);
-        splashCenter.addView(tip);
         splash.addView(splashCenter, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         splashView = splash;
@@ -298,13 +299,96 @@ public class MainActivity extends Activity {
             }
             loadWithLogin(url);
         }
+        // 启动页最长显示 1.6 秒，避免 Render 冷启动或慢网络长时间卡在启动遮罩
+        new Handler(Looper.getMainLooper()).postDelayed(this::hideSplash, 1600);
+    }
+
+    // 毛玻璃效果：2 遍大半径盒式模糊（近似高斯模糊），配合 Android 12+ 硬件 RenderEffect 消除色块感
+    private Bitmap blurResourceBitmap(int resId) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeResource(getResources(), resId, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = Math.max(1, Math.min(bounds.outWidth, bounds.outHeight) / 240);
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap decoded = BitmapFactory.decodeResource(getResources(), resId, opts);
+            if (decoded == null) return null;
+
+            int maxDim = 220;
+            int w = decoded.getWidth(), h = decoded.getHeight();
+            if (Math.max(w, h) > maxDim) {
+                float scale = (float) maxDim / Math.max(w, h);
+                w = Math.max(1, Math.round(w * scale));
+                h = Math.max(1, Math.round(h * scale));
+            }
+            Bitmap src = Bitmap.createScaledBitmap(decoded, w, h, true);
+            if (src != decoded) decoded.recycle();
+
+            Bitmap out = boxBlur(src, 10);
+            Bitmap out2 = boxBlur(out, 10);
+            if (out != src) out.recycle();
+            if (src != out2) src.recycle();
+            return out2;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private Bitmap boxBlur(Bitmap src, int radius) {
+        int w = src.getWidth(), h = src.getHeight();
+        int[] pix = new int[w * h];
+        src.getPixels(pix, 0, w, 0, 0, w, h);
+        int[] tmp = new int[w * h];
+        int div = radius * 2 + 1;
+
+        for (int y = 0; y < h; y++) {
+            int rSum = 0, gSum = 0, bSum = 0;
+            int row = y * w;
+            for (int i = -radius; i <= radius; i++) {
+                int c = pix[row + Math.max(0, Math.min(w - 1, i))];
+                rSum += (c >> 16) & 0xff;
+                gSum += (c >> 8) & 0xff;
+                bSum += c & 0xff;
+            }
+            for (int x = 0; x < w; x++) {
+                tmp[row + x] = 0xff000000 | ((rSum / div) << 16) | ((gSum / div) << 8) | (bSum / div);
+                int add = pix[row + Math.min(w - 1, x + radius + 1)];
+                int sub = pix[row + Math.max(0, x - radius)];
+                rSum += ((add >> 16) & 0xff) - ((sub >> 16) & 0xff);
+                gSum += ((add >> 8) & 0xff) - ((sub >> 8) & 0xff);
+                bSum += (add & 0xff) - (sub & 0xff);
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            int rSum = 0, gSum = 0, bSum = 0;
+            for (int i = -radius; i <= radius; i++) {
+                int c = tmp[Math.max(0, Math.min(h - 1, i)) * w + x];
+                rSum += (c >> 16) & 0xff;
+                gSum += (c >> 8) & 0xff;
+                bSum += c & 0xff;
+            }
+            for (int y = 0; y < h; y++) {
+                pix[y * w + x] = 0xff000000 | ((rSum / div) << 16) | ((gSum / div) << 8) | (bSum / div);
+                int add = tmp[Math.min(h - 1, y + radius + 1) * w + x];
+                int sub = tmp[Math.max(0, y - radius) * w + x];
+                rSum += ((add >> 16) & 0xff) - ((sub >> 16) & 0xff);
+                gSum += ((add >> 8) & 0xff) - ((sub >> 8) & 0xff);
+                bSum += (add & 0xff) - (sub & 0xff);
+            }
+        }
+        Bitmap result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        result.setPixels(pix, 0, w, 0, 0, w, h);
+        return result;
     }
 
     private void hideSplash() {
         if (splashView == null || splashView.getVisibility() != View.VISIBLE) return;
         splashView.animate()
                 .alpha(0f)
-                .setDuration(180)
+                .setDuration(120)
                 .withEndAction(() -> {
                     if (splashView != null) splashView.setVisibility(View.GONE);
                 })
@@ -340,15 +424,22 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 已有会话 cookie 时立即加载网页、后台静默续期；首次无 cookie 时先快速换取 cookie 再加载 */
+    /** 已有会话 cookie 时立即加载网页、后台静默续期；首次无 cookie 时最多等待 1 秒即加载网页 */
     private void loadWithLogin(final String baseUrl) {
         String existingCookie = null;
         try {
             existingCookie = CookieManager.getInstance().getCookie(baseUrl);
         } catch (Exception ignored) { }
         final boolean hasCookie = existingCookie != null && !existingCookie.isEmpty();
+        final AtomicBoolean webLoaded = new AtomicBoolean(hasCookie);
         if (hasCookie) {
             web.loadUrl(baseUrl);
+        } else {
+            new Handler(Looper.getMainLooper()).postDelayed(() -> {
+                if (webLoaded.compareAndSet(false, true)) {
+                    web.loadUrl(baseUrl);
+                }
+            }, 1000);
         }
         new Thread(() -> {
             String cookie = null;
@@ -358,8 +449,8 @@ public class MainActivity extends Activity {
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setDoOutput(true);
-                conn.setConnectTimeout(4000);
-                conn.setReadTimeout(4000);
+                conn.setConnectTimeout(1500);
+                conn.setReadTimeout(1500);
                 String body = "{\"password\":\"" + CLOUD_PASSWORD + "\"}";
                 OutputStream os = conn.getOutputStream();
                 os.write(body.getBytes("UTF-8"));
@@ -376,7 +467,7 @@ public class MainActivity extends Activity {
                     CookieManager.getInstance().setCookie(baseUrl, cookie.split(";")[0]);
                 } catch (Exception ignored) { }
             }
-            if (!hasCookie) {
+            if (webLoaded.compareAndSet(false, true)) {
                 runOnUiThread(() -> web.loadUrl(baseUrl));
             }
         }).start();
@@ -966,33 +1057,56 @@ public class MainActivity extends Activity {
     }
 
     private void startCastKeepAlive(String title) {
-        try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
-                        != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
-                }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !batteryOptRequested) {
-                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-                if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
-                    batteryOptRequested = true;
-                    Intent opt = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
-                    opt.setData(Uri.parse("package:" + getPackageName()));
-                    startActivity(opt);
-                }
-            }
-        } catch (Exception ignored) { }
+        // 必须先启动前台保活服务：投屏瞬间 app 仍在前台，startForegroundService 不会被
+        // Android 12+ 的后台启动限制拦截。若先跳电池优化设置页，app 已失去前台焦点，
+        // 会抛 ForegroundServiceStartNotAllowedException，保活彻底失效。
         try {
             Intent intent = new Intent(this, CastKeepAliveService.class);
             intent.setAction(CastKeepAliveService.ACTION_START);
-            intent.putExtra("title", title == null ? "LibreTV" : title);
+            intent.putExtra("title", title == null ? "MY TV" : title);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent);
             } else {
                 startService(intent);
             }
-        } catch (Exception ignored) { }
+        } catch (Exception e) {
+            Log.e(TAG, "启动投屏保活服务失败: " + e.getMessage(), e);
+        }
+        // LibreCastBridge 在后台线程回调，权限与电池白名单弹窗必须切回主线程，且错开 600ms 避免弹窗互抢焦点
+        runOnUiThread(() -> {
+            boolean requestedNotify = false;
+            try {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                            != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1001);
+                        requestedNotify = true;
+                    }
+                }
+            } catch (Exception e) {
+                Log.w(TAG, "申请通知权限失败: " + e.getMessage());
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !batteryOptRequested) {
+                Runnable askBattery = () -> {
+                    try {
+                        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                            batteryOptRequested = true;
+                            Intent opt = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            opt.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(opt);
+                        }
+                    } catch (Exception e) {
+                        Log.w(TAG, "申请电池优化白名单失败: " + e.getMessage());
+                    }
+                };
+                if (requestedNotify) {
+                    new Handler(Looper.getMainLooper()).postDelayed(askBattery, 600);
+                } else {
+                    askBattery.run();
+                }
+            }
+        });
     }
 
     private void stopCastKeepAlive() {
@@ -1000,7 +1114,9 @@ public class MainActivity extends Activity {
             Intent intent = new Intent(this, CastKeepAliveService.class);
             intent.setAction(CastKeepAliveService.ACTION_STOP);
             startService(intent);
-        } catch (Exception ignored) { }
+        } catch (Exception e) {
+            Log.w(TAG, "停止投屏保活服务失败: " + e.getMessage());
+        }
     }
 
     private static synchronized void closeCastProxy() {
@@ -1012,7 +1128,7 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** 前台保活服务：在后台投屏时保持 CPU WakeLock 与 Wi-Fi 低延迟锁，防止息屏或划掉 App 后卡顿断流 */
+    /** 前台保活服务：结合 MediaSession + MediaStyle 通知 + WakeLock/WifiLock，防止息屏或切后台被系统杀掉 */
     public static class CastKeepAliveService extends Service {
         static final String ACTION_START = "com.libretv.CAST_START";
         static final String ACTION_STOP = "com.libretv.CAST_STOP";
@@ -1021,6 +1137,7 @@ public class MainActivity extends Activity {
 
         private PowerManager.WakeLock wakeLock;
         private WifiManager.WifiLock wifiLock;
+        private MediaSession mediaSession;
 
         @Override
         public IBinder onBind(Intent intent) {
@@ -1035,6 +1152,7 @@ public class MainActivity extends Activity {
         @Override
         public int onStartCommand(Intent intent, int flags, int startId) {
             if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+                releaseMediaSession();
                 releaseLocks();
                 closeCastProxy();
                 stopForeground(true);
@@ -1044,6 +1162,7 @@ public class MainActivity extends Activity {
             String title = intent != null ? intent.getStringExtra("title") : null;
             if (title == null || title.isEmpty()) title = "正在投屏";
             ensureChannel();
+            ensureMediaSession(title);
 
             Intent stopIntent = new Intent(this, CastKeepAliveService.class);
             stopIntent.setAction(ACTION_STOP);
@@ -1052,26 +1171,89 @@ public class MainActivity extends Activity {
                     : PendingIntent.FLAG_UPDATE_CURRENT;
             PendingIntent stopPending = PendingIntent.getService(this, 0, stopIntent, piFlags);
 
+            Intent openIntent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+            PendingIntent openPending = openIntent != null
+                    ? PendingIntent.getActivity(this, 1, openIntent, piFlags)
+                    : null;
+
             Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(this, CHANNEL_ID)
                     : new Notification.Builder(this);
             nb.setContentTitle("MY TV 正在后台投屏")
                     .setContentText(title)
                     .setSmallIcon(android.R.drawable.stat_sys_upload_done)
+                    .setCategory(Notification.CATEGORY_TRANSPORT)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
                     .setOngoing(true);
+            if (openPending != null) {
+                nb.setContentIntent(openPending);
+            }
+            if (mediaSession != null) {
+                nb.setStyle(new Notification.MediaStyle().setMediaSession(mediaSession.getSessionToken()));
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 nb.addAction(new Notification.Action.Builder(
                         null, "停止投屏", stopPending).build());
             } else {
                 nb.addAction(android.R.drawable.ic_media_pause, "停止投屏", stopPending);
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(NOTIFY_ID, nb.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-            } else {
-                startForeground(NOTIFY_ID, nb.build());
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIFY_ID, nb.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                } else {
+                    startForeground(NOTIFY_ID, nb.build());
+                }
+            } catch (Exception e) {
+                // Android 14+ 对 mediaPlayback 类型校验较严，失败时降级为普通前台服务，
+                // 宁可通知少一个类型标记，也不能让保活服务起不来
+                Log.e(TAG, "startForeground(mediaPlayback) 失败，降级重试: " + e.getMessage(), e);
+                try {
+                    startForeground(NOTIFY_ID, nb.build());
+                } catch (Exception e2) {
+                    Log.e(TAG, "startForeground 降级仍失败: " + e2.getMessage(), e2);
+                }
             }
             acquireLocks();
             return START_STICKY;
+        }
+
+        private void ensureMediaSession(String title) {
+            try {
+                if (mediaSession == null) {
+                    mediaSession = new MediaSession(this, "MYTV-Cast");
+                    mediaSession.setCallback(new MediaSession.Callback() {
+                        @Override
+                        public void onStop() {
+                            releaseMediaSession();
+                            releaseLocks();
+                            closeCastProxy();
+                            stopForeground(true);
+                            stopSelf();
+                        }
+                    });
+                }
+                mediaSession.setMetadata(new MediaMetadata.Builder()
+                        .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                        .putString(MediaMetadata.METADATA_KEY_ARTIST, "MY TV 投屏中")
+                        .build());
+                mediaSession.setPlaybackState(new PlaybackState.Builder()
+                        .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY)
+                        .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
+                        .build());
+                mediaSession.setActive(true);
+            } catch (Exception e) {
+                Log.w(TAG, "初始化 MediaSession 失败: " + e.getMessage());
+            }
+        }
+
+        private void releaseMediaSession() {
+            try {
+                if (mediaSession != null) {
+                    mediaSession.setActive(false);
+                    mediaSession.release();
+                    mediaSession = null;
+                }
+            } catch (Exception ignored) { }
         }
 
         private void ensureChannel() {
@@ -1118,6 +1300,7 @@ public class MainActivity extends Activity {
 
         @Override
         public void onDestroy() {
+            releaseMediaSession();
             releaseLocks();
             closeCastProxy();
             super.onDestroy();

@@ -72,6 +72,11 @@ function HomeContent() {
     if (urlQuery) setInput(urlQuery);
   }, [urlQuery]);
 
+  // 首页空闲时预热播放页路由
+  useEffect(() => {
+    router.prefetch('/watch');
+  }, [router]);
+
   // 源名回显：失败/停用提示里显示友好名称而非裸 key
   const sourceName = (key: string) =>
     customAPIs.find((a) => a.key === key)?.name ??

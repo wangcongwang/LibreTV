@@ -52,6 +52,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         NSApp.activate(ignoringOtherApps: true)
 
         loginAndLoad(baseUrl: defaultServerUrl)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            self?.hideSplash()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -78,12 +81,19 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             bgView.imageScaling = .scaleAxesIndependently
             bgView.image = bgImg
             view.addSubview(bgView)
+
+            let blur = NSVisualEffectView(frame: frame)
+            blur.autoresizingMask = [.width, .height]
+            blur.material = .hudWindow
+            blur.blendingMode = .withinWindow
+            blur.state = .active
+            view.addSubview(blur)
         }
 
         let dim = NSView(frame: frame)
         dim.autoresizingMask = [.width, .height]
         dim.wantsLayer = true
-        dim.layer?.backgroundColor = NSColor(white: 0, alpha: 0.55).cgColor
+        dim.layer?.backgroundColor = NSColor(calibratedRed: 11/255.0, green: 16/255.0, blue: 26/255.0, alpha: 0.35).cgColor
         view.addSubview(dim)
 
         let stack = NSStackView()
@@ -141,7 +151,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 4.0
+        req.timeoutInterval = 1.8
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["password": cloudPassword])
 
         URLSession.shared.dataTask(with: req) { [weak self] _, response, _ in
