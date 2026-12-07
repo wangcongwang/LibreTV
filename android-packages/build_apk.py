@@ -122,11 +122,13 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
         <service
             android:name=".MainActivity$CastKeepAliveService"
             android:exported="false"
+            android:stopWithTask="false"
             android:foregroundServiceType="mediaPlayback" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:screenOrientation="{orientation}"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|fontScale|density">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -378,12 +380,19 @@ def build_variant(name: str, cfg: dict, default_url: str) -> Path:
             '                <category android:name="android.intent.category.LAUNCHER" />\n'
             '                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />'
         )
+        orientation = "sensorLandscape"
     else:
         leanback_feature = ""
         categories = '                <category android:name="android.intent.category.LAUNCHER" />'
+        orientation = "portrait"
 
     (work / "AndroidManifest.xml").write_text(
-        MANIFEST.format(pkg=pkg, leanback_feature=leanback_feature, categories=categories),
+        MANIFEST.format(
+            pkg=pkg,
+            leanback_feature=leanback_feature,
+            categories=categories,
+            orientation=orientation,
+        ),
         encoding="utf-8",
     )
     values = res / "values"

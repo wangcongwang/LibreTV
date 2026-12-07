@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { ThemeToggle } from './theme';
 import { SourceManagerDrawer } from './source-manager';
 import { HistoryPanel } from './history-panel';
 import { requestShowDownloadManager } from './download-manager';
@@ -95,9 +94,8 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
           {/* 窄屏占位：把顶栏右侧按钮推到最右 */}
           <div className="flex-1 sm:hidden" />
 
-          {/* 桌面 / 平板：精简导航（已隐藏直播与关于入口） */}
+          {/* 桌面 / 平板：精简导航（已隐藏直播、关于与主题按钮） */}
           <nav className="hidden sm:flex items-center gap-1 ml-auto">
-            <ThemeToggle />
             <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
               <Icon name="clock" />
             </IconButton>
@@ -109,9 +107,8 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
             </IconButton>
           </nav>
 
-          {/* 手机顶栏右侧：主题切换 + 设置（原关于按钮位置） */}
+          {/* 手机顶栏右侧：设置按钮 */}
           <div className="sm:hidden flex items-center gap-1 shrink-0">
-            <ThemeToggle />
             <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
               <Icon name="gear" />
             </IconButton>

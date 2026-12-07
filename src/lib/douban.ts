@@ -8,6 +8,7 @@ import { fetchUpstream, getCache, setCache } from './fetch-utils';
  */
 
 const DOUBAN_API = 'https://movie.douban.com/j/search_subjects';
+const DOUBAN_NEW_API = 'https://movie.douban.com/j/new_search_subjects';
 const CACHE_TTL = 10 * 60 * 1000;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
@@ -20,10 +21,58 @@ interface DoubanRawSubject {
   url?: string;
 }
 
+/** 豆瓣旧版 search_subjects 仅支持固定几个索引标签；其余二级标签走 new_search_subjects */
+const NEW_SEARCH_TAG_PARAMS: Record<string, string[]> = {
+  国产动画: ['tags=动画&countries=中国大陆', 'genres=动画&countries=中国大陆'],
+  真人秀: ['tags=综艺&genres=真人秀', 'genres=真人秀'],
+  脱口秀: ['tags=综艺&genres=脱口秀', 'genres=脱口秀'],
+  选秀: ['tags=综艺&genres=音乐', 'tags=选秀'],
+  访谈: ['tags=综艺&genres=访谈', 'tags=综艺&genres=脱口秀'],
+};
+
 function fallbackProxies(): string[] {
   const proxies: string[] = [];
   if (process.env.FALLBACK_CORS_PROXY) proxies.push(process.env.FALLBACK_CORS_PROXY);
   return proxies;
+}
+
+async function fetchDoubanJson<T>(target: string): Promise<T | undefined> {
+  // 1) 服务端直连
+  try {
+    const res = await fetchUpstream(target, {
+      timeoutMs: 8000,
+      headers: { 'User-Agent': UA, Referer: 'https://movie.douban.com/', Accept: 'application/json' },
+    });
+    if (res.ok) return (await res.json()) as T;
+  } catch {
+    // 忽略，走降级
+  }
+
+  // 2) 降级：经 FALLBACK_CORS_PROXY
+  for (const proxy of fallbackProxies()) {
+    try {
+      const res = await fetchUpstream(proxy + encodeURIComponent(target), {
+        timeoutMs: 8000,
+        headers: { Accept: 'application/json' },
+      });
+      if (res.ok) return (await res.json()) as T;
+    } catch {
+      // 继续尝试下一个
+    }
+  }
+  return undefined;
+}
+
+async function fetchDoubanNewSearch(
+  queryCandidates: string[],
+  pageStart: number
+): Promise<DoubanRawSubject[] | undefined> {
+  for (const q of queryCandidates) {
+    const target = `${DOUBAN_NEW_API}?sort=T&range=0,10&${q}&start=${pageStart}`;
+    const data = await fetchDoubanJson<{ data?: DoubanRawSubject[] }>(target);
+    if (data?.data && data.data.length > 0) return data.data;
+  }
+  return undefined;
 }
 
 export async function fetchDoubanRecommend(
@@ -36,41 +85,26 @@ export async function fetchDoubanRecommend(
   const cached = getCache<DoubanItem[]>(cacheKey);
   if (cached) return cached;
 
-  const target = `${DOUBAN_API}?type=${type}&tag=${encodeURIComponent(tag)}&sort=recommend&page_limit=${pageSize}&page_start=${pageStart}`;
-
   let raw: DoubanRawSubject[] | undefined;
 
-  // 1) 服务端直连
-  try {
-    const res = await fetchUpstream(target, {
-      timeoutMs: 8000,
-      headers: { 'User-Agent': UA, Referer: 'https://movie.douban.com/', Accept: 'application/json' },
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { subjects?: DoubanRawSubject[] };
-      raw = data.subjects;
-    }
-  } catch {
-    // 忽略，走降级
+  const mappedQueries = NEW_SEARCH_TAG_PARAMS[tag];
+  if (mappedQueries) {
+    raw = await fetchDoubanNewSearch(mappedQueries, pageStart);
   }
 
-  // 2) 降级：经 FALLBACK_CORS_PROXY
   if (!raw) {
-    for (const proxy of fallbackProxies()) {
-      try {
-        const res = await fetchUpstream(proxy + encodeURIComponent(target), {
-          timeoutMs: 8000,
-          headers: { Accept: 'application/json' },
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { subjects?: DoubanRawSubject[] };
-          raw = data.subjects;
-          if (raw) break;
-        }
-      } catch {
-        // 继续尝试下一个
-      }
-    }
+    const target = `${DOUBAN_API}?type=${type}&tag=${encodeURIComponent(tag)}&sort=recommend&page_limit=${pageSize}&page_start=${pageStart}`;
+    const data = await fetchDoubanJson<{ subjects?: DoubanRawSubject[] }>(target);
+    raw = data?.subjects;
+  }
+
+  // 旧接口不支持的标签会返回空数组，自动降级到 new_search_subjects
+  if (raw && raw.length === 0 && pageStart === 0) {
+    const fallback = await fetchDoubanNewSearch(
+      [`tags=${encodeURIComponent(tag)}`, `genres=${encodeURIComponent(tag)}`],
+      pageStart
+    );
+    if (fallback && fallback.length > 0) raw = fallback;
   }
 
   if (!raw) throw new Error('豆瓣推荐获取失败');

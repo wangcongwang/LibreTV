@@ -196,10 +196,9 @@ function HomeContent() {
           />
         )}
 
-        {/* 搜索区 */}
-        <section className={cn('flex flex-col items-center', urlQuery ? 'mb-4 sm:mb-6' : 'mt-1 mb-5 sm:mt-3 sm:mb-7')}>
+        {/* 搜索区：App 式紧凑圆角搜索条 */}
+        <section className="flex flex-col items-center mb-3 sm:mb-5">
           <h1 className="sr-only">LibreTV 视频搜索</h1>
-          {/* 定位容器比胶囊宽一圈：浮层按它的宽度对齐，接缝处不会与胶囊边框错位 1px */}
           <div ref={searchHistory.containerRef} className="relative w-full max-w-2xl">
             <form
               className="w-full"
@@ -214,11 +213,11 @@ function HomeContent() {
               </button>
               <div
                 className={cn(
-                  'flex items-center min-h-11 sm:min-h-12 pl-3.5 pr-2 gap-2 border',
+                  'flex items-center min-h-10 sm:min-h-11 pl-3.5 pr-2 gap-2 border',
                   'transition-[background-color,border-color,border-radius] duration-200',
                   searchHistory.visible
-                    ? 'rounded-t-xl rounded-b-none border-accent border-b-line bg-surface-raised'
-                    : 'rounded-xl border-line bg-chip focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
+                    ? 'rounded-t-2xl rounded-b-none border-accent border-b-line bg-surface-raised'
+                    : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
                 )}
               >
                 <Icon name="search" className="w-4 h-4 text-faint shrink-0" />
@@ -226,8 +225,8 @@ function HomeContent() {
                   ref={inputRef}
                   type="search"
                   enterKeyHint="search"
-                  className="flex-1 min-w-0 py-2 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
-                  placeholder="输入影片名称，按键盘搜索..."
+                  className="flex-1 min-w-0 py-1.5 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+                  placeholder="搜索电影、剧集、短剧、动漫、综艺..."
                   value={input}
                   maxLength={100}
                   onChange={(e) => {
@@ -291,21 +290,31 @@ function HomeContent() {
         {/* 搜索结果 */}
         {urlQuery && (
           <section aria-label="搜索结果" className="mb-10">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm text-muted">
-                “<span className="text-content">{urlQuery}</span>” 的搜索结果
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <h2 className="text-sm text-muted min-w-0 truncate">
+                “<span className="text-content">{urlQuery}</span>”
                 {isSearching ? (
                   <span className="text-faint">
-                    （已就绪 {streamedOutcomes.length}/{querySources.length} 个源…）
+                    （{streamedOutcomes.length}/{querySources.length} 源…）
                   </span>
                 ) : (
                   searchQuery.data && (
                     <span className="text-faint">
-                      （{groups.length} 部影片 · {list.length} 条结果{failures.length > 0 && `，${failures.length} 个源失败`}）
+                      （{groups.length} 部{failures.length > 0 && ` · ${failures.length} 失败`}）
                     </span>
                   )
                 )}
               </h2>
+              <button
+                type="button"
+                className="shrink-0 px-2.5 py-1 rounded-full bg-chip text-xs text-muted hover:text-content hover:bg-hover transition-colors"
+                onClick={() => {
+                  setInput('');
+                  router.push('/', { scroll: false });
+                }}
+              >
+                返回推荐
+              </button>
             </div>
 
             {failures.length > 0 && (

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Drawer } from './drawer';
 import { ConfirmDialog } from './confirm-dialog';
 import { Dropdown, type DropdownOption } from './dropdown';
+import { useTheme, type ThemeChoice } from './theme';
 import { Icon, type IconName } from './icon';
 import {
   HealthBadge,
@@ -471,12 +472,24 @@ function VodSourceRow({
 function PlaybackPanel() {
   const store = useAppStore();
   const { toast } = useToast();
+  const { theme, setTheme } = useTheme();
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
   const markCount = Object.keys(store.skipMarks).length;
   return (
     <section>
       <SectionTitle title="播放与过滤" />
       <div className="space-y-3">
+        <SelectRow
+          label="外观主题"
+          value={theme}
+          description="默认跟随系统深浅色自动切换，也可手动固定"
+          onChange={(v) => setTheme(v as ThemeChoice)}
+          options={[
+            { value: 'system', label: '跟随系统', hint: '自动适配' },
+            { value: 'dark', label: '深色' },
+            { value: 'light', label: '浅色' },
+          ]}
+        />
         <ToggleRow
           label="广告切片过滤"
           description="剔除播放列表中的广告分片段落（按分片 URL 特征、片头插入与长片间超短中插识别，不动 DISCONTINUITY 时间轴）"

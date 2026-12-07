@@ -223,3 +223,34 @@ body {
     min-width: 36px !important;
   }
 }
+
+/* 隐藏横向滚动条（用于手机端胶囊分类条） */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* 播放器进度条与底部功能按钮留出安全间距，避免点击下方按钮时误触进度条 */
+.art-video-player .art-progress {
+  margin-bottom: 10px !important;
+  padding-bottom: 4px !important;
+}
+
+.art-video-player .art-controls {
+  position: relative;
+  z-index: 2;
+  min-height: 40px;
+}
+
+@media (pointer: coarse), (max-width: 640px) {
+  .art-video-player .art-progress {
+    margin-bottom: 14px !important;
+  }
+  .art-video-player .art-controls {
+    min-height: 44px;
+    padding-top: 2px;
+  }
+}

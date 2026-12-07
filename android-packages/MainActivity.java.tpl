@@ -5,10 +5,13 @@ import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.wifi.WifiManager;
@@ -22,6 +25,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -79,11 +83,12 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback customViewCallback;
     private WebChromeClient chromeClient;
     private Button settingsButton;
+    private boolean isTvDevice;
     private final Map<String, Device> castDevices = new HashMap<>();
-    private ServerSocket castProxyServer;
-    private int castProxyPort = -1;
-    private final String castProxyToken = UUID.randomUUID().toString().replace("-", "");
-    private final ExecutorService castProxyExecutor = Executors.newCachedThreadPool();
+    private static volatile ServerSocket castProxyServer;
+    private static volatile int castProxyPort = -1;
+    private static final String castProxyToken = UUID.randomUUID().toString().replace("-", "");
+    private static final ExecutorService castProxyExecutor = Executors.newCachedThreadPool();
 
     private static class Device {
         String id;
@@ -128,6 +133,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        isTvDevice = getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        if (!isTvDevice) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        }
 
         root = new FrameLayout(this);
         int bgColor = Color.parseColor("#0b101a");
@@ -224,6 +233,8 @@ public class MainActivity extends Activity {
                 root.addView(view, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 web.setVisibility(View.GONE);
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                setFullscreenSystemUi(true);
                 root.requestApplyInsets();
             }
 
@@ -233,6 +244,10 @@ public class MainActivity extends Activity {
                 root.removeView(customView);
                 customView = null;
                 web.setVisibility(View.VISIBLE);
+                setFullscreenSystemUi(false);
+                if (!isTvDevice) {
+                    setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+                }
                 root.requestApplyInsets();
                 if (customViewCallback != null) customViewCallback.onCustomViewHidden();
                 customViewCallback = null;
@@ -261,6 +276,35 @@ public class MainActivity extends Activity {
                     if (splashView != null) splashView.setVisibility(View.GONE);
                 })
                 .start();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void setFullscreenSystemUi(boolean enable) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                if (enable) {
+                    controller.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                    controller.setSystemBarsBehavior(
+                            WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                } else {
+                    controller.show(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                }
+            }
+        } else {
+            View decor = getWindow().getDecorView();
+            if (enable) {
+                decor.setSystemUiVisibility(
+                        View.SYSTEM_UI_FLAG_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+            } else {
+                decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            }
+        }
     }
 
     /** 已有会话 cookie 时立即加载网页、后台静默续期；首次无 cookie 时先快速换取 cookie 再加载 */
@@ -900,7 +944,16 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** 前台保活服务：在后台投屏时保持 CPU WakeLock 与 Wi-Fi 高性能锁，防止锁屏或切后台后卡顿断流 */
+    private static synchronized void closeCastProxy() {
+        try {
+            if (castProxyServer != null) {
+                castProxyServer.close();
+                castProxyServer = null;
+            }
+        } catch (Exception ignored) { }
+    }
+
+    /** 前台保活服务：在后台投屏时保持 CPU WakeLock 与 Wi-Fi 高性能锁，防止划掉 App、锁屏或切后台后卡顿断流 */
     public static class CastKeepAliveService extends Service {
         static final String ACTION_START = "com.libretv.CAST_START";
         static final String ACTION_STOP = "com.libretv.CAST_STOP";
@@ -916,9 +969,15 @@ public class MainActivity extends Activity {
         }
 
         @Override
+        public void onTaskRemoved(Intent rootIntent) {
+            // 划掉 App 任务卡片时不停止前台保活服务，保持正在投屏的影片继续播放
+        }
+
+        @Override
         public int onStartCommand(Intent intent, int flags, int startId) {
             if (intent != null && ACTION_STOP.equals(intent.getAction())) {
                 releaseLocks();
+                closeCastProxy();
                 stopForeground(true);
                 stopSelf();
                 return START_NOT_STICKY;
@@ -926,15 +985,28 @@ public class MainActivity extends Activity {
             String title = intent != null ? intent.getStringExtra("title") : null;
             if (title == null || title.isEmpty()) title = "正在投屏";
             ensureChannel();
+
+            Intent stopIntent = new Intent(this, CastKeepAliveService.class);
+            stopIntent.setAction(ACTION_STOP);
+            int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                    : PendingIntent.FLAG_UPDATE_CURRENT;
+            PendingIntent stopPending = PendingIntent.getService(this, 0, stopIntent, piFlags);
+
             Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(this, CHANNEL_ID)
                     : new Notification.Builder(this);
-            Notification n = nb.setContentTitle("LibreTV 正在后台投屏")
+            nb.setContentTitle("LibreTV 正在后台投屏")
                     .setContentText(title)
                     .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-                    .setOngoing(true)
-                    .build();
-            startForeground(NOTIFY_ID, n);
+                    .setOngoing(true);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                nb.addAction(new Notification.Action.Builder(
+                        null, "停止投屏", stopPending).build());
+            } else {
+                nb.addAction(android.R.drawable.ic_media_pause, "停止投屏", stopPending);
+            }
+            startForeground(NOTIFY_ID, nb.build());
             acquireLocks();
             return START_STICKY;
         }
@@ -981,6 +1053,7 @@ public class MainActivity extends Activity {
         @Override
         public void onDestroy() {
             releaseLocks();
+            closeCastProxy();
             super.onDestroy();
         }
     }
@@ -988,8 +1061,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        stopCastKeepAlive();
-        try { if (castProxyServer != null) castProxyServer.close(); } catch (Exception ignored) { }
-        castProxyExecutor.shutdownNow();
+        // 不在此处停止 CastKeepAliveService 或关闭投屏中转代理，确保划掉 App 后电视仍可继续播放
     }
 }

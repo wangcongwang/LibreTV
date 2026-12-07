@@ -642,6 +642,15 @@ export function PlayerShell({
     // 「设置开启 且 控制栏已收起」这一个目标态。本监听注册在构造之后，同一次事件里
     // 跑在插件处理器后面，所以关闭态下刚挂上的类会立刻被摘掉，收起后什么都不留。
     art.on('control', (show: boolean) => {
+      // 暂停时始终保持控制栏与功能按钮可见，不允许自动或点按收起
+      if (!show && art.video?.paused && !endedRef.current) {
+        queueMicrotask(() => {
+          if (artRef.current?.video?.paused && !endedRef.current) {
+            artRef.current.controls.show = true;
+          }
+        });
+        return;
+      }
       syncMiniProgressBar(art.template?.$player?.classList, {
         enabled: propsRef.current.miniProgressBar,
         controlsShown: show,
@@ -823,6 +832,8 @@ export function PlayerShell({
       updateSkipPrompt(prompt);
     });
     art.on('video:pause', () => {
+      // 暂停时一直显示播放器控制栏与功能按钮
+      art.controls.show = true;
       // 跳过片尾会主动 pause：此时已按「看完」处理，不能再把片尾位置写回进度
       if (!endedRef.current) propsRef.current.onPause?.(art.currentTime, art.duration);
       // 暂停 = 预取黄金窗口：解除限速并无限铺满整集（用户主动行为，带宽占用可接受）
@@ -929,13 +940,13 @@ export function PlayerShell({
       art.controls.show = true;
       if (controlHideTimer) clearTimeout(controlHideTimer);
       controlHideTimer = setTimeout(() => {
-        if (!art.setting.show) art.controls.show = false;
+        if (!art.setting.show && !art.video?.paused) art.controls.show = false;
       }, 800);
     };
     const hideControlsOnMouseLeave = () => {
       if (controlHideTimer) clearTimeout(controlHideTimer);
       controlHideTimer = null;
-      art.controls.show = false;
+      if (!art.video?.paused) art.controls.show = false;
     };
     // 触屏不监听 mousemove/mouseleave，也跳过初始显示：iOS 点按视频的合成事件
     // 序列是 mousemove → click，若 mousemove 先把 show 置 true，紧跟的 ArtPlayer

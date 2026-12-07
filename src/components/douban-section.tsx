@@ -134,36 +134,34 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   return (
     <section aria-label="影视推荐">
       {!custom && (
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2 overflow-x-auto">
-            <div className="flex bg-chip rounded-lg p-0.5 shrink-0">
-              <TypeButton active={type === 'movie'} onClick={() => switchType('movie')}>
-                电影
-              </TypeButton>
-              <TypeButton active={type === 'tv'} onClick={() => switchType('tv')}>
-                剧集
-              </TypeButton>
-              <TypeButton active={type === 'short'} onClick={() => switchType('short')}>
-                短剧
-              </TypeButton>
-              <TypeButton active={type === 'anime'} onClick={() => switchType('anime')}>
-                动漫
-              </TypeButton>
-              <TypeButton active={type === 'variety'} onClick={() => switchType('variety')}>
-                综艺
-              </TypeButton>
-            </div>
+        <div className="mb-3 border-b border-line/70">
+          <div className="grid grid-cols-5 sm:inline-flex sm:gap-1">
+            <TypeButton active={type === 'movie'} onClick={() => switchType('movie')}>
+              电影
+            </TypeButton>
+            <TypeButton active={type === 'tv'} onClick={() => switchType('tv')}>
+              剧集
+            </TypeButton>
+            <TypeButton active={type === 'short'} onClick={() => switchType('short')}>
+              短剧
+            </TypeButton>
+            <TypeButton active={type === 'anime'} onClick={() => switchType('anime')}>
+              动漫
+            </TypeButton>
+            <TypeButton active={type === 'variety'} onClick={() => switchType('variety')}>
+              综艺
+            </TypeButton>
           </div>
         </div>
       )}
 
       {custom ? (
-        <div className="flex flex-wrap gap-1.5 mb-4">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 mb-3 -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
           {categories.map((c) => (
             <button
               key={c.id}
               className={cn(
-                'px-2.5 py-1 rounded-full text-xs transition-colors',
+                'shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors',
                 c.id === activeId ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
               )}
               onClick={() => selectCategory(c)}
@@ -173,12 +171,12 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
           ))}
         </div>
       ) : (
-        <div className="flex flex-wrap gap-1.5 mb-4">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 mb-3 -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
           {tags.map((t) => (
             <button
               key={t}
               className={cn(
-                'px-2.5 py-1 rounded-full text-xs transition-colors',
+                'shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors',
                 t === tag ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
               )}
               onClick={() => setTag(t)}
@@ -199,7 +197,7 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
       ) : items.length === 0 ? (
         <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>
       ) : (
-        <div data-recommendation-grid className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5">
+        <div data-recommendation-grid className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-2.5 gap-y-3.5 sm:gap-3">
           {items.map((item) => (
             <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
           ))}
@@ -344,11 +342,15 @@ function ChipButton({ active, onClick, children }: { active: boolean; onClick: (
 function TypeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
     <button
-      className={cn('px-3.5 py-1.5 rounded-md text-sm transition-colors', active ? 'bg-accent text-on-accent' : 'text-muted hover:text-content')}
+      className={cn(
+        'relative py-2 sm:px-4 text-sm font-medium transition-colors text-center',
+        active ? 'text-accent' : 'text-muted hover:text-content'
+      )}
       onClick={onClick}
       aria-pressed={active}
     >
       {children}
+      {active && <span className="absolute inset-x-3 sm:inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" />}
     </button>
   );
 }
