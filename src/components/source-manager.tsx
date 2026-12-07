@@ -554,10 +554,11 @@ function PlaybackPanel() {
   );
 }
 
-/** 手机端后台保活与权限：应用启动管理 + 悬浮窗权限一键跳转 */
+/** 手机端后台保活与权限：电池优化白名单 + 应用启动管理 + 悬浮窗权限一键跳转 */
 function NativeKeepAlivePanel() {
   const { toast } = useToast();
   const [hasOverlay, setHasOverlay] = useState<boolean | null>(null);
+  const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
 
   const getBridge = () => {
     if (typeof window === 'undefined') return null;
@@ -565,26 +566,70 @@ function NativeKeepAlivePanel() {
     return (window as any).LibreCast ?? null;
   };
 
-  const refreshOverlay = useCallback(() => {
+  const refreshStatus = useCallback(() => {
     const bridge = getBridge();
-    if (bridge && typeof bridge.hasOverlayPermission === 'function') {
+    if (!bridge) return;
+    if (typeof bridge.hasOverlayPermission === 'function') {
       try {
         setHasOverlay(Boolean(bridge.hasOverlayPermission()));
       } catch {
         setHasOverlay(null);
       }
     }
+    if (typeof bridge.isIgnoringBatteryOptimizations === 'function') {
+      try {
+        setBatteryIgnored(Boolean(bridge.isIgnoringBatteryOptimizations()));
+      } catch {
+        setBatteryIgnored(null);
+      }
+    }
   }, []);
 
   useEffect(() => {
-    refreshOverlay();
-    window.addEventListener('focus', refreshOverlay);
-    return () => window.removeEventListener('focus', refreshOverlay);
-  }, [refreshOverlay]);
+    refreshStatus();
+    window.addEventListener('focus', refreshStatus);
+    document.addEventListener('visibilitychange', refreshStatus);
+    return () => {
+      window.removeEventListener('focus', refreshStatus);
+      document.removeEventListener('visibilitychange', refreshStatus);
+    };
+  }, [refreshStatus]);
 
   return (
     <div className="space-y-3 pt-3 mt-3 border-t border-line">
-      <div className="text-xs font-semibold text-muted">后台保活与权限</div>
+      <div className="text-xs font-semibold text-muted">后台保活与权限（华为 / 鸿蒙重点优化）</div>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="text-sm text-content">
+            电池优化白名单
+            {batteryIgnored !== null && (
+              <span
+                className={cn(
+                  'ml-1.5 text-[10px] px-1.5 py-0.5 rounded align-middle',
+                  batteryIgnored ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning'
+                )}
+              >
+                {batteryIgnored ? '已放行' : '未放行'}
+              </span>
+            )}
+          </div>
+          <div className="text-xs text-faint">允许应用忽略系统省电与熄屏休眠，防止后台投屏断流</div>
+        </div>
+        <button
+          type="button"
+          className="btn-ghost btn-sm shrink-0"
+          onClick={() => {
+            const bridge = getBridge();
+            if (bridge && typeof bridge.requestIgnoreBatteryOptimizations === 'function') {
+              bridge.requestIgnoreBatteryOptimizations();
+            } else {
+              toast('请在手机客户端中使用此功能', 'info');
+            }
+          }}
+        >
+          {batteryIgnored ? '已放行' : '去放行'}
+        </button>
+      </div>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm text-content">应用启动管理</div>
@@ -620,7 +665,7 @@ function NativeKeepAlivePanel() {
               </span>
             )}
           </div>
-          <div className="text-xs text-faint">允许应用在其他应用上层显示（画中画 / 后台投屏保活辅助）</div>
+          <div className="text-xs text-faint">开启后投屏时启用 1×1 透明保活窗，豁免鸿蒙后台墓碑冻结</div>
         </div>
         <button
           type="button"

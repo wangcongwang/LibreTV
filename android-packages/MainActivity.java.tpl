@@ -18,6 +18,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.PixelFormat;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
@@ -45,6 +46,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
+import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -70,8 +72,10 @@ import java.io.OutputStream;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.MulticastSocket;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -79,13 +83,19 @@ import java.net.URL;
 import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -107,7 +117,8 @@ public class MainActivity extends Activity {
     private Button settingsButton;
     private boolean isTvDevice;
     private boolean batteryOptRequested = false;
-    private final Map<String, Device> castDevices = new HashMap<>();
+    private final Map<String, Device> castDevices = new ConcurrentHashMap<>();
+    private static volatile Device activeCastDevice;
     private static volatile ServerSocket castProxyServer;
     private static volatile int castProxyPort = -1;
     private static final String castProxyToken = UUID.randomUUID().toString().replace("-", "");
@@ -150,6 +161,28 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String stop(String id) {
             return controlLocal(id, "stop", "", "", 0);
+        }
+
+        @JavascriptInterface
+        public boolean isCasting() {
+            return CastKeepAliveService.isRunning();
+        }
+
+        @JavascriptInterface
+        public boolean isHuaweiDevice() {
+            return isHuaweiOrHonor();
+        }
+
+        @JavascriptInterface
+        public boolean isIgnoringBatteryOptimizations() {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+        }
+
+        @JavascriptInterface
+        public void requestIgnoreBatteryOptimizations() {
+            runOnUiThread(() -> requestBatteryOptimizationWhitelist());
         }
 
         @JavascriptInterface
@@ -570,6 +603,33 @@ public class MainActivity extends Activity {
         }
     }
 
+    private NetworkInterface findWifiInterface() {
+        try {
+            Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            if (ifaces == null) return null;
+            NetworkInterface fallback = null;
+            for (NetworkInterface nif : Collections.list(ifaces)) {
+                if (!nif.isUp() || nif.isLoopback() || nif.isVirtual()) continue;
+                boolean hasIpv4 = false;
+                for (InetAddress addr : Collections.list(nif.getInetAddresses())) {
+                    if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
+                        hasIpv4 = true;
+                        break;
+                    }
+                }
+                if (!hasIpv4) continue;
+                String name = nif.getName() == null ? "" : nif.getName().toLowerCase();
+                if (name.startsWith("wlan") || name.startsWith("wifi") || name.startsWith("eth")) {
+                    return nif;
+                }
+                if (fallback == null) fallback = nif;
+            }
+            return fallback;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
     private String discoverLocal() {
         WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         WifiManager.MulticastLock lock = wm == null ? null : wm.createMulticastLock("libretv-cast");
@@ -580,21 +640,32 @@ public class MainActivity extends Activity {
             MulticastSocket socket = new MulticastSocket();
             try {
                 socket.setReuseAddress(true);
-                socket.setSoTimeout(600);
+                socket.setSoTimeout(500);
+                // 华为/鸿蒙开启 WLAN+ 双网并发时，绑定活跃 Wi-Fi 网卡可避免多播包误发到移动数据接口
+                NetworkInterface wifiIface = findWifiInterface();
+                if (wifiIface != null) {
+                    try { socket.setNetworkInterface(wifiIface); } catch (Exception ignored) { }
+                }
                 InetAddress group = InetAddress.getByName("239.255.255.250");
-                String msearch = "M-SEARCH * HTTP/1.1\r\n"
-                        + "HOST: 239.255.255.250:1900\r\n"
-                        + "MAN: \"ssdp:discover\"\r\n"
-                        + "MX: 1\r\n"
-                        + "ST: urn:schemas-upnp-org:device:MediaRenderer:1\r\n\r\n";
-                byte[] request = msearch.getBytes(StandardCharsets.UTF_8);
-                for (int i = 0; i < 2; i++) {
-                    socket.send(new DatagramPacket(request, request.length, group, 1900));
-                    Thread.sleep(120);
+                String[] searchTargets = new String[]{
+                        "urn:schemas-upnp-org:device:MediaRenderer:1",
+                        "urn:schemas-upnp-org:service:AVTransport:1"
+                };
+                for (int round = 0; round < 2; round++) {
+                    for (String st : searchTargets) {
+                        String msearch = "M-SEARCH * HTTP/1.1\r\n"
+                                + "HOST: 239.255.255.250:1900\r\n"
+                                + "MAN: \"ssdp:discover\"\r\n"
+                                + "MX: 2\r\n"
+                                + "ST: " + st + "\r\n\r\n";
+                        byte[] request = msearch.getBytes(StandardCharsets.UTF_8);
+                        socket.send(new DatagramPacket(request, request.length, group, 1900));
+                    }
+                    Thread.sleep(150);
                 }
                 Set<String> locations = new HashSet<>();
                 byte[] buf = new byte[8192];
-                long deadline = System.currentTimeMillis() + 1100;
+                long deadline = System.currentTimeMillis() + 1600;
                 while (System.currentTimeMillis() < deadline) {
                     DatagramPacket packet = new DatagramPacket(buf, buf.length);
                     try {
@@ -614,13 +685,21 @@ public class MainActivity extends Activity {
                     }
                 }
 
+                // 并发拉取各设备描述 XML，避免单台慢设备拖慢整个扫描
+                List<Future<Device>> futures = new ArrayList<>();
+                for (final String location : locations) {
+                    futures.add(castProxyExecutor.submit(() -> describe(location)));
+                }
+                Set<String> seenControl = new HashSet<>();
                 JSONArray array = new JSONArray();
-                for (String location : locations) {
-                    Device d = describe(location);
-                    if (d != null) {
-                        castDevices.put(d.id, d);
-                        array.put(d.toJson());
-                    }
+                for (Future<Device> f : futures) {
+                    try {
+                        Device d = f.get(2200, TimeUnit.MILLISECONDS);
+                        if (d != null && seenControl.add(d.controlUrl)) {
+                            castDevices.put(d.id, d);
+                            array.put(d.toJson());
+                        }
+                    } catch (Exception ignored) { }
                 }
                 try {
                     JSONObject result = new JSONObject();
@@ -751,18 +830,27 @@ public class MainActivity extends Activity {
                 if (!setOk) throw lastError != null ? lastError : new Exception("设备拒绝 SetAVTransportURI");
                 soap(d, "Play", "<u:Play xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID>"
                         + "<Speed>1</Speed></u:Play>");
+                activeCastDevice = d;
                 startCastKeepAlive(title);
                 if (position > 1) {
+                    final String seekBody = "<u:Seek xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID>"
+                            + "<Unit>REL_TIME</Unit><Target>" + clock(position) + "</Target></u:Seek>";
                     try {
-                        soap(d, "Seek", "<u:Seek xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID>"
-                                + "<Unit>REL_TIME</Unit><Target>" + clock(position) + "</Target></u:Seek>");
+                        soap(d, "Seek", seekBody);
                     } catch (Exception ignored) {
-                        // 部分电视在起播初期拒绝 Seek（402/701），忽略以免中断投屏
+                        // 部分电视（含华为智慧屏/海信）在起播瞬间处于 TRANSITIONING 拒绝 Seek，延迟 1.2s 异步重试一次
+                        castProxyExecutor.submit(() -> {
+                            try {
+                                Thread.sleep(1200);
+                                soapStatic(d, "Seek", seekBody);
+                            } catch (Exception ignored2) { }
+                        });
                     }
                 }
             } else if ("pause".equals(action)) {
                 soap(d, "Pause", "<u:Pause xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID></u:Pause>");
             } else {
+                activeCastDevice = null;
                 stopCastKeepAlive();
                 soap(d, "Stop", "<u:Stop xmlns:u=\"" + ns + "\"><InstanceID>0</InstanceID></u:Stop>");
             }
@@ -798,6 +886,10 @@ public class MainActivity extends Activity {
     }
 
     private void soap(Device d, String action, String body) throws Exception {
+        soapStatic(d, action, body);
+    }
+
+    private static void soapStatic(Device d, String action, String body) throws Exception {
         String envelope = "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
                 + "<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" "
                 + "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
@@ -819,22 +911,32 @@ public class MainActivity extends Activity {
         int code = conn.getResponseCode();
         String response = "";
         try {
-            response = readAll(conn.getInputStream());
+            response = readAllStatic(conn.getInputStream());
         } catch (Exception ignored) {
-            try { response = readAll(conn.getErrorStream()); } catch (Exception ignored2) { }
+            try { response = readAllStatic(conn.getErrorStream()); } catch (Exception ignored2) { }
         }
         conn.disconnect();
         if (code >= 400 || response.contains("<s:Fault") || response.contains("<UPnPError")) {
-            String detail = xmlTag(response, "errorDescription");
-            String errorCode = xmlTag(response, "errorCode");
-            if (detail.isEmpty()) detail = xmlTag(response, "faultstring");
+            String detail = xmlTagStatic(response, "errorDescription");
+            String errorCode = xmlTagStatic(response, "errorCode");
+            if (detail.isEmpty()) detail = xmlTagStatic(response, "faultstring");
             throw new Exception("设备拒绝 " + action + " (HTTP " + code
                     + (errorCode.isEmpty() ? "" : ", code=" + errorCode)
                     + (detail.isEmpty() ? "" : ", " + detail) + ")");
         }
     }
 
+    private static String xmlTagStatic(String xml, String tag) {
+        Matcher m = Pattern.compile("<" + tag + "[^>]*>([\\s\\S]*?)</" + tag + ">",
+                Pattern.CASE_INSENSITIVE).matcher(xml);
+        return m.find() ? m.group(1).trim().replaceAll("\\s+", " ") : "";
+    }
+
     private String readAll(InputStream in) throws Exception {
+        return readAllStatic(in);
+    }
+
+    private static String readAllStatic(InputStream in) throws Exception {
         if (in == null) return "";
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
         byte[] buf = new byte[4096];
@@ -884,10 +986,36 @@ public class MainActivity extends Activity {
         return "http://" + localIp + ":" + castProxyPort;
     }
 
+    /** 支持 HTTP <-> HTTPS 跨协议重定向（Java 默认不跨协议跳转，会导致采集站 302 投屏失败） */
+    private HttpURLConnection openWithRedirects(String initialUrl, String method, String rangeHeader) throws Exception {
+        URL current = new URL(initialUrl);
+        for (int hops = 0; hops < 6; hops++) {
+            HttpURLConnection c = (HttpURLConnection) current.openConnection();
+            c.setRequestMethod(method);
+            c.setInstanceFollowRedirects(false);
+            c.setUseCaches(false);
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(45000);
+            c.setRequestProperty("User-Agent",
+                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
+            if (rangeHeader != null) c.setRequestProperty("Range", rangeHeader);
+            int code = c.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null || loc.isEmpty()) throw new Exception("重定向缺少 Location");
+                current = new URL(current, loc);
+                continue;
+            }
+            return c;
+        }
+        throw new Exception("重定向次数过多");
+    }
+
     private void handleProxyClient(Socket client) {
         HttpURLConnection conn = null;
         try (Socket sock = client) {
-            sock.setSoTimeout(60000);
+            sock.setSoTimeout(90000);
             sock.setTcpNoDelay(true);
             sock.setSendBufferSize(128 * 1024);
             BufferedReader reader = new BufferedReader(
@@ -921,16 +1049,7 @@ public class MainActivity extends Activity {
                 sendPlainError(sock.getOutputStream(), 403, "Forbidden");
                 return;
             }
-            URL targetUrl = new URL(target);
-            conn = (HttpURLConnection) targetUrl.openConnection();
-            conn.setRequestMethod(method);
-            conn.setInstanceFollowRedirects(true);
-            conn.setUseCaches(false);
-            conn.setConnectTimeout(12000);
-            conn.setReadTimeout(30000);
-            conn.setRequestProperty("User-Agent",
-                    "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
-            if (rangeHeader != null) conn.setRequestProperty("Range", rangeHeader);
+            conn = openWithRedirects(target, method, rangeHeader);
 
             int status = conn.getResponseCode();
             String contentType = conn.getContentType();
@@ -938,10 +1057,12 @@ public class MainActivity extends Activity {
             long contentLength = conn.getContentLengthLong();
             String contentRange = conn.getHeaderField("Content-Range");
             String acceptRanges = conn.getHeaderField("Accept-Ranges");
+            URL finalUrl = conn.getURL();
 
             InputStream in = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
             OutputStream out = sock.getOutputStream();
-            boolean maybeHls = target.toLowerCase().contains(".m3u8")
+            boolean maybeHls = finalUrl.toString().toLowerCase().contains(".m3u8")
+                    || target.toLowerCase().contains(".m3u8")
                     || contentType.toLowerCase().contains("mpegurl");
 
             if ("GET".equals(method) && status >= 200 && status < 300 && maybeHls && in != null) {
@@ -949,12 +1070,14 @@ public class MainActivity extends Activity {
                 if (body.trim().startsWith("#EXTM3U")) {
                     String host = (hostHeader != null && !hostHeader.isEmpty())
                             ? hostHeader : sock.getLocalAddress().getHostAddress() + ":" + castProxyPort;
-                    String rewritten = rewriteM3u8(body, conn.getURL(), "http://" + host);
+                    String rewritten = rewriteM3u8(body, finalUrl, "http://" + host);
                     byte[] bytes = rewritten.getBytes(StandardCharsets.UTF_8);
                     StringBuilder resp = new StringBuilder();
                     resp.append("HTTP/1.1 200 OK\r\n")
                         .append("Content-Type: application/vnd.apple.mpegurl\r\n")
                         .append("Content-Length: ").append(bytes.length).append("\r\n")
+                        .append("Cache-Control: no-cache\r\n")
+                        .append("Access-Control-Allow-Origin: *\r\n")
                         .append("Connection: close\r\n\r\n");
                     out.write(resp.toString().getBytes(StandardCharsets.ISO_8859_1));
                     out.write(bytes);
@@ -966,6 +1089,7 @@ public class MainActivity extends Activity {
                 resp.append("HTTP/1.1 ").append(status).append(" OK\r\n")
                     .append("Content-Type: ").append(contentType).append("\r\n")
                     .append("Content-Length: ").append(raw.length).append("\r\n")
+                    .append("Access-Control-Allow-Origin: *\r\n")
                     .append("Connection: close\r\n\r\n");
                 out.write(resp.toString().getBytes(StandardCharsets.ISO_8859_1));
                 out.write(raw);
@@ -978,7 +1102,8 @@ public class MainActivity extends Activity {
                 .append("Content-Type: ").append(contentType).append("\r\n");
             if (contentLength >= 0) resp.append("Content-Length: ").append(contentLength).append("\r\n");
             if (contentRange != null) resp.append("Content-Range: ").append(contentRange).append("\r\n");
-            if (acceptRanges != null) resp.append("Accept-Ranges: ").append(acceptRanges).append("\r\n");
+            resp.append("Accept-Ranges: ").append(acceptRanges != null ? acceptRanges : "bytes").append("\r\n");
+            resp.append("Access-Control-Allow-Origin: *\r\n");
             resp.append("Connection: close\r\n\r\n");
             out.write(resp.toString().getBytes(StandardCharsets.ISO_8859_1));
 
@@ -1145,11 +1270,36 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void requestBatteryOptimizationWhitelist() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            Toast.makeText(this, "当前系统无需设置电池优化", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+        if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            Toast.makeText(this, "已加入电池优化白名单", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            batteryOptRequested = true;
+            Intent opt = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            opt.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(opt);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                startActivity(fallback);
+            } catch (Exception ignored) { }
+        }
+    }
+
     private void openHuaweiStartupManager() {
         String[][] targets = new String[][]{
                 {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                {"com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"},
                 {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
                 {"com.hihonor.systemmanager", "com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                {"com.hihonor.systemmanager", "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity"},
         };
         for (String[] pair : targets) {
             try {
@@ -1205,12 +1355,17 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** 前台保活服务：结合 MediaSession + MediaStyle 通知 + WakeLock/WifiLock，防止息屏或切后台被系统杀掉 */
+    /** 前台保活服务：MediaSession + MediaStyle 通知 + 1x1 透明悬浮窗 + 微幅静音流 + WakeLock/WifiLock + 25s 心跳 */
     public static class CastKeepAliveService extends Service {
         static final String ACTION_START = "com.libretv.CAST_START";
         static final String ACTION_STOP = "com.libretv.CAST_STOP";
         private static final String CHANNEL_ID = "libretv_cast";
         private static final int NOTIFY_ID = 1001;
+        private static volatile boolean running = false;
+
+        static boolean isRunning() {
+            return running;
+        }
 
         private PowerManager.WakeLock wakeLock;
         private WifiManager.WifiLock wifiLock;
@@ -1218,6 +1373,19 @@ public class MainActivity extends Activity {
         private AudioTrack silentAudioTrack;
         private Thread silentAudioThread;
         private volatile boolean keepSilentAudio = false;
+        private View overlayKeepAliveView;
+        private WindowManager overlayWindowManager;
+        private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
+        private String currentTitle = "正在投屏";
+        private final Runnable heartbeatTask = new Runnable() {
+            @Override
+            public void run() {
+                if (!running) return;
+                acquireLocks();
+                updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                heartbeatHandler.postDelayed(this, 25000);
+            }
+        };
 
         @Override
         public IBinder onBind(Intent intent) {
@@ -1232,21 +1400,20 @@ public class MainActivity extends Activity {
         @Override
         public int onStartCommand(Intent intent, int flags, int startId) {
             if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-                stopSilentAudio();
-                releaseMediaSession();
-                releaseLocks();
-                closeCastProxy();
-                stopForeground(true);
-                stopSelf();
+                boolean fromNotif = intent.getBooleanExtra("from_notification", false);
+                stopAllAndSelf(fromNotif);
                 return START_NOT_STICKY;
             }
             String title = intent != null ? intent.getStringExtra("title") : null;
             if (title == null || title.isEmpty()) title = "正在投屏";
+            currentTitle = title;
+            running = true;
             ensureChannel();
             ensureMediaSession(title);
 
             Intent stopIntent = new Intent(this, CastKeepAliveService.class);
             stopIntent.setAction(ACTION_STOP);
+            stopIntent.putExtra("from_notification", true);
             int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
                     ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                     : PendingIntent.FLAG_UPDATE_CURRENT;
@@ -1285,8 +1452,6 @@ public class MainActivity extends Activity {
                     startForeground(NOTIFY_ID, nb.build());
                 }
             } catch (Exception e) {
-                // Android 14+ 对 mediaPlayback 类型校验较严，失败时降级为普通前台服务，
-                // 宁可通知少一个类型标记，也不能让保活服务起不来
                 Log.e(TAG, "startForeground(mediaPlayback) 失败，降级重试: " + e.getMessage(), e);
                 try {
                     startForeground(NOTIFY_ID, nb.build());
@@ -1296,10 +1461,73 @@ public class MainActivity extends Activity {
             }
             acquireLocks();
             startSilentAudio();
+            attachPixelOverlay();
+            heartbeatHandler.removeCallbacks(heartbeatTask);
+            heartbeatHandler.postDelayed(heartbeatTask, 25000);
             return START_STICKY;
         }
 
-        /** 静音 AudioTrack 保活：不申请音频焦点、零音量输出，使鸿蒙等系统识别为真实后台媒体进程从而免于墓碑冻结 */
+        private void stopAllAndSelf(boolean sendTvStop) {
+            running = false;
+            heartbeatHandler.removeCallbacks(heartbeatTask);
+            if (sendTvStop) {
+                final Device d = activeCastDevice;
+                activeCastDevice = null;
+                if (d != null) {
+                    castProxyExecutor.submit(() -> {
+                        try {
+                            soapStatic(d, "Stop",
+                                    "<u:Stop xmlns:u=\"" + d.serviceType + "\"><InstanceID>0</InstanceID></u:Stop>");
+                        } catch (Exception ignored) { }
+                    });
+                }
+            }
+            detachPixelOverlay();
+            stopSilentAudio();
+            releaseMediaSession();
+            releaseLocks();
+            closeCastProxy();
+            stopForeground(true);
+            stopSelf();
+        }
+
+        /** 已授权悬浮窗权限时挂载 1x1 像素不可触控透明窗口，使华为/鸿蒙系统将其视为可见前台窗口进程从而免于墓碑冻结 */
+        private void attachPixelOverlay() {
+            if (overlayKeepAliveView != null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) return;
+            try {
+                overlayWindowManager = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                if (overlayWindowManager == null) return;
+                View v = new View(this);
+                v.setBackgroundColor(Color.TRANSPARENT);
+                int type = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                        ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                        : WindowManager.LayoutParams.TYPE_PHONE;
+                WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                        1, 1, type,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                        PixelFormat.TRANSLUCENT);
+                lp.gravity = Gravity.TOP | Gravity.START;
+                lp.x = 0;
+                lp.y = 0;
+                overlayWindowManager.addView(v, lp);
+                overlayKeepAliveView = v;
+            } catch (Throwable t) {
+                Log.w(TAG, "挂载 1x1 悬浮保活窗失败: " + t.getMessage());
+                overlayKeepAliveView = null;
+            }
+        }
+
+        private void detachPixelOverlay() {
+            if (overlayKeepAliveView != null && overlayWindowManager != null) {
+                try { overlayWindowManager.removeView(overlayKeepAliveView); } catch (Throwable ignored) { }
+            }
+            overlayKeepAliveView = null;
+        }
+
+        /** 微幅不可闻 AudioTrack 保活：-90dB 交替脉冲（规避鸿蒙全 0 静音检测），不申请音频焦点，不打断手机其他声音 */
         @SuppressWarnings("deprecation")
         private synchronized void startSilentAudio() {
             if (keepSilentAudio && silentAudioThread != null && silentAudioThread.isAlive()) return;
@@ -1323,21 +1551,24 @@ public class MainActivity extends Activity {
                             bufSize,
                             AudioTrack.MODE_STREAM,
                             AudioManager.AUDIO_SESSION_ID_GENERATE);
-                    silentAudioTrack.setVolume(0f);
+                    silentAudioTrack.setVolume(0.001f);
                 } else {
                     silentAudioTrack = new AudioTrack(
                             AudioManager.STREAM_MUSIC, sampleRate,
                             AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                             bufSize, AudioTrack.MODE_STREAM);
-                    silentAudioTrack.setStereoVolume(0f, 0f);
+                    silentAudioTrack.setStereoVolume(0.001f, 0.001f);
                 }
                 silentAudioTrack.play();
                 keepSilentAudio = true;
                 silentAudioThread = new Thread(() -> {
-                    byte[] zeros = new byte[bufSize];
+                    short[] pcm = new short[bufSize / 2];
+                    for (int i = 0; i < pcm.length; i++) {
+                        pcm[i] = (short) ((i & 1) == 0 ? 1 : -1);
+                    }
                     while (keepSilentAudio && silentAudioTrack != null) {
                         try {
-                            int written = silentAudioTrack.write(zeros, 0, zeros.length);
+                            int written = silentAudioTrack.write(pcm, 0, pcm.length);
                             if (written < 0) break;
                         } catch (Throwable t) {
                             break;
@@ -1366,18 +1597,53 @@ public class MainActivity extends Activity {
             }
         }
 
+        private void updateMediaSessionState(int state) {
+            try {
+                if (mediaSession != null) {
+                    mediaSession.setPlaybackState(new PlaybackState.Builder()
+                            .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY)
+                            .setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, state == PlaybackState.STATE_PLAYING ? 1.0f : 0f)
+                            .build());
+                }
+            } catch (Exception ignored) { }
+        }
+
         private void ensureMediaSession(String title) {
             try {
                 if (mediaSession == null) {
-                    mediaSession = new MediaSession(this, "MYTV-Cast");
+                    mediaSession = new MediaSession(this, "YingXiaoJi-Cast");
                     mediaSession.setCallback(new MediaSession.Callback() {
                         @Override
+                        public void onPlay() {
+                            final Device d = activeCastDevice;
+                            if (d != null) {
+                                castProxyExecutor.submit(() -> {
+                                    try {
+                                        soapStatic(d, "Play",
+                                                "<u:Play xmlns:u=\"" + d.serviceType + "\"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play>");
+                                    } catch (Exception ignored) { }
+                                });
+                            }
+                            updateMediaSessionState(PlaybackState.STATE_PLAYING);
+                        }
+
+                        @Override
+                        public void onPause() {
+                            final Device d = activeCastDevice;
+                            if (d != null) {
+                                castProxyExecutor.submit(() -> {
+                                    try {
+                                        soapStatic(d, "Pause",
+                                                "<u:Pause xmlns:u=\"" + d.serviceType + "\"><InstanceID>0</InstanceID></u:Pause>");
+                                    } catch (Exception ignored) { }
+                                });
+                            }
+                            updateMediaSessionState(PlaybackState.STATE_PAUSED);
+                        }
+
+                        @Override
                         public void onStop() {
-                            releaseMediaSession();
-                            releaseLocks();
-                            closeCastProxy();
-                            stopForeground(true);
-                            stopSelf();
+                            stopAllAndSelf(true);
                         }
                     });
                 }
@@ -1385,10 +1651,7 @@ public class MainActivity extends Activity {
                         .putString(MediaMetadata.METADATA_KEY_TITLE, title)
                         .putString(MediaMetadata.METADATA_KEY_ARTIST, "影小集 投屏中")
                         .build());
-                mediaSession.setPlaybackState(new PlaybackState.Builder()
-                        .setActions(PlaybackState.ACTION_STOP | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY)
-                        .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1.0f)
-                        .build());
+                updateMediaSessionState(PlaybackState.STATE_PLAYING);
                 mediaSession.setActive(true);
             } catch (Exception e) {
                 Log.w(TAG, "初始化 MediaSession 失败: " + e.getMessage());
@@ -1449,11 +1712,23 @@ public class MainActivity extends Activity {
 
         @Override
         public void onDestroy() {
+            running = false;
+            heartbeatHandler.removeCallbacks(heartbeatTask);
+            detachPixelOverlay();
             stopSilentAudio();
             releaseMediaSession();
             releaseLocks();
             closeCastProxy();
             super.onDestroy();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        // 投屏进行中切后台时保持 WebView 运行，避免投屏状态与控制连接中断
+        if (web != null && CastKeepAliveService.isRunning()) {
+            web.resumeTimers();
         }
     }
 

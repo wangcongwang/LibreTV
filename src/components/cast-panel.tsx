@@ -42,6 +42,13 @@ interface NativeCastBridge {
   play(id: string, url: string, title: string, position: number): string;
   pause(id: string): string;
   stop(id: string): string;
+  isCasting?: () => boolean;
+  isHuaweiDevice?: () => boolean;
+  isIgnoringBatteryOptimizations?: () => boolean;
+  requestIgnoreBatteryOptimizations?: () => void;
+  openStartupManager?: () => void;
+  hasOverlayPermission?: () => boolean;
+  requestOverlayPermission?: () => void;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -105,8 +112,28 @@ export function CastPanel({
   const activeId = activeCast?.deviceId ?? null;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [nativeStatus, setNativeStatus] = useState<{ battery: boolean | null; overlay: boolean | null }>({
+    battery: null,
+    overlay: null,
+  });
   const getVideoRef = useRef(getVideo);
   getVideoRef.current = getVideo;
+
+  const refreshNativeStatus = useCallback(() => {
+    const bridge = getNativeBridge();
+    if (!bridge) return;
+    setNativeStatus({
+      battery: typeof bridge.isIgnoringBatteryOptimizations === 'function' ? Boolean(bridge.isIgnoringBatteryOptimizations()) : null,
+      overlay: typeof bridge.hasOverlayPermission === 'function' ? Boolean(bridge.hasOverlayPermission()) : null,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    refreshNativeStatus();
+    window.addEventListener('focus', refreshNativeStatus);
+    return () => window.removeEventListener('focus', refreshNativeStatus);
+  }, [open, refreshNativeStatus]);
 
   const videoEl = open ? getVideoRef.current?.() ?? null : null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -180,6 +207,8 @@ export function CastPanel({
         }
       }
       if (bridge) {
+        // 让出一帧，确保「处理中…」状态先绘制出来再调用同步原生桥接
+        await new Promise((resolve) => setTimeout(resolve, 32));
         const position = action === 'play' && !live ? (getPosition?.() ?? 0) : 0;
         const raw =
           action === 'play'
@@ -409,6 +438,55 @@ export function CastPanel({
             <p className="text-xs text-muted leading-relaxed">
               适用于华为 / 荣耀（HarmonyOS）手机投屏到华为智慧屏、机顶盒或智能电视：
             </p>
+            {getNativeBridge() && (
+              <div className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs space-y-2">
+                <p className="font-medium text-content">鸿蒙/华为后台保活防断流（推荐全部开启）</p>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">
+                    1. 电池优化白名单
+                    {nativeStatus.battery !== null && (
+                      <span className={cn('ml-1.5 text-[10px] px-1.5 py-0.5 rounded', nativeStatus.battery ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning')}>
+                        {nativeStatus.battery ? '已放行' : '未放行'}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm !text-[11px]"
+                    onClick={() => getNativeBridge()?.requestIgnoreBatteryOptimizations?.()}
+                  >
+                    {nativeStatus.battery ? '已开启' : '去放行'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">
+                    2. 悬浮窗保活权限
+                    {nativeStatus.overlay !== null && (
+                      <span className={cn('ml-1.5 text-[10px] px-1.5 py-0.5 rounded', nativeStatus.overlay ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning')}>
+                        {nativeStatus.overlay ? '已授权' : '未授权'}
+                      </span>
+                    )}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm !text-[11px]"
+                    onClick={() => getNativeBridge()?.requestOverlayPermission?.()}
+                  >
+                    {nativeStatus.overlay ? '已开启' : '去授权'}
+                  </button>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-muted">3. 应用启动管理（允许后台活动）</span>
+                  <button
+                    type="button"
+                    className="btn-primary btn-sm !text-[11px]"
+                    onClick={() => getNativeBridge()?.openStartupManager?.()}
+                  >
+                    去设置
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="rounded-lg border border-line bg-chip p-3 text-xs text-muted space-y-1.5">
               <p className="font-medium text-content">方式一：无线投屏（系统级 Cast+ / Miracast）</p>
               <p>从手机屏幕右上角下滑打开「控制中心 → 无线投屏」，选择华为智慧屏或电视即可镜像/投屏。</p>
@@ -445,6 +523,23 @@ export function GlobalCastBanner() {
   const activeCast = useCastSession((s) => s.activeCast);
   const setActiveCast = useCastSession((s) => s.setActiveCast);
   const [stopping, setStopping] = useState(false);
+
+  // 切回前台时同步原生保活服务状态，若已在通知栏/锁屏停止投屏则自动清理状态条
+  useEffect(() => {
+    if (!activeCast?.isNative) return;
+    const syncNativeCast = () => {
+      const bridge = getNativeBridge();
+      if (bridge && typeof bridge.isCasting === 'function' && !bridge.isCasting()) {
+        setActiveCast(null);
+      }
+    };
+    window.addEventListener('focus', syncNativeCast);
+    document.addEventListener('visibilitychange', syncNativeCast);
+    return () => {
+      window.removeEventListener('focus', syncNativeCast);
+      document.removeEventListener('visibilitychange', syncNativeCast);
+    };
+  }, [activeCast?.isNative, setActiveCast]);
 
   if (!activeCast) return null;
 

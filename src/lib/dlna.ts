@@ -67,15 +67,22 @@ export function getCastDevice(id: string): CastDevice | null {
   };
 }
 
-const M_SEARCH = [
-  'M-SEARCH * HTTP/1.1',
-  'HOST: 239.255.255.250:1900',
-  'MAN: "ssdp:discover"',
-  'MX: 1',
-  'ST: urn:schemas-upnp-org:device:MediaRenderer:1',
-  '',
-  '',
-].join('\r\n');
+const M_SEARCH_TARGETS = [
+  'urn:schemas-upnp-org:device:MediaRenderer:1',
+  'urn:schemas-upnp-org:service:AVTransport:1',
+];
+
+function buildMSearch(st: string): string {
+  return [
+    'M-SEARCH * HTTP/1.1',
+    'HOST: 239.255.255.250:1900',
+    'MAN: "ssdp:discover"',
+    'MX: 2',
+    `ST: ${st}`,
+    '',
+    '',
+  ].join('\r\n');
+}
 
 /** 从 SSDP 响应里取 LOCATION（大小写不敏感） */
 function headerValue(message: string, name: string): string | null {
@@ -142,12 +149,14 @@ export async function discoverDevices(timeoutMs = 2500): Promise<CastDevice[]> {
       const location = headerValue(text, 'LOCATION');
       if (location && /^https?:\/\//i.test(location)) locations.add(location);
     });
-    // 多播在部分网络/容器里不稳定，连发两次提高命中率
-    const send = () => {
-      socket.send(M_SEARCH, 1900, '239.255.255.250', () => {});
+    // 同时发 MediaRenderer:1 与 AVTransport:1，兼容华为智慧屏等只响应单一 ST 的设备
+    const sendAll = () => {
+      for (const st of M_SEARCH_TARGETS) {
+        socket.send(buildMSearch(st), 1900, '239.255.255.250', () => {});
+      }
     };
-    send();
-    const repeat = setTimeout(send, 350);
+    sendAll();
+    const repeat = setTimeout(sendAll, 350);
     await new Promise((resolve) => setTimeout(resolve, timeoutMs));
     clearTimeout(repeat);
   } finally {
@@ -155,10 +164,15 @@ export async function discoverDevices(timeoutMs = 2500): Promise<CastDevice[]> {
   }
 
   const results = await Promise.allSettled([...locations].map(describeDevice));
+  const seenControl = new Set<string>();
   const devices = results
     .filter((r): r is PromiseFulfilledResult<Omit<CastDevice, 'id'> | null> => r.status === 'fulfilled')
     .map((r) => r.value)
-    .filter((d): d is Omit<CastDevice, 'id'> => Boolean(d));
+    .filter((d): d is Omit<CastDevice, 'id'> => {
+      if (!d || seenControl.has(d.controlUrl)) return false;
+      seenControl.add(d.controlUrl);
+      return true;
+    });
 
   return registerDevices(devices);
 }
@@ -291,14 +305,14 @@ export async function castPlay(device: CastDevice, options: CastPlayOptions): Pr
   // 部分设备在 Play 之前处于 STOPPED/TRANSITIONING 状态，先 Seek 会返回 402/701；
   // 放到 Play 之后并容错，避免不支持立即 Seek 的电视中断投屏
   if (position > 1) {
+    const seekBody = `<u:Seek xmlns:u="${ns}"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${clock(position)}</Target></u:Seek>`;
     try {
-      await soap(
-        device,
-        'Seek',
-        `<u:Seek xmlns:u="${ns}"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${clock(position)}</Target></u:Seek>`
-      );
+      await soap(device, 'Seek', seekBody);
     } catch {
-      /* 忽略部分电视起播初期拒绝 Seek 的错误 */
+      // 部分电视起播瞬间处于 TRANSITIONING 拒绝 Seek，延迟 1.2s 后台重试一次
+      setTimeout(() => {
+        void soap(device, 'Seek', seekBody).catch(() => {});
+      }, 1200);
     }
   }
 }
