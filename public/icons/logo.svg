@@ -1,22 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
-    <linearGradient id="myGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#00b8e6" />
-      <stop offset="100%" stop-color="#ff3c78" />
-    </linearGradient>
-    <radialGradient id="bgGlow" cx="50%" cy="35%" r="60%">
-      <stop offset="0%" stop-color="#00b8e6" stop-opacity="0.18" />
-      <stop offset="100%" stop-color="#0b101a" stop-opacity="0" />
-    </radialGradient>
+    <clipPath id="squircle">
+      <rect width="512" height="512" rx="112" />
+    </clipPath>
   </defs>
-  <rect width="512" height="512" rx="112" fill="#0b101a" />
-  <rect width="512" height="512" rx="112" fill="url(#bgGlow)" />
-  <g fill="url(#myGrad)">
-    <!-- Bold geometric M -->
-    <polygon points="78,357 78,155 121,155 166,248 211,155 254,155 254,357 215,357 215,234 179,305 153,305 117,234 117,357" />
-    <!-- Bold geometric Y -->
-    <polygon points="274,155 320,155 356,238 392,155 438,155 376,272 376,357 336,357 336,272" />
-    <!-- Play triangle accent between M and Y -->
-    <polygon points="266,238 266,276 298,257" fill="#00d8ff" />
+  <g clip-path="url(#squircle)">
+    <!-- Split Bauhaus background -->
+    <rect x="0" y="0" width="256" height="512" fill="#faf7f2" />
+    <rect x="256" y="0" width="256" height="512" fill="#141414" />
+    <!-- Bold symmetric M on left (#141414) -->
+    <polygon points="84,356 84,166 126,166 180,252 234,166 256,166 256,356 216,356 216,244 180,300 124,244 124,356" fill="#141414" />
+    <!-- Bold Y on right (#faf7f2) -->
+    <polygon points="256,166 300,166 336,248 386,166 432,166 356,286 356,356 316,356 316,286" fill="#faf7f2" />
+    <!-- Tangerine coral play triangle -->
+    <polygon points="384,302 384,356 432,329" fill="#ff5e3a" />
   </g>
 </svg>
