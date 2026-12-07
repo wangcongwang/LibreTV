@@ -7,6 +7,7 @@ import { useAppStore, resolveSource } from '@/lib/store';
 import { cn } from '@/lib/utils';
 import type { DoubanItem, SourceConfig } from '@/lib/types';
 import {
+  HOME_TAGS,
   MOVIE_TAGS,
   TV_TAGS,
   SHORT_TAGS,
@@ -23,13 +24,30 @@ import { yearOptionToRange, type HomeFilters } from '@/lib/home-filters';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
-const TYPE_LABELS: Record<'movie' | 'tv' | 'short' | 'anime' | 'variety', string> = {
+const TYPE_LABELS: Record<'home' | 'movie' | 'tv' | 'short' | 'anime' | 'variety', string> = {
+  home: '综合热播',
   movie: '电影',
   tv: '剧集',
   short: '短剧',
   anime: '动漫',
   variety: '综艺',
 };
+
+function interleaveDoubanItems(a: DoubanItem[], b: DoubanItem[], limit?: number): DoubanItem[] {
+  const seen = new Set<string>();
+  const out: DoubanItem[] = [];
+  const maxLen = Math.max(a.length, b.length);
+  for (let i = 0; i < maxLen; i++) {
+    for (const src of [a, b]) {
+      const item = src[i];
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+      if (limit && out.length >= limit) return out;
+    }
+  }
+  return out;
+}
 
 /** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），二选一展示 */
 export function RecommendSection({ onPick, filters }: { onPick: (title: string) => void; filters?: HomeFilters }) {
@@ -68,7 +86,7 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
   const custom = categories.length > 0;
   const first = categories[0];
   const [activeId, setActiveId] = useState<string | null>(first?.id ?? null);
-  const [type, setType] = useState<'movie' | 'tv' | 'short' | 'anime' | 'variety'>(first?.type ?? 'movie');
+  const [type, setType] = useState<'home' | 'movie' | 'tv' | 'short' | 'anime' | 'variety'>(first?.type ?? 'home');
   const [tag, setTag] = useState(first?.tag ?? '热门');
   const loadMoreRef = useRef<HTMLDivElement>(null);
 
@@ -93,22 +111,30 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
     }
   }, [custom, categories, activeId]);
 
-  // 默认推荐为中国大陆近半年（2026）热度最大（sort=T）；用户在筛选面板主动选其他条件时可覆盖
-  const filterCountry = filters?.country || '中国大陆';
-  const filterYearRange = yearOptionToRange(filters?.year || '') || '2026,2026';
+  // 近一年：2025,2026；「热门」默认中国大陆/中国香港/中国台湾，其余二级分类不区分国家；筛选面板可显式覆盖
+  const filterYearRange = yearOptionToRange(filters?.year || '') || '2025,2026';
   const filterGenre = filters?.genre || '';
   const filterSort = filters?.sort || 'T';
+  const carouselCountry = filters?.country || 'CN_HK_TW';
+  const listCountry = filters?.country || (tag === '热门' ? 'CN_HK_TW' : '');
   const hasExplicitFilter = Boolean(filters?.country || filters?.year || filters?.genre || (filters?.sort && filters.sort !== 'T'));
 
   const shortSourcesKey = type === 'short' ? shortSources.map((s) => s.key).join(',') : '';
 
-  // 当前分类热播剧轮播图数据（中国大陆近半年热度最高，独立缓存）
+  // 当前分类热播轮播图数据（近一年两岸三地热门，所有分类均展示）
   const carouselQuery = useQuery({
-    queryKey: ['douban-carousel', type, shortSourcesKey, yellowFilter, filterCountry, filterYearRange, filterGenre, filterSort],
-    queryFn: ({ signal }) => {
-      const doubanFilters = { country: filterCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort };
+    queryKey: ['douban-carousel', type, shortSourcesKey, yellowFilter, carouselCountry, filterYearRange, filterGenre, filterSort],
+    queryFn: async ({ signal }) => {
+      const doubanFilters = { country: carouselCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort };
+      if (type === 'home') {
+        const [movies, tvs] = await Promise.all([
+          api.douban('movie', '热门', 0, 8, signal, doubanFilters),
+          api.douban('tv', '热门', 0, 8, signal, doubanFilters),
+        ]);
+        return { items: interleaveDoubanItems(movies.items, tvs.items, 8) };
+      }
       if (type === 'short' && !hasExplicitFilter) return api.shortDrama(shortSources, '热门', 1, yellowFilter, signal);
-      if (type === 'anime') return api.douban('tv', '国产动画', 0, 8, signal, doubanFilters);
+      if (type === 'anime') return api.douban('tv', '动画', 0, 8, signal, doubanFilters);
       if (type === 'variety') return api.douban('tv', '综艺', 0, 8, signal, doubanFilters);
       return api.douban(type === 'short' ? 'tv' : type, '热门', 0, 8, signal, doubanFilters);
     },
@@ -123,21 +149,30 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
       tag,
       RECOMMEND_PAGE_SIZE,
       shortSourcesKey,
-      filterCountry,
+      listCountry,
       filterYearRange,
       filterGenre,
       filterSort,
     ],
     initialPageParam: 0,
-    queryFn: ({ pageParam, signal }) => {
-      const doubanFilters = { country: filterCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort };
+    queryFn: async ({ pageParam, signal }) => {
+      const doubanFilters = { country: listCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort };
+      if (type === 'home') {
+        const subSize = Math.ceil(RECOMMEND_PAGE_SIZE / 2);
+        const subStart = Math.floor(pageParam / 2);
+        const [movies, tvs] = await Promise.all([
+          api.douban('movie', tag, subStart, subSize, signal, doubanFilters),
+          api.douban('tv', tag, subStart, subSize, signal, doubanFilters),
+        ]);
+        return { items: interleaveDoubanItems(movies.items, tvs.items, RECOMMEND_PAGE_SIZE) };
+      }
       if (type === 'short' && !hasExplicitFilter) {
         const page = Math.floor(pageParam / RECOMMEND_PAGE_SIZE) + 1;
         return api.shortDrama(shortSources, tag, page, yellowFilter, signal);
       }
       if (type === 'anime') {
         if (tag === '动画电影') return api.douban('movie', '动画', pageParam, RECOMMEND_PAGE_SIZE, signal, doubanFilters);
-        const doubanTag = tag === '热门' ? '日本动画' : tag;
+        const doubanTag = tag === '热门' ? '动画' : tag;
         return api.douban('tv', doubanTag, pageParam, RECOMMEND_PAGE_SIZE, signal, doubanFilters);
       }
       if (type === 'variety') {
@@ -151,15 +186,17 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
   });
 
   const tags =
-    type === 'movie'
-      ? MOVIE_TAGS
-      : type === 'tv'
-        ? TV_TAGS
-        : type === 'short'
-          ? SHORT_TAGS
-          : type === 'anime'
-            ? ANIME_TAGS
-            : VARIETY_TAGS;
+    type === 'home'
+      ? HOME_TAGS
+      : type === 'movie'
+        ? MOVIE_TAGS
+        : type === 'tv'
+          ? TV_TAGS
+          : type === 'short'
+            ? SHORT_TAGS
+            : type === 'anime'
+              ? ANIME_TAGS
+              : VARIETY_TAGS;
   const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
   const carouselItems = useMemo(() => (carouselQuery.data?.items ?? []).slice(0, 8), [carouselQuery.data]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
@@ -174,7 +211,7 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
     return () => observer.disconnect();
   }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, type, tag]);
 
-  const switchType = (t: 'movie' | 'tv' | 'short' | 'anime' | 'variety') => {
+  const switchType = (t: 'home' | 'movie' | 'tv' | 'short' | 'anime' | 'variety') => {
     if (t === type) return;
     setType(t);
     setTag('热门');
@@ -197,7 +234,10 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
             isTv ? 'top-16 -mx-8 px-8 py-2 mb-3' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4 mb-3'
           )}
         >
-          <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-5 sm:inline-flex sm:gap-1')}>
+          <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-6 sm:inline-flex sm:gap-1')}>
+            <TypeButton active={type === 'home'} isTv={isTv} onClick={() => switchType('home')}>
+              首页
+            </TypeButton>
             <TypeButton active={type === 'movie'} isTv={isTv} onClick={() => switchType('movie')}>
               电影
             </TypeButton>
@@ -350,7 +390,14 @@ function CategoryCarousel({
 
   if (loading && items.length === 0) {
     return (
-      <div className={cn('mb-3 rounded-2xl bg-chip animate-pulse w-full', isTv ? 'h-80' : 'h-56 sm:h-72 md:h-80 lg:h-[360px]')} />
+      <div
+        className={cn(
+          'mb-3 bg-chip animate-pulse',
+          isTv
+            ? 'w-full rounded-2xl h-48'
+            : '-mx-3 w-[calc(100%+1.5rem)] rounded-none h-72 sm:mx-0 sm:w-full sm:rounded-2xl sm:h-48 md:h-52'
+        )}
+      />
     );
   }
   if (items.length === 0) return null;
@@ -370,8 +417,10 @@ function CategoryCarousel({
   return (
     <div
       className={cn(
-        'relative mb-3 rounded-2xl overflow-hidden border border-line/60 bg-black select-none cursor-pointer group',
-        isTv ? 'h-80' : 'h-56 sm:h-72 md:h-80 lg:h-[360px]'
+        'relative mb-3 overflow-hidden border border-line/60 bg-slate-950 select-none cursor-pointer group',
+        isTv
+          ? 'w-full rounded-2xl h-48'
+          : '-mx-3 w-[calc(100%+1.5rem)] rounded-none h-72 sm:mx-0 sm:w-full sm:rounded-2xl sm:h-48 md:h-52'
       )}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -393,45 +442,61 @@ function CategoryCarousel({
       role="region"
       aria-label={`${categoryLabel}热播推荐轮播`}
     >
-      {/* 大屏幕高清全幅轮播背景图 */}
+      {/* 模糊氛围背景：填满宽屏/全屏容器，不拉伸或裁切主海报 */}
       {active.cover && (
         <SmartImage
-          key={active.id}
+          key={`bg-${active.id}`}
           url={active.cover}
           mode={imageProxyMode}
           customProxy={customImageProxy}
-          alt={active.title}
-          className="absolute inset-0 w-full h-full object-cover object-center transition-transform duration-700 group-hover:scale-[1.03]"
+          alt=""
+          className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-45 pointer-events-none"
           loading="eager"
         />
       )}
       <div
         aria-hidden
-        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/35 to-black/15"
+        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/20 sm:bg-gradient-to-r sm:from-black/85 sm:via-black/55 sm:to-black/30"
       />
 
-      {/* 底部信息叠加层：分类标签 + 评分 + 大标题 + 立即前往 */}
-      <div className="relative z-10 h-full flex flex-col justify-end p-4 sm:p-6 md:p-8">
-        <div className="flex items-center gap-2 flex-wrap mb-1.5 sm:mb-2">
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-accent text-on-accent text-[11px] sm:text-xs font-semibold shadow">
-            热播{categoryLabel}
-          </span>
-          {active.rating && (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-black/60 text-amber-300 text-[11px] sm:text-xs font-medium backdrop-blur">
-              ★ {active.rating}
+      {/* 手机端：全幅居中完整海报 + 底部信息叠加层；宽屏端：短版紧凑布局，左侧完整清晰海报 + 右侧简介与入口 */}
+      <div className="relative z-10 h-full flex flex-col justify-end sm:flex-row sm:items-center sm:justify-start sm:gap-5 sm:p-4 md:px-6">
+        {active.cover && (
+          <div className="absolute inset-0 flex items-center justify-center p-2 pb-16 sm:static sm:p-0 sm:h-full sm:shrink-0 sm:aspect-[2/3] sm:rounded-xl sm:overflow-hidden sm:shadow-2xl sm:border sm:border-white/15">
+            <SmartImage
+              key={`poster-${active.id}`}
+              url={active.cover}
+              mode={imageProxyMode}
+              customProxy={customImageProxy}
+              alt={active.title}
+              className="w-full h-full object-contain transition-transform duration-500 group-hover:scale-[1.03]"
+              loading="eager"
+            />
+          </div>
+        )}
+
+        <div className="relative z-10 p-4 sm:p-0 flex-1 min-w-0">
+          <div className="flex items-center gap-2 flex-wrap mb-1.5 sm:mb-2">
+            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-accent text-on-accent text-[11px] sm:text-xs font-semibold shadow">
+              热播{categoryLabel}
             </span>
-          )}
-        </div>
-        <div className="flex items-end justify-between gap-3">
-          <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight drop-shadow">
-            {active.title}
-          </h3>
-          <span className="shrink-0 inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-accent text-on-accent text-xs sm:text-sm font-semibold shadow-lg transition-transform group-hover:translate-x-0.5">
-            立即前往
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </span>
+            {active.rating && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-black/60 text-amber-300 text-[11px] sm:text-xs font-medium backdrop-blur">
+                ★ {active.rating}
+              </span>
+            )}
+          </div>
+          <div className="flex items-end sm:flex-col sm:items-start justify-between gap-3">
+            <h3 className="text-lg sm:text-xl md:text-2xl font-bold text-white line-clamp-2 leading-tight drop-shadow">
+              {active.title}
+            </h3>
+            <span className="shrink-0 inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-accent text-on-accent text-xs sm:text-sm font-semibold shadow-lg transition-transform group-hover:translate-x-0.5">
+              立即前往
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </span>
+          </div>
         </div>
       </div>
 

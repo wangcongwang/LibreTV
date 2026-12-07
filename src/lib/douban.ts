@@ -83,6 +83,67 @@ async function fetchDoubanNewSearch(
   return undefined;
 }
 
+const COUNTRY_TAG_MAP: Record<string, string> = {
+  美剧: '美国',
+  欧美: '美国',
+  英剧: '英国',
+  韩剧: '韩国',
+  韩国: '韩国',
+  日剧: '日本',
+  日本: '日本',
+  港剧: '中国香港',
+  国产剧: '中国大陆',
+  国产动画: '中国大陆',
+  华语: 'CN_HK_TW',
+};
+
+const SORT_TAG_MAP: Record<string, string> = {
+  经典: 'S',
+  豆瓣高分: 'S',
+  最新: 'R',
+};
+
+const SKIP_GENRE_TAGS = new Set([
+  '热门',
+  '最新',
+  '经典',
+  '豆瓣高分',
+  '冷门佳片',
+  '华语',
+  '欧美',
+  '韩国',
+  '日本',
+  '美剧',
+  '英剧',
+  '韩剧',
+  '日剧',
+  '国产剧',
+  '港剧',
+  '动画',
+  '日本动画',
+  '国产动画',
+  '动画电影',
+  '综艺',
+  '电影',
+  '电视剧',
+]);
+
+function interleaveSubjects(groups: DoubanRawSubject[][], limit: number): DoubanRawSubject[] {
+  const seen = new Set<string>();
+  const out: DoubanRawSubject[] = [];
+  const maxLen = Math.max(0, ...groups.map((g) => g.length));
+  for (let i = 0; i < maxLen; i++) {
+    for (const group of groups) {
+      const item = group[i];
+      if (!item || seen.has(item.id)) continue;
+      seen.add(item.id);
+      out.push(item);
+      if (out.length >= limit) return out;
+    }
+  }
+  return out;
+}
+
 export async function fetchDoubanRecommend(
   type: 'movie' | 'tv',
   tag: string,
@@ -93,7 +154,8 @@ export async function fetchDoubanRecommend(
   const country = filters?.country?.trim() || '';
   const yearRange = filters?.yearRange?.trim() || '';
   const genre = filters?.genre?.trim() || '';
-  const sort = filters?.sort && ['T', 'R', 'S'].includes(filters.sort) ? filters.sort : 'T';
+  const baseSort = filters?.sort && ['T', 'R', 'S'].includes(filters.sort) ? filters.sort : 'T';
+  const sort = baseSort === 'T' && SORT_TAG_MAP[tag] ? SORT_TAG_MAP[tag] : baseSort;
   const hasFilters = Boolean(country || yearRange || genre || sort !== 'T');
 
   const cacheKey = `douban:${type}:${tag}:${pageStart}:${pageSize}:${country}:${yearRange}:${genre}:${sort}`;
@@ -103,27 +165,49 @@ export async function fetchDoubanRecommend(
   let raw: DoubanRawSubject[] | undefined;
 
   if (hasFilters) {
-    const parts: string[] = [];
     const baseTag =
-      tag === '日本动画' || tag === '国产动画' || tag === '动画'
+      tag === '日本动画' || tag === '国产动画' || tag === '动画' || tag === '动画电影'
         ? '动画'
         : tag === '综艺'
           ? '综艺'
           : type === 'tv'
             ? '电视剧'
             : '电影';
-    parts.push(`tags=${encodeURIComponent(baseTag)}`);
-    const effectiveCountry = country || (tag === '国产动画' ? '中国大陆' : '');
-    if (effectiveCountry) parts.push(`countries=${encodeURIComponent(effectiveCountry)}`);
-    const skipGenreTags = new Set(['热门', '最新', '豆瓣高分', '冷门佳片', '华语', '国产剧', '动画', '日本动画', '国产动画', '综艺', '电影', '电视剧']);
-    const effectiveGenre = genre || (!skipGenreTags.has(tag) ? tag : '');
-    if (effectiveGenre) parts.push(`genres=${encodeURIComponent(effectiveGenre)}`);
-    if (yearRange) parts.push(`year_range=${encodeURIComponent(yearRange)}`);
-    raw = (await fetchDoubanNewSearch([parts.join('&')], pageStart, sort)) ?? [];
-    if (raw.length === 0 && pageStart === 0 && yearRange === '2026,2026') {
-      const fallbackParts = parts.filter((p) => !p.startsWith('year_range='));
-      fallbackParts.push(`year_range=${encodeURIComponent('2025,2026')}`);
-      raw = (await fetchDoubanNewSearch([fallbackParts.join('&')], pageStart, sort)) ?? [];
+    const effectiveCountry = country || COUNTRY_TAG_MAP[tag] || '';
+    const effectiveGenre = genre || (!SKIP_GENRE_TAGS.has(tag) ? tag : '');
+
+    const queryForCountry = async (c: string, yr: string): Promise<DoubanRawSubject[]> => {
+      const parts: string[] = [`tags=${encodeURIComponent(baseTag)}`];
+      if (c) parts.push(`countries=${encodeURIComponent(c)}`);
+      if (effectiveGenre) parts.push(`genres=${encodeURIComponent(effectiveGenre)}`);
+      if (yr) parts.push(`year_range=${encodeURIComponent(yr)}`);
+      return (await fetchDoubanNewSearch([parts.join('&')], pageStart, sort)) ?? [];
+    };
+
+    const runQuery = async (yr: string): Promise<DoubanRawSubject[]> => {
+      if (effectiveCountry === 'CN_HK_TW') {
+        const subStart = Math.floor(pageStart / 3);
+        const fetchRegion = async (c: string) => {
+          const parts: string[] = [`tags=${encodeURIComponent(baseTag)}`, `countries=${encodeURIComponent(c)}`];
+          if (effectiveGenre) parts.push(`genres=${encodeURIComponent(effectiveGenre)}`);
+          if (yr) parts.push(`year_range=${encodeURIComponent(yr)}`);
+          return (await fetchDoubanNewSearch([parts.join('&')], subStart, sort)) ?? [];
+        };
+        const groups = await Promise.all([
+          fetchRegion('中国大陆'),
+          fetchRegion('中国香港'),
+          fetchRegion('中国台湾'),
+        ]);
+        return interleaveSubjects(groups, pageSize || 20);
+      }
+      return queryForCountry(effectiveCountry, yr);
+    };
+
+    raw = await runQuery(yearRange);
+    if (raw.length === 0 && pageStart === 0 && yearRange === '2025,2026') {
+      raw = await runQuery('2024,2026');
+    } else if (raw.length === 0 && pageStart === 0 && yearRange === '2026,2026') {
+      raw = await runQuery('2025,2026');
     }
   } else {
     const mappedQueries = NEW_SEARCH_TAG_PARAMS[tag];

@@ -23,6 +23,7 @@ export const MAX_DOUBAN_CATEGORIES = 20;
 export const DOUBAN_NAME_MAX_LENGTH = 12;
 export const DOUBAN_TAG_MAX_LENGTH = 20;
 
+export const HOME_TAGS = ['热门', '最新', '豆瓣高分', '动作', '喜剧', '爱情', '悬疑', '科幻'];
 export const MOVIE_TAGS = ['热门', '最新', '经典', '豆瓣高分', '冷门佳片', '华语', '欧美', '韩国', '日本'];
 export const TV_TAGS = ['热门', '美剧', '英剧', '韩剧', '日剧', '国产剧', '港剧', '纪录片'];
 export const SHORT_TAGS = ['热门', '逆袭', '甜宠', '古装', '都市', '悬疑', '战神', '重生'];
