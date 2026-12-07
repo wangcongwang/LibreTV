@@ -56,7 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((s) => {
         if (cancelled) return;
         setVerified(s.verified);
-        setSetupRequired(!s.passwordRequired);
+        // 未配置 PASSWORD 是免验证模式，不再提示管理员设置密码
+        setSetupRequired(false);
         setVersion(s.version);
         setChecked(true);
       })

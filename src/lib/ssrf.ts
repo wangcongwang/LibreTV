@@ -115,7 +115,12 @@ export async function checkUpstreamAllowed(urlString: string): Promise<UpstreamV
   if (!isValidProxyUrl(urlString)) {
     return { ok: false, reason: '目标地址不在允许范围内（仅支持公网 http/https）' };
   }
-  if (await isBlockedByDNS(urlString)) {
+  // 本地沙箱/代理环境会把公网域名解析成 198.18.0.0/15 等基准测试地址，
+  // 此时连接与 DNS 实际由上游代理完成。显式开启 LIBRETV_TRUST_PROXY_DNS=1 且
+  // 配置了出网代理时，跳过这一步 DNS 判定；字面量 IP 黑名单仍然生效。
+  const trustProxyDns =
+    process.env.LIBRETV_TRUST_PROXY_DNS === '1' && Boolean(getUpstreamProxyUrl());
+  if (!trustProxyDns && (await isBlockedByDNS(urlString))) {
     return { ok: false, reason: '目标地址解析到私有/保留网络' };
   }
   return { ok: true };

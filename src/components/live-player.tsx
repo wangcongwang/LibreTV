@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Artplayer from 'artplayer';
 import Hls, { type HlsConfig } from 'hls.js';
+import { CAST_ICON, CastPanel } from './cast-panel';
 import { Spinner } from './states';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import { ART_DEFAULT_CONTROL_HIDE_MS, TOUCH_CONTROL_HIDE_MS } from '@/lib/control-hide';
@@ -62,6 +63,9 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
   const mpegtsRef = useRef<any>(null);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
+  // 投屏面板：portal 到 ArtPlayer 根节点，全屏下也能选设备
+  const [castOpen, setCastOpen] = useState(false);
+  const [castTarget, setCastTarget] = useState<HTMLElement | null>(null);
   const [loading, setLoading] = useState(true);
   // 手动重试计数：变化时重建整个播放器实例（比 location.reload() 轻得多）
   const [retryNonce, setRetryNonce] = useState(0);
@@ -300,6 +304,14 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
         click: () => onNextChannel(),
       });
     }
+    controls.push({
+      name: 'cast',
+      position: 'left',
+      index: 2,
+      html: CAST_ICON,
+      tooltip: '投屏',
+      click: () => setCastOpen(true),
+    });
     // 触屏没有 hover，原生 3 秒自动隐藏会让直播控制栏（上一台/下一台）点不到
     // （issue #937）：触屏常驻、由点按视频 toggle 收起；桌面行为不变
     const touchPointer = prefersTouchPointer();
@@ -343,6 +355,7 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
       },
     });
     artRef.current = art;
+    setCastTarget((art.template?.$player as HTMLElement | undefined) ?? containerRef.current);
     art.on('video:loadedmetadata', () => {
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -388,6 +401,7 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
       volumeBoostRef.current = null;
       art.destroy();
       artRef.current = null;
+      setCastTarget(null);
       // CONTROL_HIDE_TIME 是全局 static：恢复库默认值，避免影响后续挂载的其它播放器
       if (touchPointer) Artplayer.CONTROL_HIDE_TIME = ART_DEFAULT_CONTROL_HIDE_MS;
       destroyed = true;
@@ -463,6 +477,15 @@ export function LivePlayer({ url, title, onPrevChannel, onNextChannel, volumeBoo
           {hint}
         </div>
       )}
+      <CastPanel
+        open={castOpen}
+        onClose={() => setCastOpen(false)}
+        target={castTarget}
+        mediaUrl={url}
+        title={title}
+        getVideo={() => (artRef.current?.video as HTMLVideoElement | null) ?? null}
+        live
+      />
     </div>
   );
 }

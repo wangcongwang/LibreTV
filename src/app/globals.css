@@ -79,6 +79,10 @@ body {
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  /* 手机/WebView 点击去掉 300ms 延迟与灰色高亮，减少「点了没反应」的错觉 */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
 }
 
 @layer components {
@@ -212,9 +216,10 @@ body {
   /* 默认每个图标 46px，竖屏下收到 40px —— 省出的宽度正好让最后一个全屏按钮不贴边 */
   .art-control-playAndPause,
   .art-control-setting,
+  .art-control-cast,
   .art-control-fullscreenWeb,
   .art-control-fullscreen {
-    width: 40px !important;
-    min-width: 40px !important;
+    width: 36px !important;
+    min-width: 36px !important;
   }
 }

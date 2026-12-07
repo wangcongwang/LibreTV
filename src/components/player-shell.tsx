@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Artplayer from 'artplayer';
 import Hls, { type HlsConfig } from 'hls.js';
+import { CAST_ICON, CastPanel } from './cast-panel';
 
 import { PlaybackRecovery, describeHlsError } from '@/lib/playback-recovery';
 import { createHlsLoader } from '@/lib/hls-loader';
@@ -145,6 +146,9 @@ export function PlayerShell({
   const volumeBoostRef = useRef<VolumeBoostHandle | null>(null);
   const [error, setError] = useState('');
   const [hint, setHint] = useState('');
+  // 投屏面板：portal 到 ArtPlayer 根节点，全屏下也能选设备
+  const [castOpen, setCastOpen] = useState(false);
+  const [castTarget, setCastTarget] = useState<HTMLElement | null>(null);
   // 起播前的品牌占位图（沿用旧版 nomedia 素材），实际开始播放后隐藏
   const [showPoster, setShowPoster] = useState(true);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -605,6 +609,14 @@ export function PlayerShell({
             if (propsRef.current.hasNextEpisode) propsRef.current.onNextEpisode?.();
           },
         },
+        {
+          name: 'cast',
+          index: 13,
+          position: 'left',
+          html: CAST_ICON,
+          tooltip: '投屏',
+          click: () => setCastOpen(true),
+        },
       ],
       customType: {
         m3u8: (video: HTMLVideoElement, mediaUrl: string) => {
@@ -613,6 +625,8 @@ export function PlayerShell({
       },
     });
     artRef.current = art;
+    // 面板挂进播放器根节点：根节点进入系统全屏后，portal 内容才会一起显示
+    setCastTarget((art.template?.$player as HTMLElement | undefined) ?? containerRef.current);
 
     // 音量放大：起播后（src 已就绪）才挂 Web Audio 增益图，避免空 src / CORS 误判。
     // 默认关闭（设置项 volumeBoost）：不接入时完全不碰音频链路。
@@ -1009,6 +1023,7 @@ export function PlayerShell({
       propsRef.current.onPlayerApi?.(null);
       art.destroy();
       artRef.current = null;
+      setCastTarget(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -1167,6 +1182,15 @@ export function PlayerShell({
           自动连播已开启
         </div>
       )}
+      <CastPanel
+        open={castOpen}
+        onClose={() => setCastOpen(false)}
+        target={castTarget}
+        mediaUrl={propsRef.current.url}
+        title={title}
+        getPosition={() => artRef.current?.currentTime ?? 0}
+        getVideo={() => (artRef.current?.video as HTMLVideoElement | null) ?? null}
+      />
     </div>
   );
 }

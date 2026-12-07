@@ -1,14 +1,10 @@
 import { NextResponse } from 'next/server';
 import { isPasswordConfigured, sessionFromCookieHeader } from './auth';
 
-/** API Route 共享守卫：未配置密码返回 503，未登录返回 401 */
+/** API Route 共享守卫：未配置密码时开放访问，配置了密码则要求登录 */
 export function guardRequest(req: Request): NextResponse | null {
-  if (!isPasswordConfigured()) {
-    return NextResponse.json(
-      { error: '服务器未设置 PASSWORD 环境变量' },
-      { status: 503 }
-    );
-  }
+  // 本机部署可不设 PASSWORD：所有接口直接开放，不再要求管理员先配置密码
+  if (!isPasswordConfigured()) return null;
   if (!sessionFromCookieHeader(req.headers.get('cookie'))) {
     return NextResponse.json({ error: '未登录' }, { status: 401 });
   }

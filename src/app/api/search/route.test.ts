@@ -193,13 +193,13 @@ describe('POST /api/search', () => {
     expect(await fresh.json()).toEqual({ list: [], failures: [] });
   });
 
-  it('未登录返回 401，未配置密码返回 503', async () => {
-    vi.stubGlobal('fetch', vi.fn());
+  it('未配置密码时开放访问，配置密码后未登录返回 401', async () => {
+    mockUpstream();
     const saved = process.env.PASSWORD;
     delete process.env.PASSWORD;
     try {
-      const noPassword = await POST(makeRequest({ wd: 'x', sources: SOURCES }));
-      expect(noPassword.status).toBe(503);
+      const open = await POST(makeRequest({ wd: 'x', sources: SOURCES }));
+      expect(open.status).toBe(200);
     } finally {
       process.env.PASSWORD = saved;
     }
