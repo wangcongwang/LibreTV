@@ -31,6 +31,9 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -71,6 +74,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private FrameLayout root;
+    private View splashView;
     private View customView;
     private WebChromeClient.CustomViewCallback customViewCallback;
     private WebChromeClient chromeClient;
@@ -126,7 +130,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.BLACK);
+        int bgColor = Color.parseColor("#0b101a");
+        root.setBackgroundColor(bgColor);
         // 适配 Android 15 默认 Edge-to-Edge：为状态栏与底部系统导航栏留出安全内边距，避免遮挡网页顶栏与底栏
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             if (customView != null) {
@@ -147,22 +152,66 @@ public class MainActivity extends Activity {
         });
 
         web = new WebView(this);
+        web.setBackgroundColor(bgColor);
         web.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(web);
         web.addJavascriptInterface(new LibreCastBridge(), "LibreCast");
+
+        // 启动过渡遮罩：在页面首帧就绪前展示品牌与加载提示，避免黑屏/白屏等待
+        LinearLayout splash = new LinearLayout(this);
+        splash.setOrientation(LinearLayout.VERTICAL);
+        splash.setGravity(Gravity.CENTER);
+        splash.setBackgroundColor(bgColor);
+        TextView brand = new TextView(this);
+        brand.setText("LibreTV");
+        brand.setTextSize(28);
+        brand.setTextColor(Color.parseColor("#00b8e6"));
+        brand.setGravity(Gravity.CENTER);
+        splash.addView(brand);
+        ProgressBar spinner = new ProgressBar(this);
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = 32;
+        spinner.setLayoutParams(sp);
+        splash.addView(spinner);
+        TextView tip = new TextView(this);
+        tip.setText("正在连接...");
+        tip.setTextSize(13);
+        tip.setTextColor(Color.parseColor("#8599b2"));
+        tip.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tp.topMargin = 18;
+        tip.setLayoutParams(tp);
+        splash.addView(tip);
+        splashView = splash;
+        root.addView(splashView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         setContentView(root);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                hideSplash();
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                hideSplash();
+            }
+        });
         chromeClient = new WebChromeClient() {
             @Override
             public void onShowCustomView(View view, CustomViewCallback cb) {
@@ -195,6 +244,7 @@ public class MainActivity extends Activity {
         String defaultUrl = getString(R.string.default_url);
         String url = (defaultUrl != null && !defaultUrl.isEmpty()) ? defaultUrl : loadUrl();
         if (url == null || url.isEmpty()) {
+            hideSplash();
             showUrlDialog(true);
         } else {
             saveUrl(url);
@@ -202,8 +252,27 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** 先向 /api/auth 换 session cookie，再加载页面；局域网免密站点忽略这一步 */
+    private void hideSplash() {
+        if (splashView == null || splashView.getVisibility() != View.VISIBLE) return;
+        splashView.animate()
+                .alpha(0f)
+                .setDuration(180)
+                .withEndAction(() -> {
+                    if (splashView != null) splashView.setVisibility(View.GONE);
+                })
+                .start();
+    }
+
+    /** 已有会话 cookie 时立即加载网页、后台静默续期；首次无 cookie 时先快速换取 cookie 再加载 */
     private void loadWithLogin(final String baseUrl) {
+        String existingCookie = null;
+        try {
+            existingCookie = CookieManager.getInstance().getCookie(baseUrl);
+        } catch (Exception ignored) { }
+        final boolean hasCookie = existingCookie != null && !existingCookie.isEmpty();
+        if (hasCookie) {
+            web.loadUrl(baseUrl);
+        }
         new Thread(() -> {
             String cookie = null;
             try {
@@ -212,8 +281,8 @@ public class MainActivity extends Activity {
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setDoOutput(true);
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(8000);
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(4000);
                 String body = "{\"password\":\"" + CLOUD_PASSWORD + "\"}";
                 OutputStream os = conn.getOutputStream();
                 os.write(body.getBytes("UTF-8"));
@@ -230,7 +299,9 @@ public class MainActivity extends Activity {
                     CookieManager.getInstance().setCookie(baseUrl, cookie.split(";")[0]);
                 } catch (Exception ignored) { }
             }
-            runOnUiThread(() -> web.loadUrl(baseUrl));
+            if (!hasCookie) {
+                runOnUiThread(() -> web.loadUrl(baseUrl));
+            }
         }).start();
     }
 
@@ -334,11 +405,11 @@ public class MainActivity extends Activity {
                 byte[] request = msearch.getBytes(StandardCharsets.UTF_8);
                 for (int i = 0; i < 2; i++) {
                     socket.send(new DatagramPacket(request, request.length, group, 1900));
-                    Thread.sleep(250);
+                    Thread.sleep(120);
                 }
                 Set<String> locations = new HashSet<>();
                 byte[] buf = new byte[8192];
-                long deadline = System.currentTimeMillis() + 2600;
+                long deadline = System.currentTimeMillis() + 1100;
                 while (System.currentTimeMillis() < deadline) {
                     DatagramPacket packet = new DatagramPacket(buf, buf.length);
                     try {
@@ -395,8 +466,8 @@ public class MainActivity extends Activity {
     private Device describe(String location) {
         try {
             HttpURLConnection conn = (HttpURLConnection) new URL(location).openConnection();
-            conn.setConnectTimeout(2000);
-            conn.setReadTimeout(2000);
+            conn.setConnectTimeout(1000);
+            conn.setReadTimeout(1000);
             String xml = readAll(conn.getInputStream());
             String name = xmlTag(xml, "friendlyName");
             if (name.isEmpty()) name = "未知设备";

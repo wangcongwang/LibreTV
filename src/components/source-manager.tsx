@@ -45,56 +45,10 @@ import { buildTvboxConfig } from '@/lib/tvbox-export';
  * 选中位置记忆到 localStorage，再次打开回到上次所在面板。
  */
 
-type PrefTab = 'playback' | 'image' | 'home';
-
-const PREF_TABS: { id: PrefTab; label: string }[] = [
-  { id: 'playback', label: '播放与过滤' },
-  { id: 'image', label: '封面图加载' },
-  { id: 'home', label: '首页与内容' },
-];
-
-const TAB_STORAGE_KEY = 'libretv-settings-pref-tab';
-
 export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [current, setCurrent] = useState<PrefTab>('playback');
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(TAB_STORAGE_KEY) as PrefTab | null;
-      if (saved && PREF_TABS.some((t) => t.id === saved)) setCurrent(saved);
-    } catch {
-      /* 本地记录损坏时忽略 */
-    }
-  }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(TAB_STORAGE_KEY, current);
-    } catch {
-      /* 隐私模式等无法写入时忽略 */
-    }
-  }, [current]);
-
   return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      title="设置"
-      resetScrollKey={current}
-      mobileFull
-      subheader={
-        <TabRow
-          tabs={PREF_TABS}
-          value={current}
-          onChange={setCurrent}
-          variant="primary"
-          ariaLabel="偏好设置"
-        />
-      }
-    >
-      {current === 'playback' && <PlaybackPanel />}
-      {current === 'image' && <ImagePanel />}
-      {current === 'home' && <HomePanel />}
+    <Drawer open={open} onClose={onClose} title="设置" mobileFull>
+      <PlaybackPanel />
     </Drawer>
   );
 }

@@ -4,6 +4,7 @@ export interface ActiveCastSession {
   deviceId: string;
   deviceName: string;
   title: string;
+  watchPath: string;
   isNative: boolean;
 }
 
