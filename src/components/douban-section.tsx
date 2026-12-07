@@ -287,8 +287,8 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
         onPick={onPick}
       />
 
-      {/* 3. 二级分类：首页不展示二级分类；其余分类位于轮播图下方，向上滑动时吸顶在一级分类下方 */}
-      {(custom || type !== 'home') && (
+      {/* 3. 二级分类：首页、动漫、综艺不展示二级分类；其余分类位于轮播图下方，向上滑动时吸顶在一级分类下方 */}
+      {(custom || (type !== 'home' && type !== 'anime' && type !== 'variety')) && (
         <div
           className={cn(
             'sticky z-20 bg-page/95 backdrop-blur py-2 mb-3 border-b border-line/40',
