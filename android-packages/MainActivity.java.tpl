@@ -210,6 +210,12 @@ public class MainActivity extends Activity {
         s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
+        if (isTvDevice) {
+            s.setUserAgentString(s.getUserAgentString() + " LibreTV-TV");
+            web.setFocusable(true);
+            web.setFocusableInTouchMode(true);
+            web.requestFocus();
+        }
         web.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageCommitVisible(WebView view, String url) {
@@ -263,6 +269,9 @@ public class MainActivity extends Activity {
             showUrlDialog(true);
         } else {
             saveUrl(url);
+            if (isTvDevice && !url.contains("tv=1")) {
+                url = url + (url.contains("?") ? "&tv=1" : "?tv=1");
+            }
             loadWithLogin(url);
         }
     }
@@ -401,6 +410,14 @@ public class MainActivity extends Activity {
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
             showUrlDialog(false);
+            return true;
+        }
+        if (isTvDevice && (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE)) {
+            web.evaluateJavascript(
+                    "(function(){var v=document.querySelector('video');if(v){if(v.paused)v.play();else v.pause();}})();",
+                    null);
             return true;
         }
         return super.onKeyDown(keyCode, event);

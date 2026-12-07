@@ -17,6 +17,7 @@ import {
 } from '@/lib/douban-categories';
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
+import { useTvMode } from '@/lib/tv-mode';
 
 const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
 
@@ -36,6 +37,7 @@ export function RecommendSection({ onPick }: { onPick: (title: string) => void }
  * 设置里配置了自定义栏目时改为按栏目切换。
  */
 function DoubanView({ onPick }: { onPick: (title: string) => void }) {
+  const isTv = useTvMode();
   const rawCategories = useAppStore((s) => s.doubanCategories);
   const customAPIs = useAppStore((s) => s.customAPIs);
   const envSources = useAppStore((s) => s.envSources);
@@ -134,21 +136,21 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
   return (
     <section aria-label="影视推荐">
       {!custom && (
-        <div className="mb-3 border-b border-line/70">
-          <div className="grid grid-cols-5 sm:inline-flex sm:gap-1">
-            <TypeButton active={type === 'movie'} onClick={() => switchType('movie')}>
+        <div className={cn('mb-3', isTv ? 'mb-4' : 'border-b border-line/70')}>
+          <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-5 sm:inline-flex sm:gap-1')}>
+            <TypeButton active={type === 'movie'} isTv={isTv} onClick={() => switchType('movie')}>
               电影
             </TypeButton>
-            <TypeButton active={type === 'tv'} onClick={() => switchType('tv')}>
+            <TypeButton active={type === 'tv'} isTv={isTv} onClick={() => switchType('tv')}>
               剧集
             </TypeButton>
-            <TypeButton active={type === 'short'} onClick={() => switchType('short')}>
+            <TypeButton active={type === 'short'} isTv={isTv} onClick={() => switchType('short')}>
               短剧
             </TypeButton>
-            <TypeButton active={type === 'anime'} onClick={() => switchType('anime')}>
+            <TypeButton active={type === 'anime'} isTv={isTv} onClick={() => switchType('anime')}>
               动漫
             </TypeButton>
-            <TypeButton active={type === 'variety'} onClick={() => switchType('variety')}>
+            <TypeButton active={type === 'variety'} isTv={isTv} onClick={() => switchType('variety')}>
               综艺
             </TypeButton>
           </div>
@@ -156,12 +158,13 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
       )}
 
       {custom ? (
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 mb-3 -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
+        <div className={cn('flex items-center gap-2 pb-1 mb-3', isTv ? 'flex-wrap mb-4' : 'overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap')}>
           {categories.map((c) => (
             <button
               key={c.id}
               className={cn(
-                'shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors',
+                'shrink-0 rounded-full font-medium transition-colors',
+                isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
                 c.id === activeId ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
               )}
               onClick={() => selectCategory(c)}
@@ -171,12 +174,13 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
           ))}
         </div>
       ) : (
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1 mb-3 -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap">
+        <div className={cn('flex items-center gap-2 pb-1 mb-3', isTv ? 'flex-wrap mb-4' : 'overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap')}>
           {tags.map((t) => (
             <button
               key={t}
               className={cn(
-                'shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors',
+                'shrink-0 rounded-full font-medium transition-colors',
+                isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
                 t === tag ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
               )}
               onClick={() => setTag(t)}
@@ -197,7 +201,13 @@ function DoubanView({ onPick }: { onPick: (title: string) => void }) {
       ) : items.length === 0 ? (
         <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>
       ) : (
-        <div data-recommendation-grid className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-2.5 gap-y-3.5 sm:gap-3">
+        <div
+          data-recommendation-grid
+          className={cn(
+            'grid',
+            isTv ? 'grid-cols-5 lg:grid-cols-6 gap-4' : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-2.5 gap-y-3.5 sm:gap-3'
+          )}
+        >
           {items.map((item) => (
             <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
           ))}
@@ -339,7 +349,31 @@ function ChipButton({ active, onClick, children }: { active: boolean; onClick: (
   );
 }
 
-function TypeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+function TypeButton({
+  active,
+  isTv,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  isTv?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  if (isTv) {
+    return (
+      <button
+        className={cn(
+          'px-5 py-2 rounded-xl text-base font-semibold transition-colors',
+          active ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+        )}
+        onClick={onClick}
+        aria-pressed={active}
+      >
+        {children}
+      </button>
+    );
+  }
   return (
     <button
       className={cn(

@@ -625,6 +625,7 @@ export function PlayerShell({
       },
     });
     artRef.current = art;
+    art.video?.setAttribute('x-webkit-airplay', 'allow');
     // 面板挂进播放器根节点：根节点进入系统全屏后，portal 内容才会一起显示
     setCastTarget((art.template?.$player as HTMLElement | undefined) ?? containerRef.current);
 

@@ -10,8 +10,10 @@ import { GlobalCastBanner } from './cast-panel';
 import { useAppStore, hydrateLiveProbeResults } from '@/lib/store';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
+import { useTvMode } from '@/lib/tv-mode';
 
 export function Providers({ children }: { children: ReactNode }) {
+  useTvMode();
   const [queryClient] = useState(
     () =>
       new QueryClient({

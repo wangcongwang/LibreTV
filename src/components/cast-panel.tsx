@@ -4,14 +4,17 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCastSession } from '@/lib/cast-session';
+import { cn } from '@/lib/utils';
 
 /**
- * 投屏面板（仅保留 DLNA）。
+ * 投屏面板：支持 DLNA 电视、苹果 AirPlay、华为投屏。
  * 通过 portal 挂进 ArtPlayer 的播放器根节点，因此网页全屏/系统全屏下同样可见。
  */
 
 export const CAST_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.42 0 8 3.58 8 8h2c0-5.52-4.48-10-10-10zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>';
+
+type CastMode = 'dlna' | 'airplay' | 'huawei';
 
 interface CastDevice {
   id: string;
@@ -55,6 +58,18 @@ function parseBridgeResult(raw: string): { ok: boolean; error?: string; devices?
     return { ok: false, error: '本地投屏桥返回数据异常' };
   }
 }
+
+function detectInitialMode(): CastMode {
+  if (typeof navigator === 'undefined') return 'dlna';
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod|Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|CriOS|Edg/i.test(ua)) {
+    return 'airplay';
+  }
+  if (/HUAWEI|HarmonyOS|HMSCore|HONOR/i.test(ua)) {
+    return 'huawei';
+  }
+  return 'dlna';
+}
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -81,6 +96,7 @@ export function CastPanel({
   getVideo,
   live = false,
 }: CastPanelProps) {
+  const [mode, setMode] = useState<CastMode>('dlna');
   const [devices, setDevices] = useState<CastDevice[]>(cachedDevices);
   const [scanning, setScanning] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -91,6 +107,12 @@ export function CastPanel({
   const [message, setMessage] = useState('');
   const getVideoRef = useRef(getVideo);
   getVideoRef.current = getVideo;
+
+  const videoEl = open ? getVideoRef.current?.() ?? null : null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const canAirPlay = Boolean(videoEl && typeof (videoEl as any).webkitShowPlaybackTargetPicker === 'function');
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const canRemotePlayback = Boolean(videoEl && (videoEl as any).remote && typeof (videoEl as any).remote.prompt === 'function');
 
   const scan = useCallback(async () => {
     setScanning(true);
@@ -111,7 +133,7 @@ export function CastPanel({
       cachedDevices = list;
       setDevices(list);
       if (!list.length) {
-        setError('未发现设备。请确认电视/盒子的 DLNA 已开启，且和当前设备在同一 Wi-Fi。');
+        setError('未发现设备。请确认电视/智慧屏/盒子的 DLNA 已开启，且和当前设备在同一 Wi-Fi。');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '扫描失败');
@@ -122,7 +144,9 @@ export function CastPanel({
 
   useEffect(() => {
     if (!open) return;
-    // 打开面板后立即展示弹窗（若已有缓存先直接显示），异步触发一次刷新扫描
+    setMode(detectInitialMode());
+    setError('');
+    setMessage('');
     const timer = setTimeout(() => {
       void scan();
     }, 30);
@@ -137,7 +161,7 @@ export function CastPanel({
         onClose();
       }
     };
-    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('keydown', true ? onKey : onKey, true);
     return () => document.removeEventListener('keydown', onKey, true);
   }, [open, onClose]);
 
@@ -220,7 +244,83 @@ export function CastPanel({
     }
   };
 
+  const triggerAirPlay = () => {
+    setError('');
+    setMessage('');
+    const video = getVideoRef.current?.();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const picker = (video as any)?.webkitShowPlaybackTargetPicker;
+    if (typeof picker === 'function') {
+      try {
+        picker.call(video);
+        setMessage('已唤起苹果 AirPlay 设备选择器');
+      } catch (err) {
+        setError(err instanceof Error ? err.message : '唤起 AirPlay 失败');
+      }
+    } else {
+      setError('当前浏览器不支持直接唤起 AirPlay，请使用 iPhone/iPad 的 Safari 浏览器或系统「屏幕镜像」。');
+    }
+  };
+
+  const triggerRemotePlayback = async () => {
+    setError('');
+    setMessage('');
+    const video = getVideoRef.current?.();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const remote = (video as any)?.remote;
+    if (remote && typeof remote.prompt === 'function') {
+      try {
+        await remote.prompt();
+        setMessage('已唤起系统/浏览器投屏选择器');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg && !/abort|cancel/i.test(msg)) setError(msg);
+      }
+    } else {
+      setError('当前环境不支持浏览器无线投屏弹窗，请使用下方 DLNA 扫描或下拉控制中心「无线投屏」。');
+    }
+  };
+
   if (!open || typeof document === 'undefined') return null;
+
+  const renderDeviceList = () => (
+    <>
+      <button className="btn-primary btn-sm mb-3" onClick={() => void scan()} disabled={scanning}>
+        {scanning ? '扫描中…' : '重新扫描'}
+      </button>
+      <ul className="space-y-2">
+        {devices.map((device) => (
+          <li
+            key={device.id}
+            className="flex items-center justify-between gap-3 rounded-lg border border-line bg-chip px-3 py-2"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm text-content">{device.name}</p>
+              <p className="truncate text-[11px] text-muted">{device.host}</p>
+            </div>
+            <div className="flex shrink-0 gap-1">
+              {activeId === device.id && (
+                <button
+                  className="btn-ghost btn-sm"
+                  disabled={busyId === device.id}
+                  onClick={() => void control(device, 'pause')}
+                >
+                  暂停
+                </button>
+              )}
+              <button
+                className="btn-primary btn-sm"
+                disabled={busyId === device.id}
+                onClick={() => void control(device, activeId === device.id ? 'stop' : 'play')}
+              >
+                {busyId === device.id ? '处理中…' : activeId === device.id ? '停止' : '投屏'}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 
   return createPortal(
     <div
@@ -229,59 +329,105 @@ export function CastPanel({
       role="presentation"
     >
       <div
-        className="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-xl border border-line bg-surface p-5 shadow-2xl"
+        className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-xl border border-line bg-surface p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="投屏到设备"
       >
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-content">投屏到设备 (DLNA)</h2>
+          <h2 className="text-base font-semibold text-content">选择投屏方式</h2>
           <button className="btn-ghost btn-sm" onClick={onClose} aria-label="关闭">
             关闭
           </button>
         </div>
 
+        {/* 投屏方式切换：DLNA / 苹果 AirPlay / 华为投屏 */}
+        <div className="grid grid-cols-3 gap-1 rounded-lg bg-chip p-1 mb-3">
+          {(
+            [
+              { id: 'dlna', label: 'DLNA 电视' },
+              { id: 'airplay', label: '苹果 AirPlay' },
+              { id: 'huawei', label: '华为投屏' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setMode(tab.id);
+                setError('');
+                setMessage('');
+              }}
+              className={cn(
+                'rounded-md py-1.5 text-xs font-medium transition-colors',
+                mode === tab.id ? 'bg-accent text-on-accent shadow-sm' : 'text-muted hover:text-content'
+              )}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
         {message && <p className="mb-3 text-xs text-success">{message}</p>}
         {error && <p className="mb-3 text-xs text-danger">{error}</p>}
 
-        <p className="mb-3 text-xs text-muted">
-          电视/盒子需开启 DLNA（UPnP），并与当前手机处于同一 Wi-Fi。
-        </p>
-        <button className="btn-primary btn-sm mb-3" onClick={() => void scan()} disabled={scanning}>
-          {scanning ? '扫描中…' : '重新扫描'}
-        </button>
-        <ul className="space-y-2">
-          {devices.map((device) => (
-            <li
-              key={device.id}
-              className="flex items-center justify-between gap-3 rounded-lg border border-line bg-chip px-3 py-2"
+        {mode === 'dlna' && (
+          <>
+            <p className="mb-3 text-xs text-muted">
+              电视/盒子需开启 DLNA（UPnP），并与当前手机处于同一 Wi-Fi。
+            </p>
+            {renderDeviceList()}
+          </>
+        )}
+
+        {mode === 'airplay' && (
+          <div className="space-y-3">
+            <p className="text-xs text-muted leading-relaxed">
+              适用于 iPhone、iPad、Mac 及支持 AirPlay 2 的智能电视（海信、TCL、索尼、Apple TV 等）。
+            </p>
+            <button
+              type="button"
+              className="btn-primary w-full justify-center"
+              onClick={triggerAirPlay}
             >
-              <div className="min-w-0">
-                <p className="truncate text-sm text-content">{device.name}</p>
-                <p className="truncate text-[11px] text-muted">{device.host}</p>
+              {canAirPlay ? '打开 AirPlay 设备列表' : '尝试唤起 AirPlay'}
+            </button>
+            {!canAirPlay && (
+              <div className="rounded-lg border border-line bg-chip p-3 text-xs text-muted space-y-1.5">
+                <p className="font-medium text-content">iPhone / iPad 使用方式：</p>
+                <p>1. 使用手机自带 <b>Safari 浏览器</b> 打开本页，点击上方按钮即可直接 AirPlay 投屏（支持息屏后台）。</p>
+                <p>2. 或从屏幕右上角下滑打开「控制中心 → 屏幕镜像」，选择电视镜像投屏。</p>
+                <p>3. 也可切换到「DLNA 电视」直接搜索局域网电视投屏。</p>
               </div>
-              <div className="flex shrink-0 gap-1">
-                {activeId === device.id && (
-                  <button
-                    className="btn-ghost btn-sm"
-                    disabled={busyId === device.id}
-                    onClick={() => void control(device, 'pause')}
-                  >
-                    暂停
-                  </button>
-                )}
+            )}
+          </div>
+        )}
+
+        {mode === 'huawei' && (
+          <div className="space-y-3">
+            <p className="text-xs text-muted leading-relaxed">
+              适用于华为 / 荣耀（HarmonyOS）手机投屏到华为智慧屏、机顶盒或智能电视：
+            </p>
+            <div className="rounded-lg border border-line bg-chip p-3 text-xs text-muted space-y-1.5">
+              <p className="font-medium text-content">方式一：无线投屏（系统级 Cast+ / Miracast）</p>
+              <p>从手机屏幕右上角下滑打开「控制中心 → 无线投屏」，选择华为智慧屏或电视即可镜像/投屏。</p>
+              {canRemotePlayback && (
                 <button
-                  className="btn-primary btn-sm"
-                  disabled={busyId === device.id}
-                  onClick={() => void control(device, activeId === device.id ? 'stop' : 'play')}
+                  type="button"
+                  className="btn-ghost btn-sm mt-1"
+                  onClick={() => void triggerRemotePlayback()}
                 >
-                  {busyId === device.id ? '处理中…' : activeId === device.id ? '停止' : '投屏'}
+                  唤起浏览器无线投屏
                 </button>
-              </div>
-            </li>
-          ))}
-        </ul>
+              )}
+            </div>
+            <div>
+              <p className="text-xs font-medium text-content mb-2">方式二：华为智慧屏 / 电视 DLNA 直投（支持后台保活）</p>
+              {renderDeviceList()}
+            </div>
+          </div>
+        )}
 
         {activeId && (
           <button className="btn-ghost btn-sm mt-4 w-full" onClick={() => void stopAllCast()}>

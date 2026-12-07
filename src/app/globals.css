@@ -254,3 +254,19 @@ body {
     padding-top: 2px;
   }
 }
+
+/* TV 端遥控器适配：高对比焦点框、隐藏手机底栏、保留播放器切集按钮 */
+.tv-mode a:focus,
+.tv-mode button:focus,
+.tv-mode input:focus,
+.tv-mode [role='button']:focus,
+.tv-mode [tabindex]:focus {
+  outline: 3px solid rgb(var(--c-accent)) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 6px rgba(0, 184, 230, 0.25) !important;
+}
+
+.tv-mode .art-control-prev-episode,
+.tv-mode .art-control-next-episode {
+  display: flex !important;
+}

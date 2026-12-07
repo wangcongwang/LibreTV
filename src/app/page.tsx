@@ -16,6 +16,7 @@ import { useToast } from '@/components/toast';
 import { EmptyState } from '@/components/states';
 import { Icon } from '@/components/icon';
 import { SiteFooter } from '@/components/site-footer';
+import { useTvMode } from '@/lib/tv-mode';
 
 /**
  * 首页：搜索（URL ?s= 驱动，可后退/分享）+ 豆瓣推荐。
@@ -33,6 +34,7 @@ export default function HomePage() {
 }
 
 function HomeContent() {
+  const isTv = useTvMode();
   const searchParams = useSearchParams();
   const router = useRouter();
   const { toast } = useToast();
@@ -183,7 +185,7 @@ function HomeContent() {
     <div className="min-h-screen flex flex-col">
       <Header />
 
-      <main className="relative flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 pt-3 pb-20 sm:py-6">
+      <main className={cn('relative flex-1 w-full mx-auto', isTv ? 'max-w-7xl px-8 py-5' : 'max-w-6xl px-3 sm:px-4 pt-3 pb-20 sm:py-6')}>
         {/* 首屏氛围渐变 */}
         {!urlQuery && (
           <div
@@ -347,7 +349,7 @@ function HomeContent() {
               <NoSourceGuide hasSources={customAPIs.length > 0 || envSources.length > 0} />
             ) : list.length > 0 ? (
               <>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-start">
+                <div className={cn('grid gap-3 items-start', isTv ? 'grid-cols-3 lg:grid-cols-4 gap-4' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}>
                   {visibleGroups.map((group) => (
                     <AggregatedCard
                       key={group.key}
