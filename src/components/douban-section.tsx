@@ -162,61 +162,68 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
 
   return (
     <section aria-label="影视推荐">
-      {!custom && (
-        <div className={cn('mb-3', isTv ? 'mb-4' : 'border-b border-line/70')}>
-          <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-5 sm:inline-flex sm:gap-1')}>
-            <TypeButton active={type === 'movie'} isTv={isTv} onClick={() => switchType('movie')}>
-              电影
-            </TypeButton>
-            <TypeButton active={type === 'tv'} isTv={isTv} onClick={() => switchType('tv')}>
-              剧集
-            </TypeButton>
-            <TypeButton active={type === 'short'} isTv={isTv} onClick={() => switchType('short')}>
-              短剧
-            </TypeButton>
-            <TypeButton active={type === 'anime'} isTv={isTv} onClick={() => switchType('anime')}>
-              动漫
-            </TypeButton>
-            <TypeButton active={type === 'variety'} isTv={isTv} onClick={() => switchType('variety')}>
-              综艺
-            </TypeButton>
+      <div
+        className={cn(
+          'sticky z-30 bg-page/95 backdrop-blur pt-1 pb-2 mb-3 border-b border-line/40',
+          isTv ? 'top-16 -mx-8 px-8' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4'
+        )}
+      >
+        {!custom && (
+          <div className={cn('mb-2.5', isTv ? 'mb-3' : 'border-b border-line/70')}>
+            <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-5 sm:inline-flex sm:gap-1')}>
+              <TypeButton active={type === 'movie'} isTv={isTv} onClick={() => switchType('movie')}>
+                电影
+              </TypeButton>
+              <TypeButton active={type === 'tv'} isTv={isTv} onClick={() => switchType('tv')}>
+                剧集
+              </TypeButton>
+              <TypeButton active={type === 'short'} isTv={isTv} onClick={() => switchType('short')}>
+                短剧
+              </TypeButton>
+              <TypeButton active={type === 'anime'} isTv={isTv} onClick={() => switchType('anime')}>
+                动漫
+              </TypeButton>
+              <TypeButton active={type === 'variety'} isTv={isTv} onClick={() => switchType('variety')}>
+                综艺
+              </TypeButton>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {custom ? (
-        <div className={cn('flex items-center gap-2 pb-1 mb-3', isTv ? 'flex-wrap mb-4' : 'overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap')}>
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              className={cn(
-                'shrink-0 rounded-full font-medium transition-colors',
-                isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                c.id === activeId ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
-              )}
-              onClick={() => selectCategory(c)}
-            >
-              {c.name}
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div className={cn('flex items-center gap-2 pb-1 mb-3', isTv ? 'flex-wrap mb-4' : 'overflow-x-auto no-scrollbar -mx-3 px-3 sm:mx-0 sm:px-0 sm:flex-wrap')}>
-          {tags.map((t) => (
-            <button
-              key={t}
-              className={cn(
-                'shrink-0 rounded-full font-medium transition-colors',
-                isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                t === tag ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
-              )}
-              onClick={() => setTag(t)}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
+        {custom ? (
+          <div className={cn('flex items-center gap-2', isTv ? 'flex-wrap' : 'overflow-x-auto no-scrollbar sm:flex-wrap')}>
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                className={cn(
+                  'shrink-0 rounded-full font-medium transition-colors',
+                  isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
+                  c.id === activeId ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+                )}
+                onClick={() => selectCategory(c)}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className={cn('flex items-center gap-2', isTv ? 'flex-wrap' : 'overflow-x-auto no-scrollbar sm:flex-wrap')}>
+            {tags.map((t) => (
+              <button
+                key={t}
+                className={cn(
+                  'shrink-0 rounded-full font-medium transition-colors',
+                  isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
+                  t === tag ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+                )}
+                onClick={() => setTag(t)}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {query.isError && items.length === 0 ? (
         <div className="text-center text-sm text-faint py-8">
@@ -278,7 +285,7 @@ function BangumiView({ onPick }: { onPick: (title: string) => void }) {
 
   return (
     <section aria-label="新番放送推荐">
-      <div className="flex flex-wrap gap-1.5 mb-4">
+      <div className="sticky top-12 sm:top-14 z-30 bg-page/95 backdrop-blur -mx-3 px-3 sm:-mx-4 sm:px-4 py-2 mb-3 border-b border-line/40 flex flex-wrap gap-1.5">
         <ChipButton active={weekday === 'all'} onClick={() => setWeekday('all')}>
           全部
         </ChipButton>
@@ -326,7 +333,7 @@ function HotListView({ onPick }: { onPick: (title: string) => void }) {
 
   return (
     <section aria-label="影视榜单推荐">
-      <div className="flex flex-wrap gap-1.5 mb-4">
+      <div className="sticky top-12 sm:top-14 z-30 bg-page/95 backdrop-blur -mx-3 px-3 sm:-mx-4 sm:px-4 py-2 mb-3 border-b border-line/40 flex flex-wrap gap-1.5">
         {HOT_LISTS.map((l) => (
           <ChipButton key={l.id} active={listId === l.id} onClick={() => setListId(l.id)}>
             {l.label}
