@@ -151,22 +151,6 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(web);
         web.addJavascriptInterface(new LibreCastBridge(), "LibreCast");
-
-        settingsButton = new Button(this);
-        settingsButton.setText("服务器");
-        settingsButton.setTextSize(10);
-        settingsButton.setAlpha(0.5f);
-        settingsButton.setPadding(18, 8, 18, 8);
-        settingsButton.setMinimumWidth(0);
-        settingsButton.setMinimumHeight(0);
-        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        // 放到右侧中部，避免遮挡顶部导航栏与底部 App Tab 栏
-        bp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-        bp.setMargins(0, 0, 8, 0);
-        settingsButton.setLayoutParams(bp);
-        settingsButton.setOnClickListener(v -> showUrlDialog(false));
-        root.addView(settingsButton);
         setContentView(root);
 
         WebSettings s = web.getSettings();
@@ -191,7 +175,6 @@ public class MainActivity extends Activity {
                 root.addView(view, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 web.setVisibility(View.GONE);
-                settingsButton.setVisibility(View.GONE);
                 root.requestApplyInsets();
             }
 
@@ -201,7 +184,6 @@ public class MainActivity extends Activity {
                 root.removeView(customView);
                 customView = null;
                 web.setVisibility(View.VISIBLE);
-                settingsButton.setVisibility(View.VISIBLE);
                 root.requestApplyInsets();
                 if (customViewCallback != null) customViewCallback.onCustomViewHidden();
                 customViewCallback = null;
@@ -209,10 +191,13 @@ public class MainActivity extends Activity {
         };
         web.setWebChromeClient(chromeClient);
 
-        String url = loadUrl();
+        // 直接使用打包内置的默认服务器地址进入，不再弹出首次地址配置框
+        String defaultUrl = getString(R.string.default_url);
+        String url = (defaultUrl != null && !defaultUrl.isEmpty()) ? defaultUrl : loadUrl();
         if (url == null || url.isEmpty()) {
             showUrlDialog(true);
         } else {
+            saveUrl(url);
             loadWithLogin(url);
         }
     }

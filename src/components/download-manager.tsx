@@ -21,7 +21,6 @@ import {
   triggerBrowserDownload,
   type SaveTarget,
 } from '@/lib/download-saver';
-import { Switch } from './settings-shared';
 
 /**
  * 全局下载管理器（UI 采用本站 Drawer 模式）：
@@ -60,7 +59,8 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   const [tasks, setTasks] = useState<DownloadTaskEntry[]>([]);
   const [capability, setCapability] = useState<'fs-access' | 'memory'>('memory');
   const [chunkCache, setChunkCache] = useState(true);
-  const [proxy, setProxy] = useState(false);
+  // 默认关闭经服务器中转下载，所有下载任务直连源站
+  const proxy = false;
   const running = useRef(new Map<string, RunningHandle>());
   /**
    * 排队中、尚未移交给 runDownloadJob 的保存目标。按 taskId 分槽，避免并发入队时
@@ -81,12 +81,6 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     await db.downloads.update(id, { ...patch, updatedAt: Date.now() });
     refresh();
   }, [refresh]);
-
-  // 下载设置在挂载时读取：抽屉关闭时 header / 播放页也会派发入队事件，
-  // 若只在打开抽屉时才读，关闭状态下加入的任务会漏掉用户的中转偏好
-  useEffect(() => {
-    setProxy(loadDownloadSettings().proxy);
-  }, []);
 
   /** 释放排队中或已启动但尚未成功交付的保存目标；abort 内部已吞掉「已关闭」异常 */
   const releaseTarget = useCallback(async (taskId: string, active?: SaveTarget) => {
@@ -252,20 +246,9 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     if (!isOpen) return;
     setCapability(detectSavingCapability());
     setChunkCache(supportsChunkCache());
-    // 顺带重读下载设置：多标签页下另一处改了开关也能同步过来
-    setProxy(loadDownloadSettings().proxy);
     refresh();
     scheduleNext();
   }, [isOpen, refresh, scheduleNext]);
-
-  const onToggleProxy = (next: boolean) => {
-    // 以落库结果为准回写 state：存储不可用（隐私模式）时 UI 不能假装已保存
-    setProxy(saveDownloadSettings({ proxy: next }).proxy);
-    toast(
-      next ? '已开启下载中转，新任务经服务器转发' : '已关闭下载中转，新任务直连源站',
-      'info'
-    );
-  };
 
   const onPauseResume = async (entry: DownloadTaskEntry) => {
     const handle = running.current.get(entry.id);
@@ -368,16 +351,6 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   return (
     <Drawer open={isOpen} onClose={onClose} title="下载管理" width="max-w-lg">
       <div className="space-y-3">
-        <div className="card p-3 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm text-content">经服务器中转下载</p>
-            <p className="text-xs text-faint">
-              直连被跨域 / 防盗链 / 混合内容拦下时开启：整集流量（含分片与密钥）经服务器转发，
-              带宽由部署者承担。仅对之后开始的任务生效。
-            </p>
-          </div>
-          <Switch checked={proxy} onChange={onToggleProxy} label="经服务器中转下载" />
-        </div>
         <p className="text-xs text-faint">
           保存能力：{capability === 'fs-access' ? '磁盘直写（边下边存）' : '内存聚合（完成后浏览器下载）'}
           {capability === 'memory' && '，浏览器不回报是否已保存'}

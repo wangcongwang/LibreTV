@@ -95,11 +95,8 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
           {/* 窄屏占位：把顶栏右侧按钮推到最右 */}
           <div className="flex-1 sm:hidden" />
 
-          {/* 桌面 / 平板：完整导航（已隐藏直播入口） */}
+          {/* 桌面 / 平板：精简导航（已隐藏直播与关于入口） */}
           <nav className="hidden sm:flex items-center gap-1 ml-auto">
-            <HeaderLink href="/about" active={pathname === '/about'}>
-              关于
-            </HeaderLink>
             <ThemeToggle />
             <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
               <Icon name="clock" />
@@ -112,29 +109,22 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
             </IconButton>
           </nav>
 
-          {/* 手机顶栏右侧：主题切换 + 关于 */}
+          {/* 手机顶栏右侧：主题切换 + 设置（原关于按钮位置） */}
           <div className="sm:hidden flex items-center gap-1 shrink-0">
             <ThemeToggle />
-            <Link
-              href="/about"
-              aria-label="关于"
-              className={cn(
-                'p-2 rounded-md transition-colors',
-                pathname === '/about' ? 'text-content bg-hover' : 'text-muted hover:text-content hover:bg-hover'
-              )}
-            >
-              <Icon name="alert" className="w-5 h-5" />
-            </Link>
+            <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
+              <Icon name="gear" />
+            </IconButton>
           </div>
         </div>
       </header>
 
-      {/* 手机 App 底部导航栏：首页 / 历史 / 下载 / 设置 */}
+      {/* 手机 App 底部导航栏：首页 / 历史 / 下载 */}
       <nav
         aria-label="底部导航"
         className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="grid grid-cols-4 h-14">
+        <div className="grid grid-cols-3 h-14">
           <BottomTabLink href="/" active={pathname === '/'} icon="home" label="首页" />
           <BottomTabButton
             icon="clock"
@@ -148,32 +138,12 @@ export function Header({ showSearch = false }: { showSearch?: boolean }) {
             active={false}
             onClick={requestShowDownloadManager}
           />
-          <BottomTabButton
-            icon="gear"
-            label="设置"
-            active={settingsOpen}
-            onClick={() => setSettingsOpen(true)}
-          />
         </div>
       </nav>
 
       <SourceManagerDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <HistoryPanel open={historyOpen} onClose={() => setHistoryOpen(false)} />
     </>
-  );
-}
-
-function HeaderLink({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className={cn(
-        'px-2.5 py-1.5 rounded-md text-sm transition-colors',
-        active ? 'text-content bg-hover' : 'text-muted hover:text-content'
-      )}
-    >
-      {children}
-    </Link>
   );
 }
 

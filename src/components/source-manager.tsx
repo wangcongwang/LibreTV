@@ -45,74 +45,35 @@ import { buildTvboxConfig } from '@/lib/tvbox-export';
  * 选中位置记忆到 localStorage，再次打开回到上次所在面板。
  */
 
-type PrimaryTab = 'sources' | 'prefs' | 'data';
-type SecondaryTab = 'vod' | 'subs' | 'playback' | 'image' | 'home' | 'io';
+type PrefTab = 'playback' | 'image' | 'home';
 
-const PRIMARY_TABS: { id: PrimaryTab; label: string; icon: IconName }[] = [
-  { id: 'sources', label: '源管理', icon: 'link' },
-  { id: 'prefs', label: '偏好设置', icon: 'gear' },
-  { id: 'data', label: '数据', icon: 'download' },
+const PREF_TABS: { id: PrefTab; label: string }[] = [
+  { id: 'playback', label: '播放与过滤' },
+  { id: 'image', label: '封面图加载' },
+  { id: 'home', label: '首页与内容' },
 ];
 
-const SECONDARY_TABS: Record<PrimaryTab, { id: SecondaryTab; label: string }[]> = {
-  sources: [
-    { id: 'vod', label: '点播源' },
-    { id: 'subs', label: '数据源订阅' },
-  ],
-  prefs: [
-    { id: 'playback', label: '播放与过滤' },
-    { id: 'image', label: '封面图加载' },
-    { id: 'home', label: '首页与内容' },
-  ],
-  data: [{ id: 'io', label: '配置导入导出' }],
-};
-
-const TAB_STORAGE_KEY = 'libretv-settings-tab';
+const TAB_STORAGE_KEY = 'libretv-settings-pref-tab';
 
 export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [primary, setPrimary] = useState<PrimaryTab>('sources');
-  const [secondary, setSecondary] = useState<Record<PrimaryTab, SecondaryTab>>({
-    sources: 'vod',
-    prefs: 'playback',
-    data: 'io',
-  });
+  const [current, setCurrent] = useState<PrefTab>('playback');
 
-  // 挂载后读取上次位置（不在渲染期读 localStorage，避免 SSR/hydration 不一致）
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(TAB_STORAGE_KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as {
-        primary?: PrimaryTab;
-        secondary?: Partial<Record<PrimaryTab, SecondaryTab>>;
-      };
-      // 旧版把「数据源订阅」放在「数据」下，现已迁至「源管理」：自动重定向到新位置
-      const migratedSubs = saved.secondary?.data === 'subs';
-      const targetPrimary = migratedSubs && saved.primary === 'data' ? 'sources' : saved.primary;
-      if (targetPrimary && SECONDARY_TABS[targetPrimary]) setPrimary(targetPrimary);
-      setSecondary((prev) => {
-        const next = { ...prev };
-        if (migratedSubs) next.sources = 'subs';
-        for (const key of Object.keys(SECONDARY_TABS) as PrimaryTab[]) {
-          const v = saved.secondary?.[key];
-          if (v && SECONDARY_TABS[key].some((t) => t.id === v)) next[key] = v;
-        }
-        return next;
-      });
+      const saved = localStorage.getItem(TAB_STORAGE_KEY) as PrefTab | null;
+      if (saved && PREF_TABS.some((t) => t.id === saved)) setCurrent(saved);
     } catch {
-      /* 本地记录损坏时忽略，回到默认面板 */
+      /* 本地记录损坏时忽略 */
     }
   }, []);
 
   useEffect(() => {
     try {
-      localStorage.setItem(TAB_STORAGE_KEY, JSON.stringify({ primary, secondary }));
+      localStorage.setItem(TAB_STORAGE_KEY, current);
     } catch {
       /* 隐私模式等无法写入时忽略 */
     }
-  }, [primary, secondary]);
-
-  const current = secondary[primary];
+  }, [current]);
 
   return (
     <Drawer
@@ -122,27 +83,18 @@ export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose:
       resetScrollKey={current}
       mobileFull
       subheader={
-        <div className="space-y-2">
-          <TabRow tabs={PRIMARY_TABS} value={primary} onChange={setPrimary} variant="primary" ariaLabel="设置分类" />
-          {/* 分组下只有一项时无需二级导航，直接展示该面板 */}
-          {SECONDARY_TABS[primary].length > 1 && (
-            <TabRow
-              tabs={SECONDARY_TABS[primary]}
-              value={current}
-              onChange={(id) => setSecondary((prev) => ({ ...prev, [primary]: id }))}
-              variant="secondary"
-              ariaLabel="设置项"
-            />
-          )}
-        </div>
+        <TabRow
+          tabs={PREF_TABS}
+          value={current}
+          onChange={setCurrent}
+          variant="primary"
+          ariaLabel="偏好设置"
+        />
       }
     >
-      {current === 'vod' && <VodSourcesPanel />}
       {current === 'playback' && <PlaybackPanel />}
       {current === 'image' && <ImagePanel />}
       {current === 'home' && <HomePanel />}
-      {current === 'subs' && <SourceSubscriptions />}
-      {current === 'io' && <ConfigIoPanel />}
     </Drawer>
   );
 }
