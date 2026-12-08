@@ -138,6 +138,12 @@ export const HomeIcon = (p: P) => (
   </Base>
 );
 
+export const ChevronLeftIcon = (p: P) => (
+  <Base {...p}>
+    <path d="M14.5 5.5 8 12l6.5 6.5" />
+  </Base>
+);
+
 export const ChevronRightIcon = (p: P) => (
   <Base {...p}>
     <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />
