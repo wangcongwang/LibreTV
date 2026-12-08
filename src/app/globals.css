@@ -275,3 +275,23 @@ body {
 .art-video-player.art-fullscreen-web {
   z-index: 9999 !important;
 }
+
+/* Logo 同款彩色加载动画 */
+@keyframes logo-loader-dash {
+  0% {
+    stroke-dasharray: 1, 150;
+    stroke-dashoffset: 0;
+  }
+  50% {
+    stroke-dasharray: 90, 150;
+    stroke-dashoffset: -35;
+  }
+  100% {
+    stroke-dasharray: 90, 150;
+    stroke-dashoffset: -124;
+  }
+}
+
+.animate-logo-dash {
+  animation: logo-loader-dash 1.4s ease-in-out infinite;
+}

@@ -19,6 +19,7 @@ import {
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { DoubanCard } from './video-card';
 import { SmartImage } from './smart-image';
+import { ColorfulLoader } from './states';
 import { useTvMode } from '@/lib/tv-mode';
 import { yearOptionToRange, type HomeFilters } from '@/lib/home-filters';
 
@@ -118,6 +119,9 @@ function DoubanView({
   const [type, setType] = useState<'home' | 'movie' | 'tv' | 'short' | 'anime' | 'variety'>(first?.type ?? 'home');
   const [tag, setTag] = useState(first?.tag ?? '热门');
   const loadMoreRef = useRef<HTMLDivElement>(null);
+  const pullStartY = useRef<number | null>(null);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     if (!custom && filters?.category && filters.category !== type) {
@@ -265,14 +269,65 @@ function DoubanView({
     setTag(c.tag);
   };
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (window.scrollY <= 0 && !refreshing) {
+      pullStartY.current = e.touches[0]?.clientY ?? null;
+    } else {
+      pullStartY.current = null;
+    }
+  };
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (pullStartY.current == null || refreshing) return;
+    const dy = (e.touches[0]?.clientY ?? 0) - pullStartY.current;
+    if (dy > 0 && window.scrollY <= 0) {
+      setPullDistance(Math.min(84, dy * 0.45));
+    } else if (pullDistance > 0) {
+      setPullDistance(0);
+    }
+  };
+
+  const handleTouchEnd = async () => {
+    if (pullStartY.current == null) return;
+    pullStartY.current = null;
+    if (pullDistance >= 52 && !refreshing) {
+      setRefreshing(true);
+      setPullDistance(56);
+      try {
+        await Promise.all([carouselQuery.refetch(), query.refetch()]);
+      } finally {
+        setRefreshing(false);
+        setPullDistance(0);
+      }
+    } else {
+      setPullDistance(0);
+    }
+  };
+
   return (
-    <section aria-label="影视推荐">
+    <section
+      aria-label="影视推荐"
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={() => void handleTouchEnd()}
+    >
+      {(pullDistance > 8 || refreshing) && (
+        <div
+          className="flex items-center justify-center overflow-hidden transition-all duration-150"
+          style={{ height: `${refreshing ? 52 : pullDistance}px` }}
+        >
+          <ColorfulLoader
+            size="sm"
+            label={refreshing ? '正在刷新推荐...' : pullDistance >= 52 ? '松手刷新' : '下拉刷新'}
+          />
+        </div>
+      )}
       {/* 1. 一级分类：轮播图滑到分类栏底部后，出现与 title 相同的背景并无缝融合（top 留 1px 叠合消除高分屏缝隙） */}
       {!custom && (
         <div
           className={cn(
             'sticky z-30 transition-colors duration-200',
-            scrolled ? 'bg-[#0d1526]/95 backdrop-blur-md' : 'bg-transparent',
+            scrolled ? 'bg-white/95 dark:bg-[#0d1526]/95 backdrop-blur-md' : 'bg-transparent',
             isTv
               ? 'top-[63px] -mx-8 px-8 py-2 mb-3'
               : 'top-[47px] sm:top-[55px] pt-[1px] -mx-3 px-3 sm:-mx-4 sm:px-4 pb-2 mb-2.5'
@@ -322,7 +377,7 @@ function DoubanView({
                   className={cn(
                     'shrink-0 rounded-full font-medium transition-colors',
                     isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                    c.id === activeId ? 'bg-accent text-on-accent' : 'text-neutral-600 hover:text-neutral-900'
+                    c.id === activeId ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
                   )}
                   onClick={() => selectCategory(c)}
                 >
@@ -338,7 +393,7 @@ function DoubanView({
                   className={cn(
                     'shrink-0 rounded-full font-medium transition-colors',
                     isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                    t === tag ? 'bg-accent text-on-accent' : 'text-neutral-600 hover:text-neutral-900'
+                    t === tag ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
                   )}
                   onClick={() => setTag(t)}
                 >
@@ -373,9 +428,9 @@ function DoubanView({
         </div>
       )}
       {items.length > 0 && (
-        <div ref={loadMoreRef} data-recommendation-more className="text-center text-sm text-muted py-6">
+        <div ref={loadMoreRef} data-recommendation-more className="flex justify-center text-sm text-muted py-6">
           {query.isFetchingNextPage ? (
-            <p role="status">正在加载更多推荐...</p>
+            <ColorfulLoader size="md" label="正在加载更多推荐..." />
           ) : query.isFetchNextPageError ? (
             <div role="status">
               <p>加载更多失败，已加载内容仍可浏览</p>
@@ -690,11 +745,11 @@ function TypeButton({
         isTv ? 'px-4 py-1.5' : 'py-1.5 sm:px-3',
         active
           ? isTv
-            ? 'text-xl font-bold text-white'
-            : 'text-lg sm:text-xl font-bold text-white'
+            ? 'text-xl font-bold text-neutral-900 dark:text-white'
+            : 'text-lg sm:text-xl font-bold text-neutral-900 dark:text-white'
           : isTv
-            ? 'text-base font-medium text-white/70 hover:text-white'
-            : 'text-sm sm:text-base font-medium text-white/70 hover:text-white'
+            ? 'text-base font-medium text-neutral-900/60 hover:text-neutral-900 dark:text-white/70 dark:hover:text-white'
+            : 'text-sm sm:text-base font-medium text-neutral-900/60 hover:text-neutral-900 dark:text-white/70 dark:hover:text-white'
       )}
       onClick={onClick}
       aria-pressed={active}

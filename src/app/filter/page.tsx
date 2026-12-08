@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import type { SourceConfig } from '@/lib/types';
 import { DoubanCard } from '@/components/video-card';
 import { Icon } from '@/components/icon';
+import { ColorfulLoader } from '@/components/states';
 import { mergeRecommendationPages, nextRecommendationOffset, RECOMMEND_PAGE_SIZE } from '@/lib/recommendation-pages';
 import { yearOptionToRange, type FilterSort } from '@/lib/home-filters';
 
@@ -249,9 +250,9 @@ export default function FilterPage() {
         )}
 
         {items.length > 0 && (
-          <div ref={loadMoreRef} className="text-center text-sm text-muted py-6">
+          <div ref={loadMoreRef} className="flex justify-center text-sm text-muted py-6">
             {query.isFetchingNextPage ? (
-              <p role="status">正在加载更多...</p>
+              <ColorfulLoader size="md" label="正在加载更多..." />
             ) : query.hasNextPage ? (
               <button className="btn-ghost btn-sm" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>
                 加载更多

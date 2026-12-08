@@ -78,21 +78,17 @@ export default function SettingsPage() {
   }, [refreshCache, refreshNativeStatus]);
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-neutral-50 text-neutral-900">
-      {/* 与首页一致的顶部磨砂渐变背景，向下过渡为浅灰白功能卡片底 */}
+    <div className="relative min-h-screen flex flex-col bg-page text-content">
+      {/* 顶部磨砂渐变背景：浅色为柔和天蓝白渐变，深色为深蓝黑渐变 */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[210px] sm:h-[250px] z-0"
-        style={{
-          background:
-            'linear-gradient(180deg, rgba(13,21,38,0.92) 0%, rgba(19,32,60,0.65) 45%, rgba(250,250,250,0.88) 85%, #fafafa 100%)',
-        }}
+        className="pointer-events-none absolute inset-x-0 top-0 h-[210px] sm:h-[250px] z-0 bg-gradient-to-b from-sky-100/80 via-indigo-50/40 to-transparent dark:from-[#0d1526]/95 dark:via-[#13203c]/60 dark:to-transparent"
       />
 
       <Header showSearch transparentHome scrolled={scrolled} />
 
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-24 sm:py-6 space-y-5">
-        <h1 className="text-xl font-bold text-white drop-shadow-sm">设置</h1>
+        <h1 className="text-xl font-bold text-neutral-900 dark:text-white">设置</h1>
 
         {/* 分组 1：播放设置 */}
         <SettingsGroup title="播放设置">
@@ -221,10 +217,10 @@ export default function SettingsPage() {
         <SettingsGroup title="外观显示">
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div className="min-w-0">
-              <div className="text-sm font-medium text-neutral-900">外观主题</div>
-              <div className="text-xs text-neutral-500 mt-0.5">切换浅色、深色或跟随系统</div>
+              <div className="text-sm font-medium text-content">外观主题</div>
+              <div className="text-xs text-muted mt-0.5">切换浅色、深色或跟随系统</div>
             </div>
-            <div className="inline-flex rounded-full bg-neutral-100 p-0.5 shrink-0">
+            <div className="inline-flex rounded-full bg-chip p-0.5 shrink-0">
               {(
                 [
                   { id: 'system', label: '自动' },
@@ -238,7 +234,7 @@ export default function SettingsPage() {
                   onClick={() => setTheme(opt.id as ThemeChoice)}
                   className={cn(
                     'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
-                    theme === opt.id ? 'bg-white text-neutral-900 shadow-sm' : 'text-neutral-500 hover:text-neutral-800'
+                    theme === opt.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
                   )}
                 >
                   {opt.label}
@@ -269,8 +265,8 @@ export default function SettingsPage() {
 function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section aria-label={title}>
-      <h2 className="px-1 mb-2 text-xs font-semibold text-neutral-500">{title}</h2>
-      <div className="rounded-2xl bg-white border border-neutral-200/80 shadow-sm divide-y divide-neutral-100 overflow-hidden">
+      <h2 className="px-1 mb-2 text-xs font-semibold text-muted">{title}</h2>
+      <div className="rounded-2xl bg-card border border-line shadow-sm divide-y divide-line overflow-hidden">
         {children}
       </div>
     </section>
@@ -291,8 +287,8 @@ function SettingToggleRow({
   return (
     <div className="flex items-center justify-between gap-3 px-4 py-3.5">
       <div className="min-w-0">
-        <div className="text-sm font-medium text-neutral-900">{title}</div>
-        <div className="text-xs text-neutral-500 mt-0.5 truncate">{subtitle}</div>
+        <div className="text-sm font-medium text-content">{title}</div>
+        <div className="text-xs text-muted mt-0.5 truncate">{subtitle}</div>
       </div>
       <Switch checked={checked} onChange={onChange} label={title} />
     </div>
@@ -322,19 +318,19 @@ function SettingActionRow({
     <div className="flex items-center justify-between gap-3 px-4 py-3.5">
       <div className="min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className="text-sm font-medium text-neutral-900">{title}</span>
+          <span className="text-sm font-medium text-content">{title}</span>
           {badge && (
             <span
               className={cn(
                 'text-[10px] px-1.5 py-0.5 rounded-full font-medium',
-                badge.ok ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
+                badge.ok ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
               )}
             >
               {badge.text}
             </span>
           )}
         </div>
-        <div className="text-xs text-neutral-500 mt-0.5 truncate">{subtitle}</div>
+        <div className="text-xs text-muted mt-0.5 truncate">{subtitle}</div>
       </div>
       <button
         type="button"
@@ -345,8 +341,8 @@ function SettingActionRow({
           primary
             ? 'bg-accent text-on-accent hover:bg-accent-hover'
             : danger
-              ? 'bg-rose-50 text-rose-600 hover:bg-rose-100'
-              : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
+              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
+              : 'bg-chip text-content hover:bg-hover'
         )}
       >
         {actionLabel}

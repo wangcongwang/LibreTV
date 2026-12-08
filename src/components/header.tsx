@@ -122,7 +122,7 @@ export function Header({
           'sticky top-0 z-40 transition-colors duration-200',
           transparentHome
             ? scrolled
-              ? 'bg-[#0d1526]/95 backdrop-blur-md border-b-0'
+              ? 'bg-white/95 dark:bg-[#0d1526]/95 backdrop-blur-md border-b-0'
               : 'bg-transparent border-b-0'
             : 'bg-surface/90 backdrop-blur border-b border-line'
         )}
@@ -157,13 +157,13 @@ export function Header({
                       searchHistory.visible
                         ? 'rounded-t-xl rounded-b-none border-accent border-b-line bg-surface-raised'
                         : transparentHome
-                          ? 'rounded-full border-white/25 bg-white/15 backdrop-blur-sm focus-within:border-white/60'
+                          ? 'rounded-full border-black/10 bg-black/5 dark:border-white/25 dark:bg-white/15 backdrop-blur-sm focus-within:border-black/30 dark:focus-within:border-white/60'
                           : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
                     )}
                   >
                     <Icon
                       name="search"
-                      className={cn('w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0', transparentHome ? 'text-white/80' : 'text-faint')}
+                      className={cn('w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0', transparentHome ? 'text-neutral-600 dark:text-white/80' : 'text-faint')}
                     />
                     <input
                       ref={inputRef}
@@ -172,7 +172,7 @@ export function Header({
                       readOnly={pathname !== '/search'}
                       className={cn(
                         'flex-1 min-w-0 py-1 bg-transparent text-xs sm:text-sm focus:outline-none [&::-webkit-search-cancel-button]:appearance-none',
-                        transparentHome ? 'text-white placeholder:text-white/70' : 'text-content placeholder:text-faint',
+                        transparentHome ? 'text-neutral-900 placeholder:text-neutral-500 dark:text-white dark:placeholder:text-white/70' : 'text-content placeholder:text-faint',
                         pathname !== '/search' && 'cursor-pointer'
                       )}
                       aria-label="搜索影片"
@@ -264,7 +264,7 @@ export function Header({
                     filterConfig?.open || (filterConfig?.activeCount ?? 0) > 0
                       ? 'text-accent'
                       : transparentHome
-                        ? 'text-white/95 hover:text-white hover:bg-white/15'
+                        ? 'text-neutral-800 hover:bg-black/5 dark:text-white/95 dark:hover:text-white dark:hover:bg-white/15'
                         : 'text-content hover:bg-hover'
                   )}
                 >
@@ -346,7 +346,7 @@ export function Header({
           className={cn(
             'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur pb-[env(safe-area-inset-bottom)]',
             transparentHome || pathname === '/history' || pathname === '/downloads' || pathname === '/settings'
-              ? 'bg-white/95 border-neutral-200'
+              ? 'bg-white/95 border-neutral-200 dark:bg-surface/95 dark:border-line'
               : 'bg-surface/95 border-line'
           )}
         >
@@ -391,7 +391,7 @@ function IconButton({
     <button
       className={cn(
         'p-2 rounded-md transition-colors',
-        transparentHome ? 'text-white/85 hover:text-white hover:bg-white/15' : 'text-muted hover:text-content hover:bg-hover'
+        transparentHome ? 'text-neutral-700 hover:text-neutral-900 hover:bg-black/5 dark:text-white/85 dark:hover:text-white dark:hover:bg-white/15' : 'text-muted hover:text-content hover:bg-hover'
       )}
       title={label}
       aria-label={label}

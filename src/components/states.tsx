@@ -1,13 +1,11 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { Icon, type IconName } from './icon';
 
 /**
  * 全站统一的状态呈现：加载中 / 空态 / 错误态。
- * 此前各处以 h-5/h-8/h-9 × border-2/3/4 的多种 spinner、
- * 「图标+标题」/「虚线框」/`❌` emoji / 纯文字四种空态混用，这里收敛为三个组件。
  */
 
 const SPINNER_SIZE = {
@@ -39,11 +37,80 @@ export function Spinner({
   );
 }
 
-/** 加载中：spinner + 可选文案（替代各处「纯文字 加载中...」） */
+const COLORFUL_SIZE = {
+  sm: 'w-5 h-5',
+  md: 'w-8 h-8',
+  lg: 'w-10 h-10',
+} as const;
+
+/** 与 Logo 同款霓虹渐变的彩色加载动画（动态渐变圆环 + 中心播放三角） */
+export function ColorfulLoader({
+  size = 'md',
+  label,
+  className,
+}: {
+  size?: keyof typeof COLORFUL_SIZE;
+  label?: string;
+  className?: string;
+}) {
+  const uid = useId().replace(/:/g, '');
+  return (
+    <div className={cn('inline-flex items-center justify-center gap-2.5', className)} role="status">
+      <div className={cn('relative shrink-0', COLORFUL_SIZE[size])}>
+        <svg className="w-full h-full animate-spin" viewBox="0 0 50 50" aria-hidden>
+          <defs>
+            <linearGradient id={`${uid}-ring`} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#2ee8b5" />
+              <stop offset="28%" stopColor="#33a8ff" />
+              <stop offset="56%" stopColor="#8b60ff" />
+              <stop offset="80%" stopColor="#f04a85" />
+              <stop offset="100%" stopColor="#ff9952" />
+            </linearGradient>
+          </defs>
+          <circle
+            cx="25"
+            cy="25"
+            r="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="4"
+            className="text-line/40"
+          />
+          <circle
+            cx="25"
+            cy="25"
+            r="20"
+            fill="none"
+            stroke={`url(#${uid}-ring)`}
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            className="animate-logo-dash"
+          />
+        </svg>
+        <svg className="absolute inset-0 m-auto w-[42%] h-[42%]" viewBox="0 0 24 24" aria-hidden>
+          <defs>
+            <linearGradient id={`${uid}-play`} x1="0%" y1="15%" x2="100%" y2="85%">
+              <stop offset="0%" stopColor="#32e4ff" />
+              <stop offset="50%" stopColor="#8b60ff" />
+              <stop offset="100%" stopColor="#ff9952" />
+            </linearGradient>
+          </defs>
+          <path
+            fill={`url(#${uid}-play)`}
+            d="M8 5.6c0-.9 1-1.4 1.8-.9l9.8 6.4c.7.4.7 1.4 0 1.8l-9.8 6.4c-.8.5-1.8 0-1.8-.9V5.6z"
+          />
+        </svg>
+      </div>
+      {label && <span className="text-xs sm:text-sm text-muted">{label}</span>}
+    </div>
+  );
+}
+
+/** 加载中：Logo 同款彩色加载动画 + 可选文案 */
 export function LoadingState({ label, className }: { label?: string; className?: string }) {
   return (
     <div className={cn('flex flex-col items-center justify-center gap-3 py-10', className)}>
-      <Spinner size="md" />
+      <ColorfulLoader size="md" />
       {label && <p className="text-sm text-muted">{label}</p>}
     </div>
   );
