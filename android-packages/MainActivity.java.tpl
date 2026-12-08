@@ -1128,6 +1128,7 @@ public class MainActivity extends Activity {
                     c.setUseCaches(false);
                     c.setConnectTimeout(15000);
                     c.setReadTimeout(45000);
+                    c.setRequestProperty("Connection", "keep-alive");
                     c.setRequestProperty("User-Agent",
                             "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36");
                     if (rangeHeader != null) c.setRequestProperty("Range", rangeHeader);
@@ -1154,12 +1155,14 @@ public class MainActivity extends Activity {
 
     private void handleProxyClient(Socket client) {
         HttpURLConnection conn = null;
+        int prevPriority = Thread.currentThread().getPriority();
         try (Socket sock = client) {
+            Thread.currentThread().setPriority(Thread.MAX_PRIORITY);
             lastProxyTrafficAt = System.currentTimeMillis();
             sock.setSoTimeout(90000);
             sock.setKeepAlive(true);
             sock.setTcpNoDelay(true);
-            sock.setSendBufferSize(128 * 1024);
+            sock.setSendBufferSize(256 * 1024);
             BufferedReader reader = new BufferedReader(
                     new InputStreamReader(sock.getInputStream(), StandardCharsets.ISO_8859_1));
             String requestLine = reader.readLine();
@@ -1253,6 +1256,7 @@ public class MainActivity extends Activity {
                 byte[] buf = new byte[65536];
                 int n;
                 while ((n = in.read(buf)) > 0) {
+                    lastProxyTrafficAt = System.currentTimeMillis();
                     out.write(buf, 0, n);
                 }
                 in.close();
@@ -1260,6 +1264,7 @@ public class MainActivity extends Activity {
             out.flush();
         } catch (Exception ignored) {
         } finally {
+            Thread.currentThread().setPriority(prevPriority);
             if (conn != null) conn.disconnect();
         }
     }
@@ -1334,8 +1339,9 @@ public class MainActivity extends Activity {
 
     private void startCastKeepAlive(String title, boolean proxyMode) {
         // 必须先启动前台服务：投屏瞬间 app 仍在前台，startForegroundService 不会被
-        // Android 12+ 的后台启动限制拦截。直连模式下仅挂极轻量通知（零锁/零静音流/零干扰）；
-        // 仅在老电视必须走本机中转代理时才启用全套后台保活并提示电池白名单。
+        // Android 12+ / 鸿蒙 7.0 的后台启动限制拦截。
+        // 针对华为鸿蒙 7.0（及卓易通容器）的后台冻结机制，无论直连还是中转模式，
+        // 投屏期间均挂载完整的媒体播放前台服务与保活锁，防止切后台或息屏后被冻结卡住。
         try {
             Intent intent = new Intent(this, CastKeepAliveService.class);
             intent.setAction(CastKeepAliveService.ACTION_START);
@@ -1349,8 +1355,8 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Log.e(TAG, "启动投屏保活服务失败: " + e.getMessage(), e);
         }
-        // 电视直连模式完全不依赖手机后台，不打扰用户弹权限框；仅本地中转模式才申请通知/电池白名单
-        if (!proxyMode) return;
+        // 非华为设备直连模式不弹窗打扰；华为/鸿蒙或本地中转模式需确保通知与电池白名单已放行
+        if (!proxyMode && !isHuaweiOrHonor()) return;
         // LibreCastBridge 在后台线程回调，权限与电池白名单弹窗必须切回主线程，且错开 600ms 避免弹窗互抢焦点
         runOnUiThread(() -> {
             boolean requestedNotify = false;
@@ -1493,9 +1499,10 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * 按需分层保活服务：
-     * - 电视直连模式（proxyMode=false）：仅挂极轻量通知，零 WakeLock/WifiLock、零静音流、零 MediaSession 劫持，完全不影响手机日常使用与电量；
-     * - 本地代理中转模式（proxyMode=true）：开启 mediaPlayback|dataSync 双类型前台服务 + WakeLock/WifiLock + 1x1 透明悬浮窗 + 通话/语音自动让路静音保活 + 25s 心跳。
+     * 华为鸿蒙 7.0 增强版后台不断流保活服务：
+     * - 始终使用 mediaPlayback | dataSync 双类型前台服务 + MediaSession（Notification.MediaStyle）；
+     * - 持有 WakeLock + WifiLock + 1x1 透明悬浮窗（授权后）+ 不可闻低频音频流（CONTENT_TYPE_MUSIC，避开系统零能量冻结）；
+     * - 通话/微信语音时自动暂停音频流让路，20s 心跳维持锁并自动检测电视停止状态以释放资源。
      */
     public static class CastKeepAliveService extends Service {
         static final String ACTION_START = "com.libretv.CAST_START";
@@ -1519,10 +1526,12 @@ public class MainActivity extends Activity {
         private WindowManager overlayWindowManager;
         private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
         private String currentTitle = "正在投屏";
+        private int heartbeatTick = 0;
         private final Runnable heartbeatTask = new Runnable() {
             @Override
             public void run() {
-                if (!running || !proxyMode) return;
+                if (!running) return;
+                heartbeatTick++;
                 acquireLocks();
                 // 通话/微信语音期间不刷新 MediaSession，避免干扰通话音频路由
                 AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
@@ -1530,9 +1539,12 @@ public class MainActivity extends Activity {
                 if (!inCall) {
                     updateMediaSessionState(PlaybackState.STATE_PLAYING);
                 }
-                // 若代理已超过 10 分钟无任何流量，检测电视是否已停止；若电视已关机/停止则自动释放保活锁
+                // 代理模式超过 10 分钟无流量，或直连模式每隔 60s（第 3 次心跳）检测电视是否已停止；若电视已关机/停止则自动释放保活锁
                 long idleMs = System.currentTimeMillis() - lastProxyTrafficAt;
-                if (lastProxyTrafficAt > 0 && idleMs > 10 * 60 * 1000L) {
+                boolean shouldCheckTv = proxyMode
+                        ? (lastProxyTrafficAt > 0 && idleMs > 10 * 60 * 1000L)
+                        : (heartbeatTick % 3 == 0);
+                if (shouldCheckTv) {
                     final Device d = activeCastDevice;
                     if (d != null) {
                         castProxyExecutor.submit(() -> {
@@ -1545,7 +1557,7 @@ public class MainActivity extends Activity {
                         });
                     }
                 }
-                heartbeatHandler.postDelayed(this, 25000);
+                heartbeatHandler.postDelayed(this, 20000);
             }
         };
 
@@ -1599,17 +1611,9 @@ public class MainActivity extends Activity {
             currentTitle = title;
             proxyMode = intent != null ? intent.getBooleanExtra("proxy_mode", activeCastUsingProxy) : activeCastUsingProxy;
             running = true;
+            heartbeatTick = 0;
             ensureChannel();
-            if (proxyMode) {
-                ensureMediaSession(title);
-            } else {
-                // 直连模式主动释放重资源，确保对手机音频、蓝牙、音量键、电量零干扰
-                heartbeatHandler.removeCallbacks(heartbeatTask);
-                detachPixelOverlay();
-                stopSilentAudio();
-                releaseMediaSession();
-                releaseLocks();
-            }
+            ensureMediaSession(title);
 
             Intent stopIntent = new Intent(this, CastKeepAliveService.class);
             stopIntent.setAction(ACTION_STOP);
@@ -1627,8 +1631,8 @@ public class MainActivity extends Activity {
             Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                     ? new Notification.Builder(this, CHANNEL_ID)
                     : new Notification.Builder(this);
-            nb.setContentTitle(proxyMode ? "影小集 后台中转投屏中" : "影小集 电视直连播放中")
-                    .setContentText(proxyMode ? title : (title + " · 切应用或熄屏不影响播放"))
+            nb.setContentTitle(proxyMode ? "影小集 后台中转投屏中" : "影小集 投屏保活中")
+                    .setContentText(proxyMode ? title : (title + " · 后台防冻结运行中"))
                     .setSmallIcon(android.R.drawable.stat_sys_upload_done)
                     .setCategory(Notification.CATEGORY_TRANSPORT)
                     .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -1636,7 +1640,7 @@ public class MainActivity extends Activity {
             if (openPending != null) {
                 nb.setContentIntent(openPending);
             }
-            if (proxyMode && mediaSession != null) {
+            if (mediaSession != null) {
                 nb.setStyle(new Notification.MediaStyle().setMediaSession(mediaSession.getSessionToken()));
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1647,9 +1651,8 @@ public class MainActivity extends Activity {
             }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    int fgsType = proxyMode
-                            ? (ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK | ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-                            : ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
+                    int fgsType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                            | ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC;
                     startForeground(NOTIFY_ID, nb.build(), fgsType);
                 } else {
                     startForeground(NOTIFY_ID, nb.build());
@@ -1670,14 +1673,12 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            if (proxyMode) {
-                acquireLocks();
-                startSilentAudio();
-                attachPixelOverlay();
-                heartbeatHandler.removeCallbacks(heartbeatTask);
-                heartbeatHandler.postDelayed(heartbeatTask, 25000);
-            }
-            return proxyMode ? START_STICKY : START_NOT_STICKY;
+            acquireLocks();
+            startSilentAudio();
+            attachPixelOverlay();
+            heartbeatHandler.removeCallbacks(heartbeatTask);
+            heartbeatHandler.postDelayed(heartbeatTask, 20000);
+            return START_STICKY;
         }
 
         private void stopAllAndSelf(boolean sendTvStop) {
@@ -1742,7 +1743,7 @@ public class MainActivity extends Activity {
             overlayKeepAliveView = null;
         }
 
-        /** 智能让路微幅不可闻 AudioTrack 保活：仅代理中转模式启用，不申请音频焦点；检测到通话/微信语音时自动暂停让路 */
+        /** 针对鸿蒙 7.0 音频能量检测优化的微幅不可闻 AudioTrack 保活：使用 CONTENT_TYPE_MUSIC + 非零低频正弦波，通话/语音自动让路 */
         @SuppressWarnings("deprecation")
         private synchronized void startSilentAudio() {
             if (keepSilentAudio && silentAudioThread != null && silentAudioThread.isAlive()) return;
@@ -1756,7 +1757,7 @@ public class MainActivity extends Activity {
                     silentAudioTrack = new AudioTrack(
                             new AudioAttributes.Builder()
                                     .setUsage(AudioAttributes.USAGE_MEDIA)
-                                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                                     .build(),
                             new AudioFormat.Builder()
                                     .setSampleRate(sampleRate)
@@ -1766,21 +1767,26 @@ public class MainActivity extends Activity {
                             bufSize,
                             AudioTrack.MODE_STREAM,
                             AudioManager.AUDIO_SESSION_ID_GENERATE);
-                    silentAudioTrack.setVolume(0.0001f);
+                    silentAudioTrack.setVolume(0.003f);
                 } else {
                     silentAudioTrack = new AudioTrack(
                             AudioManager.STREAM_MUSIC, sampleRate,
                             AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT,
                             bufSize, AudioTrack.MODE_STREAM);
-                    silentAudioTrack.setStereoVolume(0.0001f, 0.0001f);
+                    silentAudioTrack.setStereoVolume(0.003f, 0.003f);
                 }
                 silentAudioTrack.play();
                 keepSilentAudio = true;
                 final AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                 silentAudioThread = new Thread(() -> {
-                    short[] pcm = new short[bufSize / 2];
+                    int samples = bufSize / 2;
+                    short[] pcm = new short[samples];
                     for (int i = 0; i < pcm.length; i++) {
-                        pcm[i] = (short) ((i & 1) == 0 ? 1 : -1);
+                        // 50Hz 微幅正弦波（约 -78dB），手机扬声器完全不可闻，同时避免鸿蒙 AudioMixer 截断为 0 触发静音冻结
+                        double val = Math.sin(2.0 * Math.PI * 50.0 * i / sampleRate) * 4.0;
+                        short s = (short) Math.round(val);
+                        if (s == 0) s = (short) ((i & 1) == 0 ? 2 : -2);
+                        pcm[i] = s;
                     }
                     boolean pausedForCall = false;
                     while (keepSilentAudio && silentAudioTrack != null) {
@@ -1804,6 +1810,7 @@ public class MainActivity extends Activity {
                         }
                     }
                 }, "libretv-silent-keepalive");
+                silentAudioThread.setPriority(Thread.MAX_PRIORITY);
                 silentAudioThread.setDaemon(true);
                 silentAudioThread.start();
             } catch (Throwable t) {
