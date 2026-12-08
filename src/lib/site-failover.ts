@@ -15,8 +15,8 @@ export interface SiteOption {
 }
 
 export const SITE_OPTIONS: SiteOption[] = [
-  { id: 'recommended', label: '云服务器（推荐）', url: 'http://59.80.20.98/' },
-  { id: 'proxy', label: '代理云服务', url: 'https://libretv-alyq.onrender.com/' },
+  { id: 'recommended', label: '推荐', url: 'http://59.80.20.98:8081/' },
+  { id: 'proxy', label: '备用', url: 'https://libretv-alyq.onrender.com/' },
 ];
 
 /** 探测站点是否可达（no-cors：能建立连接即视为可用，无需读响应内容） */

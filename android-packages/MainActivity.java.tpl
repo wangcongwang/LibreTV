@@ -278,7 +278,7 @@ public class MainActivity extends Activity {
         splashCenter.setOrientation(LinearLayout.VERTICAL);
         splashCenter.setGravity(Gravity.CENTER);
         float density = getResources().getDisplayMetrics().density;
-        int logoPx = Math.round(112 * density);
+        int logoPx = Math.round(64 * density);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.splash_logo);
         logo.setScaleType(ImageView.ScaleType.FIT_CENTER);

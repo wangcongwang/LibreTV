@@ -104,8 +104,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         }
         logoView.imageScaling = .scaleProportionallyUpOrDown
         logoView.translatesAutoresizingMaskIntoConstraints = false
-        logoView.widthAnchor.constraint(equalToConstant: 88).isActive = true
-        logoView.heightAnchor.constraint(equalToConstant: 88).isActive = true
+        logoView.widthAnchor.constraint(equalToConstant: 64).isActive = true
+        logoView.heightAnchor.constraint(equalToConstant: 64).isActive = true
 
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
