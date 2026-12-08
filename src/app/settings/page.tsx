@@ -248,12 +248,12 @@ export default function SettingsPage() {
 
         {/* 分组 4：站点与外观 */}
         <SettingsGroup title="站点与外观">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 px-4 py-3.5">
+          <div className="flex items-center justify-between gap-2 px-4 py-3.5">
             <div className="min-w-0">
               <div className="text-sm font-medium text-content">站点</div>
               <div className="text-xs text-muted mt-0.5">切换连接的服务线路</div>
             </div>
-            <div className="inline-flex flex-wrap rounded-2xl sm:rounded-full bg-chip p-0.5 shrink-0 self-start sm:self-auto">
+            <div className="inline-flex flex-wrap justify-end rounded-full bg-chip p-0.5 shrink-0">
               {SITE_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}
