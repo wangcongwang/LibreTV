@@ -19,6 +19,7 @@ interface DoubanRawSubject {
   cover: string;
   rate: string;
   url?: string;
+  episodes_info?: string;
 }
 
 export interface DoubanFilterOptions {
@@ -279,6 +280,7 @@ export async function fetchDoubanRecommend(
     title: s.title,
     cover: s.cover,
     rating: s.rate && s.rate !== '0' ? s.rate : undefined,
+    remarks: s.episodes_info?.trim() || undefined,
     isTv: type === 'tv',
   }));
 

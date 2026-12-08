@@ -373,6 +373,11 @@ function SearchPageContent() {
                                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-500/10 text-orange-500 text-[11px] font-medium">
                                   热度榜 #{rank}
                                 </span>
+                                {item.remarks && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-accent/10 text-accent text-[11px] font-medium">
+                                    {item.remarks}
+                                  </span>
+                                )}
                                 {item.rating && (
                                   <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 text-[11px] font-medium">
                                     ★ 评分 {item.rating}

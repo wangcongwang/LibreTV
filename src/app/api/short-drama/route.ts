@@ -46,7 +46,7 @@ async function fetchCmsShortDramas(
       id: `${source.key}:${item.vodId}`,
       title: item.name,
       cover: item.pic || '',
-      rating: item.remarks || undefined,
+      remarks: item.remarks || undefined,
       isTv: true,
     }));
   } catch {
