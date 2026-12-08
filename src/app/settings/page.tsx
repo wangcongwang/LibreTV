@@ -11,6 +11,7 @@ import { clearVideoCache, getCacheSummary, loadCacheSettings, saveCacheSettings,
 import { cn } from '@/lib/utils';
 
 const SITE_OPTIONS = [
+  { id: 'recommended', label: '云服务器（推荐）', url: 'http://59.80.20.98/' },
   { id: 'cloud', label: '云服务器', url: 'http://43.226.36.70/' },
   { id: 'proxy', label: '代理云服务', url: 'https://libretv-alyq.onrender.com/' },
 ] as const;
@@ -37,7 +38,7 @@ export default function SettingsPage() {
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
   const [scrolled, setScrolled] = useState(false);
-  const [activeSite, setActiveSite] = useState<SiteId>('proxy');
+  const [activeSite, setActiveSite] = useState<SiteId>('recommended');
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -94,7 +95,15 @@ export default function SettingsPage() {
           /* 忽略 */
         }
       }
-      setActiveSite(currentUrl.includes('43.226.36.70') ? 'cloud' : 'proxy');
+      if (currentUrl.includes('59.80.20.98')) {
+        setActiveSite('recommended');
+      } else if (currentUrl.includes('43.226.36.70')) {
+        setActiveSite('cloud');
+      } else if (currentUrl.includes('onrender.com')) {
+        setActiveSite('proxy');
+      } else {
+        setActiveSite('recommended');
+      }
     }
     refreshCache();
     refreshNativeStatus();
@@ -248,12 +257,12 @@ export default function SettingsPage() {
 
         {/* 分组 4：站点与外观 */}
         <SettingsGroup title="站点与外观">
-          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 px-4 py-3.5">
             <div className="min-w-0">
               <div className="text-sm font-medium text-content">站点</div>
               <div className="text-xs text-muted mt-0.5">切换连接的服务线路</div>
             </div>
-            <div className="inline-flex rounded-full bg-chip p-0.5 shrink-0">
+            <div className="inline-flex flex-wrap rounded-2xl sm:rounded-full bg-chip p-0.5 shrink-0 self-start sm:self-auto">
               {SITE_OPTIONS.map((opt) => (
                 <button
                   key={opt.id}

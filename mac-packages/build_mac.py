@@ -18,7 +18,7 @@ APP_NAME = "影小集"
 APP_BUNDLE = ROOT / f"{APP_NAME}.app"
 DMG_PATH = ROOT / f"{APP_NAME}.dmg"
 
-CLOUD_URL = os.environ.get("LIBRETV_CLOUD_URL", "https://libretv-alyq.onrender.com/").strip()
+CLOUD_URL = os.environ.get("LIBRETV_CLOUD_URL", "http://59.80.20.98/").strip()
 CLOUD_PASSWORD = os.environ.get("LIBRETV_CLOUD_PASSWORD", "ltv-20314d2da63d67a20f9460ac").strip()
 
 
