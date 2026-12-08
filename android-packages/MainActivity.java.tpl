@@ -208,6 +208,27 @@ public class MainActivity extends Activity {
         public void requestOverlayPermission() {
             runOnUiThread(() -> MainActivity.this.requestOverlayPermission());
         }
+
+        @JavascriptInterface
+        public String getServerUrl() {
+            String saved = loadUrl();
+            if (saved != null && !saved.isEmpty()) return saved;
+            return getString(R.string.default_url);
+        }
+
+        @JavascriptInterface
+        public void setServerUrl(String url) {
+            if (url == null || url.trim().isEmpty()) return;
+            final String target = url.trim();
+            saveUrl(target);
+            runOnUiThread(() -> {
+                String dest = target;
+                if (isTvDevice && !dest.contains("tv=1")) {
+                    dest = dest + (dest.contains("?") ? "&tv=1" : "?tv=1");
+                }
+                loadWithLogin(dest);
+            });
+        }
     }
 
     @Override
@@ -353,9 +374,10 @@ public class MainActivity extends Activity {
         };
         web.setWebChromeClient(chromeClient);
 
-        // 直接使用打包内置的默认服务器地址进入，不再弹出首次地址配置框
+        // 优先使用用户上次切换保存的站点地址，否则使用打包内置默认地址
+        String savedUrl = loadUrl();
         String defaultUrl = getString(R.string.default_url);
-        String url = (defaultUrl != null && !defaultUrl.isEmpty()) ? defaultUrl : loadUrl();
+        String url = (savedUrl != null && !savedUrl.isEmpty()) ? savedUrl : defaultUrl;
         if (url == null || url.isEmpty()) {
             hideSplash();
             showUrlDialog(true);

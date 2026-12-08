@@ -1,10 +1,12 @@
 import Cocoa
 import WebKit
 
-private let defaultServerUrl = "https://libretv-alyq.onrender.com/"
+private let defaultServerUrl = "http://43.226.36.70/"
 private let cloudPassword = "ltv-20314d2da63d67a20f9460ac"
 
-class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate {
+private let serverUrlKey = "libretv_server_url"
+
+class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private var window: NSWindow!
     private var webView: WKWebView!
     private var splashView: NSView!
@@ -30,6 +32,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         root.autoresizingMask = [.width, .height]
 
         let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "libreHost")
         config.allowsAirPlayForMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.setValue(true, forKey: "fullScreenEnabled")
@@ -51,7 +54,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        loginAndLoad(baseUrl: defaultServerUrl)
+        let initialUrl = UserDefaults.standard.string(forKey: serverUrlKey) ?? defaultServerUrl
+        loginAndLoad(baseUrl: initialUrl)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
             self?.hideSplash()
         }
@@ -198,6 +202,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             webView.load(navigationAction.request)
         }
         return nil
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "libreHost",
+              let dict = message.body as? [String: Any],
+              let action = dict["action"] as? String,
+              action == "setServerUrl",
+              let newUrl = dict["url"] as? String,
+              !newUrl.isEmpty else { return }
+        UserDefaults.standard.set(newUrl, forKey: serverUrlKey)
+        loginAndLoad(baseUrl: newUrl)
     }
 
     @objc private func reloadPage() {

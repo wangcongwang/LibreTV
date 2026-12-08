@@ -10,6 +10,13 @@ import { useToast } from '@/components/toast';
 import { clearVideoCache, getCacheSummary, loadCacheSettings, saveCacheSettings, type CacheSummary } from '@/lib/video-cache';
 import { cn } from '@/lib/utils';
 
+const SITE_OPTIONS = [
+  { id: 'cloud', label: '云服务器', url: 'http://43.226.36.70/' },
+  { id: 'proxy', label: '代理云服务', url: 'https://libretv-alyq.onrender.com/' },
+] as const;
+
+type SiteId = (typeof SITE_OPTIONS)[number]['id'];
+
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
@@ -21,6 +28,7 @@ export default function SettingsPage() {
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
   const [scrolled, setScrolled] = useState(false);
+  const [activeSite, setActiveSite] = useState<SiteId>('proxy');
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
   const markCount = Object.keys(store.skipMarks).length;
 
@@ -63,6 +71,19 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const bridge = getBridge();
+      let currentUrl = window.location.origin;
+      if (bridge && typeof bridge.getServerUrl === 'function') {
+        try {
+          const nativeUrl = bridge.getServerUrl();
+          if (nativeUrl) currentUrl = nativeUrl;
+        } catch {
+          /* 忽略 */
+        }
+      }
+      setActiveSite(currentUrl.includes('43.226.36.70') ? 'cloud' : 'proxy');
+    }
     refreshCache();
     refreshNativeStatus();
     window.addEventListener('focus', refreshNativeStatus);
@@ -213,8 +234,47 @@ export default function SettingsPage() {
           />
         </SettingsGroup>
 
-        {/* 分组 4：外观主题 */}
-        <SettingsGroup title="外观显示">
+        {/* 分组 4：站点与外观 */}
+        <SettingsGroup title="站点与外观">
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-content">站点</div>
+              <div className="text-xs text-muted mt-0.5 truncate">
+                {SITE_OPTIONS.find((s) => s.id === activeSite)?.url}
+              </div>
+            </div>
+            <div className="inline-flex rounded-full bg-chip p-0.5 shrink-0">
+              {SITE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    if (activeSite === opt.id) return;
+                    setActiveSite(opt.id);
+                    toast(`正在切换至「${opt.label}」...`, 'info');
+                    const bridge = getBridge();
+                    if (bridge && typeof bridge.setServerUrl === 'function') {
+                      bridge.setServerUrl(opt.url);
+                      return;
+                    }
+                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                    const macHandler = (window as any).webkit?.messageHandlers?.libreHost;
+                    if (macHandler && typeof macHandler.postMessage === 'function') {
+                      macHandler.postMessage({ action: 'setServerUrl', url: opt.url });
+                      return;
+                    }
+                    window.location.href = opt.url;
+                  }}
+                  className={cn(
+                    'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
+                    activeSite === opt.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div className="min-w-0">
               <div className="text-sm font-medium text-content">外观主题</div>
