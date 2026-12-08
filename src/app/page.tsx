@@ -68,6 +68,14 @@ function HomeContent() {
   const [input, setInput] = useState(urlQuery);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   const [activeCarouselCover, setActiveCarouselCover] = useState<string | null>(null);
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   /** 流式搜索中已结算的源（data 就绪前用于增量渲染） */
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -295,16 +303,12 @@ function HomeContent() {
       <Header
         showSearch
         transparentHome={!urlQuery}
+        scrolled={scrolled}
         searchValue={input}
         onSearchChange={setInput}
         onSearchSubmit={runSearch}
         onSearchClear={() => setInput('')}
         searchInputRef={inputRef}
-        filterConfig={{
-          open: filterOpen,
-          activeCount: activeFilterCount,
-          onToggle: () => setFilterOpen((v) => !v),
-        }}
       />
 
       <main className={cn('relative z-10 flex-1 w-full mx-auto', isTv ? 'max-w-7xl px-8 py-5' : 'max-w-6xl px-3 sm:px-4 pt-2 pb-20 sm:py-5')}>
@@ -501,6 +505,7 @@ function HomeContent() {
         {!urlQuery && (
           <RecommendSection
             filters={filters}
+            scrolled={scrolled}
             onActiveCoverChange={setActiveCarouselCover}
             onPick={(title) => {
               setInput(title);

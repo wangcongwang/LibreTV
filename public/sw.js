@@ -94,7 +94,15 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 3. 页面 HTML / RSC 导航：Stale-While-Revalidate
-  if (req.mode === 'navigate' || url.pathname === '/' || url.pathname === '/live' || url.pathname === '/watch' || url.pathname === '/about') {
+  if (
+    req.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/search' ||
+    url.pathname === '/filter' ||
+    url.pathname === '/live' ||
+    url.pathname === '/watch' ||
+    url.pathname === '/about'
+  ) {
     event.respondWith(
       caches.open(PAGE_CACHE).then(async (cache) => {
         const cached = await cache.match(req);

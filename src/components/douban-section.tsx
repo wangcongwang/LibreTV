@@ -63,10 +63,12 @@ export function RecommendSection({
   onPick,
   filters,
   onActiveCoverChange,
+  scrolled = false,
 }: {
   onPick: (title: string) => void;
   filters?: HomeFilters;
   onActiveCoverChange?: (coverUrl: string | null) => void;
+  scrolled?: boolean;
 }) {
   const doubanEnabled = useAppStore((s) => s.doubanEnabled);
   const recommendSource = useAppStore((s) => s.recommendSource);
@@ -74,23 +76,25 @@ export function RecommendSection({
   if (!doubanEnabled) return null;
   if (recommendSource === 'bangumi') return <BangumiView onPick={onPick} />;
   if (recommendSource === 'hot-list') return <HotListView onPick={onPick} />;
-  return <DoubanView onPick={onPick} filters={filters} onActiveCoverChange={onActiveCoverChange} />;
+  return <DoubanView onPick={onPick} filters={filters} onActiveCoverChange={onActiveCoverChange} scrolled={scrolled} />;
 }
 
 /**
  * 豆瓣推荐：
  * 1. 一级分类（首页 / 电影 / 剧集 / 短剧 / 动漫 / 综艺）吸顶在 title 栏下方；
  * 2. 一级分类下方展示当前分类的热播剧轮播图；
- * 3. 轮播图下方为当前分类的二级分类（向上滑动时吸顶在一级分类下方）。
+ * 3. 轮播图下方为当前分类的二级分类（无背景，随页面一起滚动）。
  */
 function DoubanView({
   onPick,
   filters,
   onActiveCoverChange,
+  scrolled = false,
 }: {
   onPick: (title: string) => void;
   filters?: HomeFilters;
   onActiveCoverChange?: (coverUrl: string | null) => void;
+  scrolled?: boolean;
 }) {
   const isTv = useTvMode();
   const rawCategories = useAppStore((s) => s.doubanCategories);
@@ -263,12 +267,13 @@ function DoubanView({
 
   return (
     <section aria-label="影视推荐">
-      {/* 1. 一级分类：去掉背景与下划线，选中态放大白色字体，默认态 70% 白色 */}
+      {/* 1. 一级分类：轮播图滑到分类栏底部后，出现与 title 相同的背景并融合一体 */}
       {!custom && (
         <div
           className={cn(
-            'sticky z-30 bg-transparent',
-            isTv ? 'top-16 -mx-8 px-8 py-2 mb-3' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4 mb-2.5'
+            'sticky z-30 transition-colors duration-200',
+            scrolled ? 'bg-[#0d1526]/85 backdrop-blur-md' : 'bg-transparent',
+            isTv ? 'top-16 -mx-8 px-8 py-2 mb-3' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4 pb-2 mb-2.5'
           )}
         >
           <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'grid grid-cols-6 items-baseline sm:inline-flex sm:gap-2')}>
@@ -304,20 +309,9 @@ function DoubanView({
         onActiveCoverChange={onActiveCoverChange}
       />
 
-      {/* 3. 二级分类：首页、动漫、综艺不展示二级分类；其余分类位于轮播图下方，向上滑动时吸顶在一级分类下方 */}
+      {/* 3. 二级分类：首页、动漫、综艺不展示二级分类；其余分类无背景色，随页面一起滚动 */}
       {(custom || (type !== 'home' && type !== 'anime' && type !== 'variety')) && (
-        <div
-          className={cn(
-            'sticky z-20 bg-page/95 backdrop-blur py-2 mb-3 border-b border-line/40',
-            custom
-              ? isTv
-                ? 'top-16 -mx-8 px-8'
-                : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4'
-              : isTv
-                ? 'top-[7.5rem] -mx-8 px-8'
-                : 'top-[5.25rem] sm:top-[5.75rem] -mx-3 px-3 sm:-mx-4 sm:px-4'
-          )}
-        >
+        <div className="py-1.5 mb-3">
           {custom ? (
             <div className={cn('flex items-center gap-2', isTv ? 'flex-wrap' : 'overflow-x-auto no-scrollbar sm:flex-wrap')}>
               {categories.map((c) => (
@@ -326,7 +320,7 @@ function DoubanView({
                   className={cn(
                     'shrink-0 rounded-full font-medium transition-colors',
                     isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                    c.id === activeId ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+                    c.id === activeId ? 'bg-accent text-on-accent' : 'text-neutral-600 hover:text-neutral-900'
                   )}
                   onClick={() => selectCategory(c)}
                 >
@@ -342,7 +336,7 @@ function DoubanView({
                   className={cn(
                     'shrink-0 rounded-full font-medium transition-colors',
                     isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                    t === tag ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
+                    t === tag ? 'bg-accent text-on-accent' : 'text-neutral-600 hover:text-neutral-900'
                   )}
                   onClick={() => setTag(t)}
                 >

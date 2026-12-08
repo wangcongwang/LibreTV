@@ -19,6 +19,7 @@ export interface HeaderFilterConfig {
 
 interface HeaderProps {
   showSearch?: boolean;
+  showFilter?: boolean;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   onSearchSubmit?: (value: string) => void;
@@ -27,11 +28,14 @@ interface HeaderProps {
   filterConfig?: HeaderFilterConfig;
   /** 首页推荐态：顶栏透明融入毛玻璃背景 */
   transparentHome?: boolean;
+  /** 首页滚动状态：轮播图滑到分类栏底部后与分类栏融合为同一背景 */
+  scrolled?: boolean;
 }
 
 /** 顶部导航：Logo + 搜索框（全端位于 title 栏）+ 右侧功能按钮；手机端底部 4 格 Tab 栏（首页/历史/下载/设置） */
 export function Header({
   showSearch = true,
+  showFilter = true,
   searchValue,
   onSearchChange,
   onSearchSubmit,
@@ -39,6 +43,7 @@ export function Header({
   searchInputRef,
   filterConfig,
   transparentHome = false,
+  scrolled = false,
 }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -114,9 +119,11 @@ export function Header({
     <>
       <header
         className={cn(
-          'sticky top-0 z-40 transition-colors',
+          'sticky top-0 z-40 transition-colors duration-200',
           transparentHome
-            ? 'bg-black/20 backdrop-blur-md border-b border-white/10'
+            ? scrolled
+              ? 'bg-[#0d1526]/85 backdrop-blur-md border-b-0'
+              : 'bg-transparent border-b-0'
             : 'bg-surface/90 backdrop-blur border-b border-line'
         )}
       >
@@ -162,9 +169,11 @@ export function Header({
                       ref={inputRef}
                       type="search"
                       enterKeyHint="search"
+                      readOnly={pathname !== '/search'}
                       className={cn(
                         'flex-1 min-w-0 py-1 bg-transparent text-xs sm:text-sm focus:outline-none [&::-webkit-search-cancel-button]:appearance-none',
-                        transparentHome ? 'text-white placeholder:text-white/70' : 'text-content placeholder:text-faint'
+                        transparentHome ? 'text-white placeholder:text-white/70' : 'text-content placeholder:text-faint',
+                        pathname !== '/search' && 'cursor-pointer'
                       )}
                       aria-label="搜索影片"
                       placeholder="搜索电影、剧集、短剧、动漫、综艺..."
@@ -174,7 +183,19 @@ export function Header({
                         setQuery(e.target.value);
                         searchHistory.resetActive();
                       }}
-                      onFocus={searchHistory.onFocus}
+                      onFocus={() => {
+                        if (pathname !== '/search') {
+                          inputRef.current?.blur();
+                          router.push('/search');
+                          return;
+                        }
+                        searchHistory.onFocus();
+                      }}
+                      onClick={() => {
+                        if (pathname !== '/search') {
+                          router.push('/search');
+                        }
+                      }}
                       onKeyDown={(e) => {
                         searchHistory.onKeyDown(e, pickHistory);
                         if (
@@ -227,29 +248,32 @@ export function Header({
                 )}
               </div>
 
-              {filterConfig && (
+              {(showFilter || filterConfig) && (
                 <button
                   type="button"
                   data-filter-trigger="true"
-                  onClick={filterConfig.onToggle}
-                  aria-expanded={filterConfig.open}
+                  onClick={() => {
+                    if (filterConfig?.onToggle) filterConfig.onToggle();
+                    else router.push('/filter');
+                  }}
+                  aria-expanded={filterConfig?.open}
                   aria-label="筛选"
                   title="筛选"
                   className={cn(
-                    'relative shrink-0 inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border transition-colors',
-                    filterConfig.open || filterConfig.activeCount > 0
-                      ? 'border-accent bg-accent/15 text-accent'
+                    'relative shrink-0 inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full transition-colors',
+                    filterConfig?.open || (filterConfig?.activeCount ?? 0) > 0
+                      ? 'text-accent'
                       : transparentHome
-                        ? 'border-white/25 bg-white/15 text-white/90 hover:bg-white/25'
-                        : 'border-line bg-chip/90 text-muted hover:text-content hover:bg-hover'
+                        ? 'text-white/95 hover:text-white hover:bg-white/15'
+                        : 'text-content hover:bg-hover'
                   )}
                 >
-                  <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                  <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
                   </svg>
-                  {filterConfig.activeCount > 0 && (
-                    <span className="absolute -top-1 -right-1 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold leading-none">
-                      {filterConfig.activeCount}
+                  {(filterConfig?.activeCount ?? 0) > 0 && (
+                    <span className="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold leading-none">
+                      {filterConfig?.activeCount}
                     </span>
                   )}
                 </button>
