@@ -23,6 +23,15 @@ function formatBytes(bytes: number): string {
   return `${(bytes / 1024).toFixed(0)} KB`;
 }
 
+interface VersionInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  apkUrl: string | null;
+  macUrl: string | null;
+}
+
 export default function SettingsPage() {
   const store = useAppStore();
   const { toast } = useToast();
@@ -30,6 +39,9 @@ export default function SettingsPage() {
   const [scrolled, setScrolled] = useState(false);
   const [activeSite, setActiveSite] = useState<SiteId>('proxy');
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
   const markCount = Object.keys(store.skipMarks).length;
 
   // 本地分片缓存状态
@@ -300,6 +312,95 @@ export default function SettingsPage() {
               ))}
             </div>
           </div>
+          <SettingActionRow
+            title="版本更新"
+            subtitle={
+              versionInfo
+                ? versionInfo.hasUpdate
+                  ? `当前 v${versionInfo.currentVersion} · 发现新版本 v${versionInfo.latestVersion}`
+                  : `当前 v${versionInfo.currentVersion} · 已是最新版本`
+                : `当前版本 v${process.env.APP_VERSION || '2.24.3'}`
+            }
+            badge={
+              versionInfo?.hasUpdate
+                ? { text: `v${versionInfo.latestVersion}`, ok: false }
+                : versionInfo
+                  ? { text: '最新', ok: true }
+                  : undefined
+            }
+            primary={Boolean(versionInfo?.hasUpdate)}
+            disabled={checkingUpdate || updating}
+            actionLabel={
+              updating
+                ? '更新中...'
+                : checkingUpdate
+                  ? '检测中...'
+                  : versionInfo?.hasUpdate
+                    ? '立即更新'
+                    : '检查更新'
+            }
+            onClick={async () => {
+              if (versionInfo?.hasUpdate) {
+                setUpdating(true);
+                try {
+                  const isAndroid = /Android/i.test(navigator.userAgent);
+                  const isMac = /Macintosh/i.test(navigator.userAgent);
+                  if (isAndroid && versionInfo.apkUrl) {
+                    toast('正在打开新版 APK 下载...', 'info');
+                    window.open(versionInfo.apkUrl, '_blank');
+                    return;
+                  }
+                  if (
+                    isMac &&
+                    versionInfo.macUrl &&
+                    (window as unknown as { webkit?: { messageHandlers?: { libreHost?: unknown } } }).webkit?.messageHandlers?.libreHost
+                  ) {
+                    toast('正在打开新版 Mac 安装包...', 'info');
+                    window.open(versionInfo.macUrl, '_blank');
+                    return;
+                  }
+                  if ('serviceWorker' in navigator) {
+                    const regs = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(regs.map((r) => r.update().catch(() => {})));
+                  }
+                  if ('caches' in window) {
+                    const keys = await caches.keys();
+                    await Promise.all(
+                      keys
+                        .filter((k) => k.startsWith('libretv-') && !k.includes('video'))
+                        .map((k) => caches.delete(k))
+                    );
+                  }
+                  toast('正在更新并刷新页面...', 'success');
+                  setTimeout(() => window.location.reload(), 300);
+                } finally {
+                  setUpdating(false);
+                }
+                return;
+              }
+
+              setCheckingUpdate(true);
+              try {
+                if ('serviceWorker' in navigator) {
+                  const regs = await navigator.serviceWorker.getRegistrations();
+                  await Promise.all(regs.map((r) => r.update().catch(() => {})));
+                }
+                const res = await fetch('/api/version', { cache: 'no-store' });
+                if (!res.ok) throw new Error('检测失败');
+                const data = (await res.json()) as VersionInfo;
+                setVersionInfo(data);
+                if (data.hasUpdate) {
+                  toast(`发现新版本 v${data.latestVersion}，点击「立即更新」即可升级`, 'info');
+                } else {
+                  toast(`当前已是最新版本 v${data.currentVersion}`, 'success');
+                }
+              } catch {
+                toast('版本检测失败，请稍后重试', 'warning');
+              } finally {
+                setCheckingUpdate(false);
+              }
+            }}
+          />
         </SettingsGroup>
       </main>
 
