@@ -92,7 +92,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         let logoView = NSImageView()
-        logoView.image = NSApp.applicationIconImage
+        if let logoPath = Bundle.main.path(forResource: "splash_logo", ofType: "png"),
+           let logoImg = NSImage(contentsOfFile: logoPath) {
+            logoView.image = logoImg
+        } else {
+            logoView.image = NSApp.applicationIconImage
+        }
         logoView.imageScaling = .scaleProportionallyUpOrDown
         logoView.translatesAutoresizingMaskIntoConstraints = false
         logoView.widthAnchor.constraint(equalToConstant: 88).isActive = true

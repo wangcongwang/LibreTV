@@ -6,11 +6,11 @@
 	<dict>
 		<key>Resources/AppIcon.icns</key>
 		<data>
-		mIZuWo9Tjt355mTh+fwCI4x7qvo=
+		SNTUFlQmbgO4lXPdg+vMrmpxkTY=
 		</data>
-		<key>Resources/splash_bg.jpg</key>
+		<key>Resources/splash_logo.png</key>
 		<data>
-		dzLupPmzHc9XHuWosSkItR4y2OM=
+		uwUXOS8I4+1PnliNqPsWm9MXGbw=
 		</data>
 	</dict>
 	<key>files2</key>
@@ -19,14 +19,14 @@
 		<dict>
 			<key>hash2</key>
 			<data>
-			XIcAqnJgzFJdag859NN/j1zUm/BDlXxVzDLjEFeNct0=
+			U48qsDd0qlEHTheJ2C9efS2xNAX5zI40mx7RZrHeJhU=
 			</data>
 		</dict>
-		<key>Resources/splash_bg.jpg</key>
+		<key>Resources/splash_logo.png</key>
 		<dict>
 			<key>hash2</key>
 			<data>
-			tXo9uUJdvllNjqsQ0gnuCaKRWilkTlJTTd+X1oRgTpQ=
+			DYyEPW0rNA/b/k+aU1Ot1rjpPNfiFZgJirs0urJu2qI=
 			</data>
 		</dict>
 	</dict>

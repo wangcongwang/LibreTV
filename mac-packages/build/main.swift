@@ -1,5 +1,4 @@
 import Cocoa
-import CoreImage
 import WebKit
 
 private let defaultServerUrl = "https://libretv-alyq.onrender.com/"
@@ -20,7 +19,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             backing: .buffered,
             defer: false
         )
-        window.title = "MY TV"
+        window.title = "影小集"
         window.minSize = NSSize(width: 800, height: 560)
         window.backgroundColor = NSColor(calibratedRed: 11/255.0, green: 16/255.0, blue: 26/255.0, alpha: 1.0)
         window.center()
@@ -53,6 +52,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         NSApp.activate(ignoringOtherApps: true)
 
         loginAndLoad(baseUrl: defaultServerUrl)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            self?.hideSplash()
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -70,23 +72,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         let view = NSView(frame: frame)
         view.autoresizingMask = [.width, .height]
         view.wantsLayer = true
-        view.layer?.backgroundColor = NSColor(calibratedRed: 11/255.0, green: 16/255.0, blue: 26/255.0, alpha: 1.0).cgColor
 
-        if let bgPath = Bundle.main.path(forResource: "splash_bg", ofType: "jpg"),
-           let bgImg = NSImage(contentsOfFile: bgPath) {
-            let bgView = NSImageView(frame: frame)
-            bgView.autoresizingMask = [.width, .height]
-            bgView.imageScaling = .scaleAxesIndependently
-            bgView.image = gaussianBlur(image: bgImg, radius: 40) ?? bgImg
-            view.addSubview(bgView)
-        }
-
-        // 毛玻璃上的轻微暗化，保证 Logo 可读
-        let dim = NSView(frame: frame)
-        dim.autoresizingMask = [.width, .height]
-        dim.wantsLayer = true
-        dim.layer?.backgroundColor = NSColor(white: 0, alpha: 0.22).cgColor
-        view.addSubview(dim)
+        let grad = CAGradientLayer()
+        grad.colors = [
+            NSColor(calibratedRed: 12/255.0, green: 31/255.0, blue: 77/255.0, alpha: 1.0).cgColor,
+            NSColor(calibratedRed: 7/255.0, green: 19/255.0, blue: 48/255.0, alpha: 1.0).cgColor,
+            NSColor(calibratedRed: 4/255.0, green: 9/255.0, blue: 27/255.0, alpha: 1.0).cgColor,
+        ]
+        grad.startPoint = CGPoint(x: 0, y: 1)
+        grad.endPoint = CGPoint(x: 1, y: 0)
+        grad.frame = frame
+        grad.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+        view.layer?.addSublayer(grad)
 
         let stack = NSStackView()
         stack.orientation = .vertical
@@ -95,13 +92,29 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         stack.translatesAutoresizingMaskIntoConstraints = false
 
         let logoView = NSImageView()
-        logoView.image = NSApp.applicationIconImage
+        if let logoPath = Bundle.main.path(forResource: "splash_logo", ofType: "png"),
+           let logoImg = NSImage(contentsOfFile: logoPath) {
+            logoView.image = logoImg
+        } else {
+            logoView.image = NSApp.applicationIconImage
+        }
         logoView.imageScaling = .scaleProportionallyUpOrDown
         logoView.translatesAutoresizingMaskIntoConstraints = false
         logoView.widthAnchor.constraint(equalToConstant: 88).isActive = true
         logoView.heightAnchor.constraint(equalToConstant: 88).isActive = true
 
+        let spinner = NSProgressIndicator()
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.startAnimation(nil)
+
+        let tipLabel = NSTextField(labelWithString: "正在连接...")
+        tipLabel.font = NSFont.systemFont(ofSize: 13)
+        tipLabel.textColor = NSColor(calibratedRed: 208/255.0, green: 220/255.0, blue: 235/255.0, alpha: 1.0)
+
         stack.addArrangedSubview(logoView)
+        stack.addArrangedSubview(spinner)
+        stack.addArrangedSubview(tipLabel)
 
         view.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -109,18 +122,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
         ])
         return view
-    }
-
-    // 毛玻璃效果：对背景图做高斯模糊，clampedToExtent 避免边缘出现透明晕边
-    private func gaussianBlur(image: NSImage, radius: CGFloat) -> NSImage? {
-        guard let tiff = image.tiffRepresentation,
-              let ciImage = CIImage(data: tiff, options: [.cacheImmediately: true]),
-              let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
-        filter.setValue(ciImage.clampedToExtent(), forKey: kCIInputImageKey)
-        filter.setValue(radius, forKey: kCIInputRadiusKey)
-        guard let output = filter.outputImage,
-              let cgImage = CIContext(options: nil).createCGImage(output, from: ciImage.extent) else { return nil }
-        return NSImage(cgImage: cgImage, size: image.size)
     }
 
     private func hideSplash() {
@@ -144,7 +145,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         var req = URLRequest(url: endpoint)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.timeoutInterval = 4.0
+        req.timeoutInterval = 1.8
         req.httpBody = try? JSONSerialization.data(withJSONObject: ["password": cloudPassword])
 
         URLSession.shared.dataTask(with: req) { [weak self] _, response, _ in
@@ -217,7 +218,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         mainMenu.addItem(appMenuItem)
         let appMenu = NSMenu()
         appMenuItem.submenu = appMenu
-        appMenu.addItem(withTitle: "退出 MY TV", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "退出 影小集", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let editMenuItem = NSMenuItem()
         mainMenu.addItem(editMenuItem)
