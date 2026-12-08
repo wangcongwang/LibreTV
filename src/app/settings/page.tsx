@@ -239,9 +239,7 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between gap-3 px-4 py-3.5">
             <div className="min-w-0">
               <div className="text-sm font-medium text-content">站点</div>
-              <div className="text-xs text-muted mt-0.5 truncate">
-                {SITE_OPTIONS.find((s) => s.id === activeSite)?.url}
-              </div>
+              <div className="text-xs text-muted mt-0.5">切换连接的服务线路</div>
             </div>
             <div className="inline-flex rounded-full bg-chip p-0.5 shrink-0">
               {SITE_OPTIONS.map((opt) => (
