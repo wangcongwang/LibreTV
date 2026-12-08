@@ -21,7 +21,8 @@ SSH_PORT="${SSH_PORT:-22}"                # SSH 端口
 DEPLOY_DIR="${DEPLOY_DIR:-/opt/libretv}"  # 服务器上的项目目录（不存在会自动创建）
 DEPLOY_MODE="${DEPLOY_MODE:-node}"        # node（当前服务器：Ubuntu + Node22 + pm2，无 Docker）| docker
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:80}"   # 走 Nginx 反代；直连 8080 被云安全组拦截
-SSH_OPTS="${SSH_OPTS:--o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new}"
+SSH_KEY="${SSH_KEY:-$HOME/.ssh/id_ed25519}"
+SSH_OPTS="${SSH_OPTS:--i $SSH_KEY -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new}"
 
 DRY_RUN=0
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
