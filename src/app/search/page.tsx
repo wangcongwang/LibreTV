@@ -14,7 +14,7 @@ import { Icon } from '@/components/icon';
 import { SearchHistoryDropdown, useSearchHistory } from '@/components/search-history';
 import { EmptyState } from '@/components/states';
 import { useToast } from '@/components/toast';
-import { cn, formatDisableTtl, validateSourceUrl } from '@/lib/utils';
+import { cn, validateSourceUrl } from '@/lib/utils';
 
 const RESULT_PAGE_SIZE = 60;
 
@@ -79,11 +79,6 @@ function SearchPageContent() {
     }
   }, [urlQuery]);
 
-  const sourceName = (key: string) =>
-    customAPIs.find((a) => a.key === key)?.name ??
-    envSources.find((a) => a.key === key)?.name ??
-    key;
-
   const querySources = useMemo(() => {
     const seen = new Set<string>();
     return selectedKeys
@@ -99,11 +94,6 @@ function SearchPageContent() {
   const querySourceSignature = useMemo(
     () => querySources.map((s) => `${s.key}:${s.url}`).join('|'),
     [querySources]
-  );
-
-  const disabledSources = useMemo(
-    () => selectedKeys.filter((key) => isSourceDisabled({ sourceHealth }, key)),
-    [selectedKeys, sourceHealth]
   );
 
   // 热搜榜单（综合热搜 / 电影 / 电视剧 / 综艺 / 动漫），按热度排序
@@ -142,14 +132,7 @@ function SearchPageContent() {
         signal,
         onSource: (outcome) => {
           setStreamedOutcomes((prev) => [...prev, outcome]);
-          for (const ev of useAppStore.getState().recordSourceHealth([outcome])) {
-            toast(
-              ev.permanent
-                ? `「${sourceName(ev.key)}」多次失败，已停止参与搜索，可在设置中恢复`
-                : `「${sourceName(ev.key)}」连续超时/失败，已停用 ${formatDisableTtl(ev.ttlMs ?? 0)}`,
-              'warning'
-            );
-          }
+          useAppStore.getState().recordSourceHealth([outcome]);
         },
       });
     },
@@ -180,11 +163,7 @@ function SearchPageContent() {
     () => searchQuery.data?.list ?? (isSearching ? streamedList : []),
     [searchQuery.data, isSearching, streamedList]
   );
-  const failures =
-    searchQuery.data?.failures ??
-    streamedOutcomes
-      .filter((o) => !o.ok)
-      .map((o) => ({ sourceKey: o.sourceKey, error: o.error || '请求失败', timedOut: o.timedOut }));
+
   const groups = useMemo(() => aggregateResults(list), [list]);
 
   const [visibleCount, setVisibleCount] = useState(RESULT_PAGE_SIZE);
@@ -404,9 +383,7 @@ function SearchPageContent() {
                   <span className="text-faint">（{streamedOutcomes.length}/{querySources.length} 源…）</span>
                 ) : (
                   searchQuery.data && (
-                    <span className="text-faint">
-                      （{groups.length} 部{failures.length > 0 && ` · ${failures.length} 失败`}）
-                    </span>
+                    <span className="text-faint">（{groups.length} 部）</span>
                   )
                 )}
               </h2>
@@ -421,25 +398,6 @@ function SearchPageContent() {
                 返回热搜
               </button>
             </div>
-
-            {failures.length > 0 && (
-              <div className="mb-3 text-xs bg-chip rounded-lg px-3 py-2 flex flex-wrap gap-x-3 gap-y-1">
-                <span className="text-faint">{isSearching ? '以下源暂时无响应：' : '部分点播源请求失败：'}</span>
-                {failures.map((f) => (
-                  <span key={f.sourceKey} className={f.timedOut ? 'text-warning' : 'text-faint'}>
-                    {f.timedOut ? '⏱' : '✗'} {sourceName(f.sourceKey)}
-                    {f.timedOut ? ' 超时' : ''}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            {disabledSources.length > 0 && (
-              <div className="mb-3 text-xs text-faint bg-chip rounded-lg px-3 py-2">
-                {disabledSources.length} 个源因连续超时/失败已暂停参与搜索：
-                {disabledSources.map((key) => sourceName(key)).join('、')}
-              </div>
-            )}
 
             {querySources.length === 0 ? (
               <EmptyState
