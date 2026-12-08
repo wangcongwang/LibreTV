@@ -21,6 +21,7 @@ import {
   triggerBrowserDownload,
   type SaveTarget,
 } from '@/lib/download-saver';
+import { buildServerDownloadUrl } from '@/lib/server-download';
 
 /**
  * 全局下载管理器（UI 采用本站 Drawer 模式）：
@@ -200,10 +201,12 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     const onAdd = (e: Event) => {
       const detail = (e as CustomEvent<AddDownloadPayload>).detail;
       if (!detail?.url || !detail?.title) return;
-      // 无 Cache Storage（HTTP 访问 / 老浏览器）时下载必然失败——分片无处暂存。
-      // 在入队这一步就讲清楚，别让用户等到任务跑到一半才看到报错
+      // 无 Cache Storage（HTTP 访问 / 老浏览器）时分片无处暂存，本地断点下载跑不起来。
+      // 改走服务器中转：服务端按清单拼接后以 attachment 返回，交给系统下载器落盘
       if (!supportsChunkCache()) {
-        toast('当前环境不支持下载缓存（需通过 HTTPS 访问），无法下载', 'error');
+        const link = buildServerDownloadUrl(detail.url, detail.title);
+        triggerBrowserDownload(link, `${detail.title}.${(detail.format ?? 'MP4').toLowerCase()}`);
+        toast('已切换为服务器中转下载，请在系统下载列表中查看进度', 'info');
         return;
       }
       void (async () => {

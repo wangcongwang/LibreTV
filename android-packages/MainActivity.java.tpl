@@ -2,6 +2,7 @@ package __PKG__;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -33,6 +34,7 @@ import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -368,6 +370,46 @@ public class MainActivity extends Activity {
             }
         };
         web.setWebChromeClient(chromeClient);
+
+        // 网页里发起的下载（服务器中转的 /api/download、直链 mp4/m3u8）交给系统 DownloadManager：
+        // 不设监听时 WebView 对下载请求没有任何反应，用户点了「下载」像什么都没发生。
+        // 中转接口与页面同源、受会话 cookie 保护，所以要把 Cookie 头一并带上，否则只会存下一张登录页。
+        web.setDownloadListener(new android.webkit.DownloadListener() {
+            @Override
+            public void onDownloadStart(String url, String userAgent, String contentDisposition,
+                                        String mimetype, long contentLength) {
+                if (url == null || url.isEmpty()) return;
+                if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                    Toast.makeText(MainActivity.this, "该文件由页面临时生成，请在浏览器中打开后下载",
+                            Toast.LENGTH_LONG).show();
+                    return;
+                }
+                try {
+                    String cookie = CookieManager.getInstance().getCookie(url);
+                    String fileName = android.webkit.URLUtil.guessFileName(url, contentDisposition, mimetype);
+                    DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
+                    request.addRequestHeader("User-Agent",
+                            userAgent == null ? web.getSettings().getUserAgentString() : userAgent);
+                    if (cookie != null && !cookie.isEmpty()) request.addRequestHeader("Cookie", cookie);
+                    request.setMimeType(mimetype);
+                    request.setTitle(fileName);
+                    request.setNotificationVisibility(
+                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    try {
+                        request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+                    } catch (Throwable ignored) {
+                        request.setDestinationInExternalFilesDir(MainActivity.this,
+                                Environment.DIRECTORY_DOWNLOADS, fileName);
+                    }
+                    DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+                    if (dm == null) throw new IllegalStateException("系统下载服务不可用");
+                    dm.enqueue(request);
+                    Toast.makeText(MainActivity.this, "已开始下载：" + fileName, Toast.LENGTH_SHORT).show();
+                } catch (Throwable t) {
+                    Toast.makeText(MainActivity.this, "下载失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+        });
 
         // 优先使用用户上次切换保存的站点地址，否则使用打包内置默认地址
         String savedUrl = loadUrl();
