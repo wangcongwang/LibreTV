@@ -67,7 +67,7 @@ export function MusicMenu({
         onClick={onClose}
         className="music-fade absolute inset-0 bg-black/35"
       />
-      <aside className="music-drawer music-fade absolute inset-y-0 left-0 flex w-[84%] max-w-[380px] flex-col bg-[#5c3f2c]/95 text-white shadow-[12px_0_40px_rgba(0,0,0,.35)] backdrop-blur-xl">
+      <aside className="music-drawer absolute inset-y-0 left-0 flex w-[84%] max-w-[380px] flex-col bg-[#5c3f2c]/95 text-white shadow-[12px_0_40px_rgba(0,0,0,.35)] backdrop-blur-xl">
         <div className="flex items-center gap-3 px-6 pt-[calc(env(safe-area-inset-top)+26px)]">
           <h2 className="text-[22px] font-bold tracking-wide">听你想听</h2>
           <div className="ml-auto flex items-center gap-1">

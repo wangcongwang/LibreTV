@@ -1,10 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Header } from '@/components/header';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
-import { parseLrc, mergeTranslation, type LyricLine } from '@/lib/music/lrc';
+import { findLyricIndex, mergeTranslation, parseLrc, type LyricLine } from '@/lib/music/lrc';
 import {
   MUSIC_SOURCES,
   QUALITY_OPTIONS,
@@ -13,21 +12,72 @@ import {
   type RepeatMode,
   type Track,
 } from '@/lib/music/types';
-import { Cover, proxiedCover } from '@/components/music/cover';
-import { NowPlaying } from '@/components/music/now-playing';
+import { Cover, proxiedCover, useCoverUrl } from '@/components/music/cover';
+import { useCoverTheme } from '@/components/music/player-theme';
+import { SeekBar } from '@/components/music/seek-bar';
+import { MusicLibrary, type LibraryTab } from '@/components/music/library';
+import { MusicMenu, STATIONS, type Station } from '@/components/music/menu';
 import {
+  ChevronRightIcon,
+  CloseIcon,
   HeartIcon,
+  MenuIcon,
+  MoreIcon,
   MusicNoteIcon,
   NextIcon,
   PauseIcon,
   PlayIcon,
+  PrevIcon,
   QueueIcon,
-  CloseIcon,
+  SearchIcon,
+  ShareIcon,
 } from '@/components/music/icons';
 
 const FAV_KEY = 'libretv-music-favorites';
 const RECENT_KEY = 'libretv-music-recent';
+const STATION_COVER_KEY = 'libretv-music-station-covers';
 const MAX_RECENT = 50;
+
+const FRESH_KEYWORDS = ['新歌', '宝藏歌曲', '独立音乐', '治愈系', 'citypop', '粤语经典'];
+
+type MusicResponse = { ok?: boolean; error?: string; [k: string]: unknown };
+const trackCache = new Map<string, Track[]>();
+const stationCoverCache = new Map<string, string>();
+
+async function fetchMusic(params: Record<string, string | number>): Promise<MusicResponse> {
+  const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  const res = await fetch(`/api/music?${qs.toString()}`, { cache: 'no-store' });
+  return (await res.json()) as MusicResponse;
+}
+
+async function searchTracks(keyword: string, source: MusicSource = 'netease', count = 12): Promise<Track[]> {
+  const key = `${source}:${keyword}:${count}`;
+  const hit = trackCache.get(key);
+  if (hit) return hit;
+  const data = await fetchMusic({ type: 'search', source, name: keyword, count });
+  const list = ((data.list as Track[]) || []).filter((t) => t && t.id).map((t) => ({ ...t, source }));
+  if (list.length) trackCache.set(key, list);
+  return list;
+}
+
+async function loadStationCover(station: Station): Promise<string> {
+  const hit = stationCoverCache.get(station.id);
+  if (hit) return hit;
+  try {
+    const list = await searchTracks(station.keyword, 'netease', 3);
+    for (const track of list) {
+      if (!track.picId) continue;
+      const pic = await fetchMusic({ type: 'pic', source: 'netease', id: track.picId, size: 500 });
+      if (pic.ok && pic.url) {
+        stationCoverCache.set(station.id, String(pic.url));
+        return String(pic.url);
+      }
+    }
+  } catch {
+    /* 封面失败不影响点播 */
+  }
+  return '';
+}
 
 function readList(key: string): Track[] {
   try {
@@ -46,6 +96,15 @@ function writeList(key: string, list: Track[]) {
   }
 }
 
+function readStationCovers(): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(STATION_COVER_KEY) || '{}');
+    return raw && typeof raw === 'object' ? (raw as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
 function fmtDuration(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0:00';
   const m = Math.floor(sec / 60);
@@ -56,11 +115,13 @@ function fmtDuration(sec: number): string {
 export default function MusicPage() {
   const { toast } = useToast();
   const audioRef = useRef<HTMLAudioElement>(null);
+  const lyricBoxRef = useRef<HTMLDivElement>(null);
 
+  // —— 音乐库（搜索/收藏/最近） ——
   const [query, setQuery] = useState('');
   const [source, setSource] = useState<MusicSource>('netease');
   const [quality, setQuality] = useState<number>(320);
-  const [tab, setTab] = useState<'search' | 'favorite' | 'recent'>('search');
+  const [tab, setTab] = useState<LibraryTab>('search');
   const [results, setResults] = useState<Track[]>([]);
   const [searching, setSearching] = useState(false);
   const [searched, setSearched] = useState(false);
@@ -68,26 +129,35 @@ export default function MusicPage() {
   const [favorites, setFavorites] = useState<Track[]>([]);
   const [recent, setRecent] = useState<Track[]>([]);
 
+  // —— 播放状态 ——
   const [queue, setQueue] = useState<Track[]>([]);
+  const [queueTitle, setQueueTitle] = useState('');
   const [index, setIndex] = useState(-1);
   const [current, setCurrent] = useState<Track | null>(null);
-
+  const [loaded, setLoaded] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [loadingTrack, setLoadingTrack] = useState(false);
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [actualQuality, setActualQuality] = useState<number | undefined>(undefined);
-
-  const [lyric, setLyric] = useState<LyricLine[]>([]);
-  const [expanded, setExpanded] = useState(false);
-  const [queueOpen, setQueueOpen] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>('all');
   const [shuffle, setShuffle] = useState(false);
+
+  // —— 界面层 ——
+  const [lyric, setLyric] = useState<LyricLine[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [lyricMode, setLyricMode] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [stationCovers, setStationCovers] = useState<Record<string, string>>({});
+  const [busyStation, setBusyStation] = useState<string | null>(null);
   const [similarLoading, setSimilarLoading] = useState(false);
 
   useEffect(() => {
     setFavorites(readList(FAV_KEY));
     setRecent(readList(RECENT_KEY));
+    setStationCovers(readStationCovers());
   }, []);
 
   useEffect(() => {
@@ -97,11 +167,33 @@ export default function MusicPage() {
     };
   }, []);
 
-  const api = useCallback(async (params: Record<string, string | number>) => {
-    const qs = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
-    const res = await fetch(`/api/music?${qs.toString()}`, { cache: 'no-store' });
-    return (await res.json()) as { ok?: boolean; error?: string; [k: string]: unknown };
-  }, []);
+  // 封面：既用于主题取色，也用于大图展示
+  const coverUrl = useCoverUrl(current, true);
+  const theme = useCoverTheme(proxiedCover(coverUrl));
+
+  // 抽屉首次打开时按需补电台封面（结果写缓存，避免反复打上游限流）
+  useEffect(() => {
+    if (!menuOpen) return;
+    let alive = true;
+    void (async () => {
+      for (const station of STATIONS) {
+        if (stationCovers[station.id]) continue;
+        const cover = await loadStationCover(station);
+        if (!alive) return;
+        if (!cover) continue;
+        const next = { ...stationCovers, [station.id]: cover };
+        setStationCovers(next);
+        try {
+          localStorage.setItem(STATION_COVER_KEY, JSON.stringify(next));
+        } catch {
+          /* 忽略 */
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [menuOpen, stationCovers]);
 
   const search = useCallback(async () => {
     const name = query.trim();
@@ -112,9 +204,7 @@ export default function MusicPage() {
     setSearching(true);
     setTab('search');
     try {
-      const data = await api({ type: 'search', source, name, count: 30 });
-      if (!data.ok) throw new Error(data.error || '搜索失败');
-      const list = ((data.list as Track[]) || []).map((t) => ({ ...t, source }));
+      const list = await searchTracks(name, source, 30);
       setResults(list);
       setSearched(true);
       if (!list.length) toast('没有找到相关歌曲，换个源试试', 'warning');
@@ -123,20 +213,20 @@ export default function MusicPage() {
     } finally {
       setSearching(false);
     }
-  }, [api, query, source, toast]);
+  }, [query, source, toast]);
 
-  /** 解析播放地址；当前源不可用时按歌名+歌手自动换源（对应音乐台「播放失败自动换源」） */
+  /** 解析播放地址；当前源不可用时按歌名+歌手自动换源 */
   const resolvePlayUrl = useCallback(
     async (track: Track): Promise<{ url: string; br: number; via?: Track } | null> => {
       const tryUrl = async (s: MusicSource, id: string) => {
-        const d = await api({ type: 'url', source: s, id, br: quality });
+        const d = await fetchMusic({ type: 'url', source: s, id, br: quality });
         return d.ok && d.url ? { url: String(d.url), br: Number(d.br) || quality } : null;
       };
       const direct = await tryUrl(track.source, track.id);
       if (direct) return direct;
       for (const s of MUSIC_SOURCES) {
         if (s.id === track.source) continue;
-        const r = await api({ type: 'search', source: s.id, name: `${track.name} ${track.artist}`.trim(), count: 5 });
+        const r = await fetchMusic({ type: 'search', source: s.id, name: `${track.name} ${track.artist}`.trim(), count: 5 });
         const cand = (r.list as Track[] | undefined)?.[0];
         if (!cand) continue;
         const hit = await tryUrl(s.id, cand.id);
@@ -144,30 +234,27 @@ export default function MusicPage() {
       }
       return null;
     },
-    [api, quality]
+    [quality]
   );
 
-  const loadLyric = useCallback(
-    async (track: Track) => {
-      setLyric([]);
-      try {
-        const d = await api({
-          type: 'lyric',
-          source: track.source,
-          id: track.lyricId || track.id,
-          name: track.name,
-          artist: track.artist,
-        });
-        if (!d.ok) return;
-        const main = parseLrc(String(d.lyric || ''));
-        const trans = parseLrc(String(d.tlyric || ''));
-        setLyric(mergeTranslation(main, trans));
-      } catch {
-        /* 忽略歌词失败 */
-      }
-    },
-    [api]
-  );
+  const loadLyric = useCallback(async (track: Track) => {
+    setLyric([]);
+    try {
+      const d = await fetchMusic({
+        type: 'lyric',
+        source: track.source,
+        id: track.lyricId || track.id,
+        name: track.name,
+        artist: track.artist,
+      });
+      if (!d.ok) return;
+      const main = parseLrc(String(d.lyric || ''));
+      const trans = parseLrc(String(d.tlyric || ''));
+      setLyric(mergeTranslation(main, trans));
+    } catch {
+      /* 忽略歌词失败 */
+    }
+  }, []);
 
   const updateMediaSession = useCallback((track: Track, cover?: string) => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
@@ -185,26 +272,29 @@ export default function MusicPage() {
   }, []);
 
   const startPlay = useCallback(
-    async (track: Track, opts?: { list?: Track[]; index?: number }) => {
+    async (track: Track, opts?: { list?: Track[]; index?: number; title?: string }) => {
       if (opts?.list) {
         setQueue(opts.list);
         setIndex(opts.index ?? Math.max(opts.list.findIndex((t) => trackKey(t) === trackKey(track)), 0));
       } else if (typeof opts?.index === 'number') {
         setIndex(opts.index);
       }
+      if (opts?.title) setQueueTitle(opts.title);
       setLoadingTrack(true);
       try {
         const hit = await resolvePlayUrl(track);
         if (!hit) {
           toast(`「${track.name}」暂无可用音源`, 'error');
-          return;
+          return false;
         }
         const finalTrack = hit.via ?? track;
         setCurrent(finalTrack);
         setActualQuality(hit.br);
+        setLyricMode(false);
         const audio = audioRef.current;
         if (audio) {
           audio.src = hit.url;
+          setLoaded(true);
           try {
             await audio.play();
           } catch {
@@ -214,7 +304,7 @@ export default function MusicPage() {
         void loadLyric(finalTrack);
         updateMediaSession(finalTrack);
         void (async () => {
-          const pic = await api({ type: 'pic', source: finalTrack.source, id: finalTrack.picId, size: 500 }).catch(
+          const pic = await fetchMusic({ type: 'pic', source: finalTrack.source, id: finalTrack.picId, size: 500 }).catch(
             () => null
           );
           if (pic?.ok && pic.url) updateMediaSession(finalTrack, String(pic.url));
@@ -227,21 +317,29 @@ export default function MusicPage() {
         if (hit.via && trackKey(hit.via) !== trackKey(track)) {
           toast(`「${track.name}」当前源不可用，已自动换源播放`, 'info');
         }
+        return true;
       } catch {
         toast('播放失败，请稍后重试', 'error');
+        return false;
       } finally {
         setLoadingTrack(false);
       }
     },
-    [api, loadLyric, resolvePlayUrl, toast, updateMediaSession]
+    [loadLyric, resolvePlayUrl, toast, updateMediaSession]
   );
 
   const togglePlay = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!current) {
-      const start = results[0] || favorites[0] || recent[0];
-      if (start) void startPlay(start, { list: results.length ? results : favorites.length ? favorites : recent });
+    if (!current || !loaded) {
+      const start = current ?? results[0] ?? favorites[0] ?? recent[0];
+      if (!start) {
+        setLibraryOpen(true);
+        setTab('search');
+        return;
+      }
+      const list = queue.length ? queue : results.length ? results : favorites.length ? favorites : recent;
+      void startPlay(start, { list, index: Math.max(0, list.findIndex((t) => trackKey(t) === trackKey(start))) });
       return;
     }
     if (audio.paused) {
@@ -253,7 +351,7 @@ export default function MusicPage() {
     } else {
       audio.pause();
     }
-  }, [current, favorites, recent, results, startPlay, toast]);
+  }, [current, favorites, loaded, queue, recent, results, startPlay, toast]);
 
   const playAt = useCallback(
     (i: number) => {
@@ -287,12 +385,11 @@ export default function MusicPage() {
 
   const seek = useCallback((sec: number) => {
     const audio = audioRef.current;
-    if (!audio) return;
+    if (!audio || !Number.isFinite(sec)) return;
     audio.currentTime = sec;
     setProgress(sec);
   }, []);
 
-  // 锁屏 / 耳机线控 / 键盘媒体键
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     const ms = navigator.mediaSession;
@@ -319,7 +416,11 @@ export default function MusicPage() {
       }
     };
   }, [index, playAt, togglePlay]);
-  const isFavorite = Boolean(current && favorites.some((t) => trackKey(t) === trackKey(current)));
+
+  const isFavoriteTrack = useCallback(
+    (track: Track) => favorites.some((t) => trackKey(t) === trackKey(track)),
+    [favorites]
+  );
 
   const toggleFavorite = useCallback(
     (track: Track) => {
@@ -334,7 +435,6 @@ export default function MusicPage() {
     [toast]
   );
 
-  /** 相似歌曲：以歌手为主、专辑为辅做二次检索（Embeat 声学推荐需自建服务，这里先用可落地的启发式） */
   const findSimilar = useCallback(async () => {
     if (!current || similarLoading) return;
     setSimilarLoading(true);
@@ -342,7 +442,7 @@ export default function MusicPage() {
       const seen = new Set([trackKey(current), ...queue.map(trackKey)]);
       const picked: Track[] = [];
       for (const name of [current.artist, current.album].filter(Boolean)) {
-        const d = await api({ type: 'search', source: current.source, name, count: 20 });
+        const d = await fetchMusic({ type: 'search', source: current.source, name, count: 20 });
         for (const t of (d.list as Track[] | undefined) || []) {
           const item = { ...t, source: current.source };
           if (seen.has(trackKey(item))) continue;
@@ -363,286 +463,438 @@ export default function MusicPage() {
     } finally {
       setSimilarLoading(false);
     }
-  }, [api, current, queue, similarLoading, toast]);
+  }, [current, queue, similarLoading, toast]);
 
-  const list = tab === 'search' ? results : tab === 'favorite' ? favorites : recent;
+  /** 按关键词组队播放（电台 / 快捷入口都走这里） */
+  const playKeyword = useCallback(
+    async (keyword: string, title: string, busyKey: string) => {
+      if (busyStation) return;
+      setBusyStation(busyKey);
+      try {
+        const list = await searchTracks(keyword, source === 'bilibili' ? 'bilibili' : 'netease', 15);
+        if (!list.length) {
+          toast('没有找到合适的歌曲，换个关键词试试', 'warning');
+          return;
+        }
+        setMenuOpen(false);
+        setLibraryOpen(false);
+        await startPlay(list[0], { list, index: 0, title });
+      } finally {
+        setBusyStation(null);
+      }
+    },
+    [busyStation, source, startPlay, toast]
+  );
 
-  const pageHint = useMemo(() => {
-    if (tab === 'favorite') return favorites.length ? null : '还没有收藏，点歌曲右侧的心形即可收藏';
-    if (tab === 'recent') return recent.length ? null : '播放过的歌曲会出现在这里';
-    if (searched && !results.length) return '没有结果，换个关键字或音乐源';
-    if (!searched) return '支持歌名、歌手、专辑；默认网易云，可切 JOOX / B站';
-    return null;
-  }, [favorites.length, recent.length, results.length, searched, tab]);
+  const onQuick = useCallback(
+    (key: 'private' | 'hot' | 'fresh' | 'favorite') => {
+      if (key === 'favorite') {
+        setMenuOpen(false);
+        setLibraryOpen(true);
+        setTab('favorite');
+        return;
+      }
+      if (key === 'private') {
+        const seen = new Set<string>();
+        const mixed = [...favorites, ...recent].filter((t) => {
+          const k = trackKey(t);
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        if (!mixed.length) {
+          toast('先收藏或播放几首歌，私人推荐才有素材', 'info');
+          setMenuOpen(false);
+          setLibraryOpen(true);
+          setTab('search');
+          return;
+        }
+        setMenuOpen(false);
+        void startPlay(mixed[0], { list: mixed, index: 0, title: '私人推荐' });
+        return;
+      }
+      if (key === 'hot') {
+        void playKeyword('热歌', '热歌熟悉', 'hot');
+        return;
+      }
+      const word = FRESH_KEYWORDS[Math.floor(Math.random() * FRESH_KEYWORDS.length)];
+      void playKeyword(word, `新鲜探索 · ${word}`, 'fresh');
+    },
+    [favorites, playKeyword, recent, startPlay, toast]
+  );
+
+  const onPlayStation = useCallback(
+    (station: Station) => {
+      void playKeyword(station.keyword, station.title, station.id);
+    },
+    [playKeyword]
+  );
+
+  const share = useCallback(async () => {
+    const text = current ? `${current.name} - ${current.artist}` : 'LibreTV 音乐';
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: text, text, url: window.location.href });
+      } else {
+        await navigator.clipboard.writeText(window.location.href);
+        toast('链接已复制', 'success');
+      }
+    } catch {
+      /* 用户取消分享 */
+    }
+  }, [current, toast]);
+
+  const cycleQuality = useCallback(() => {
+    const i = QUALITY_OPTIONS.findIndex((q) => q.value === quality);
+    const next = QUALITY_OPTIONS[(i + 1) % QUALITY_OPTIONS.length];
+    setQuality(next.value);
+    toast(`音质切换为${next.label}（${next.hint}），下一首生效`, 'info');
+  }, [quality, toast]);
+
+  const lyricIndex = useMemo(() => findLyricIndex(lyric, progress), [lyric, progress]);
+  const currentLyric = lyricIndex >= 0 ? lyric[lyricIndex] : null;
+  const nextLyric = lyricIndex + 1 < lyric.length ? lyric[lyricIndex + 1] : null;
+
+  useEffect(() => {
+    if (!lyricMode) return;
+    const box = lyricBoxRef.current;
+    if (!box) return;
+    const line = box.querySelector<HTMLElement>(`[data-line="${lyricIndex}"]`);
+    line?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [lyricIndex, lyricMode]);
+
+  const qualityMeta = QUALITY_OPTIONS.find((q) => q.value === quality) ?? QUALITY_OPTIONS[1];
+  const badge = quality >= 999 ? 'SQ' : quality >= 320 ? 'HQ' : 'LQ';
+  const hasNext = queue.length > 0 && (index < queue.length - 1 || repeat !== 'off');
 
   return (
-    <div className="relative min-h-screen bg-page text-content">
-      <Header showSearch={false} showFilter={false} />
+    <div
+      className="relative flex min-h-[100dvh] flex-col overflow-hidden text-white"
+      style={{ background: `linear-gradient(180deg, ${theme.top} 0%, ${theme.mid} 56%, ${theme.bottom} 100%)` }}
+    >
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_55%_at_50%_0%,rgba(255,255,255,.12),transparent_62%)]"
+      />
 
-      <main className="mx-auto w-full max-w-3xl px-3 pb-44 pt-2 sm:px-4 sm:pb-32">
-        {/* 顶部渐变主视觉 */}
-        <section className="relative overflow-hidden rounded-3xl border border-line bg-card p-5 shadow-sm">
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-gradient-to-br from-[#2ee8b5]/35 via-[#33a8ff]/35 to-[#8b60ff]/35 blur-2xl"
-          />
-          <div
-            aria-hidden
-            className="pointer-events-none absolute -bottom-20 -left-10 h-44 w-44 rounded-full bg-gradient-to-br from-[#f04a85]/30 to-[#ff9952]/30 blur-2xl"
-          />
-          <div className="relative">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2ee8b5] via-[#8b60ff] to-[#f04a85] text-white shadow-md">
-                <MusicNoteIcon className="h-5 w-5" />
-              </span>
-              <div>
-                <h1 className="text-lg font-bold leading-tight">音乐</h1>
-                <p className="text-[11px] text-muted">搜索 · 播放 · 歌词 · 收藏 · 自动换源</p>
-              </div>
-            </div>
+      <div className="relative flex min-h-[100dvh] flex-col">
+        {/* 顶栏：菜单 / 标题 / 音质胶囊 / 搜索 */}
+        <header className="flex items-center gap-3 px-5 pt-[calc(env(safe-area-inset-top)+14px)]">
+          <button
+            type="button"
+            aria-label="打开菜单"
+            onClick={() => setMenuOpen(true)}
+            className="-ml-1 rounded-full p-1.5 text-white/85 transition active:scale-95"
+          >
+            <MenuIcon className="h-6 w-6" />
+          </button>
+          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-wide">
+            {queueTitle || current?.album || '私人推荐'}
+          </h1>
+          <button
+            type="button"
+            onClick={cycleQuality}
+            className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] text-white/85 backdrop-blur transition active:scale-95"
+            aria-label={`当前音质 ${qualityMeta.label}，点击切换`}
+          >
+            <span className="rounded-full bg-white/85 px-1.5 py-[1px] text-[9px] font-bold leading-[13px] text-[#4a3223]">
+              {badge}
+            </span>
+            <span>畅享中</span>
+          </button>
+          <button
+            type="button"
+            aria-label="搜索歌曲"
+            onClick={() => {
+              setLibraryOpen(true);
+              setTab('search');
+            }}
+            className="-mr-1 rounded-full p-1.5 text-white/85 transition active:scale-95"
+          >
+            <SearchIcon className="h-[22px] w-[22px]" />
+          </button>
+        </header>
 
-            <div className="mt-4 flex items-center gap-2">
-              <div className="relative flex-1">
-                <MusicNoteIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') void search();
-                  }}
-                  placeholder="搜歌名 / 歌手 / 专辑"
-                  enterKeyHint="search"
-                  className="h-10 w-full rounded-full border border-line bg-chip pl-9 pr-3 text-sm text-content outline-none placeholder:text-faint focus:border-accent/60"
-                />
-              </div>
+        {/* 封面 / 歌词二选一 */}
+        <div className="mt-5 px-4">
+          <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[22px] bg-white/10 shadow-[0_20px_50px_rgba(0,0,0,.32)]">
+            {lyricMode ? (
+              <>
+                <div ref={lyricBoxRef} className="h-full overflow-y-auto overscroll-contain px-5 py-6 text-center">
+                  {lyric.length ? (
+                    lyric.map((line, i) => (
+                      <button
+                        key={`${line.time}-${i}`}
+                        type="button"
+                        data-line={i}
+                        onClick={() => seek(line.time)}
+                        className={cn(
+                          'block w-full py-1.5 text-[13px] leading-snug transition-colors',
+                          i === lyricIndex ? 'font-semibold text-white' : 'text-white/45'
+                        )}
+                      >
+                        {line.text || ' '}
+                        {line.trans ? (
+                          <span className={cn('mt-0.5 block text-[11px]', i === lyricIndex ? 'text-white/70' : 'text-white/30')}>
+                            {line.trans}
+                          </span>
+                        ) : null}
+                      </button>
+                    ))
+                  ) : (
+                    <p className="pt-16 text-xs text-white/45">暂无歌词</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label="收起歌词"
+                  onClick={() => setLyricMode(false)}
+                  className="absolute right-3 top-3 rounded-full bg-black/25 p-1.5 text-white/80"
+                >
+                  <CloseIcon className="h-4 w-4" />
+                </button>
+              </>
+            ) : (
               <button
                 type="button"
-                onClick={() => void search()}
-                disabled={searching}
-                className="h-10 shrink-0 rounded-full bg-accent px-4 text-sm font-medium text-on-accent transition hover:bg-accent-hover disabled:opacity-50"
+                onClick={() => {
+                  if (!current) {
+                    setLibraryOpen(true);
+                    setTab('search');
+                    return;
+                  }
+                  setLyricMode(true);
+                }}
+                className="block h-full w-full text-left"
+                aria-label={current ? '查看歌词' : '搜索歌曲'}
               >
-                {searching ? '搜索中' : '搜索'}
-              </button>
-            </div>
-
-            <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-              <div className="inline-flex rounded-full bg-chip p-0.5">
-                {MUSIC_SOURCES.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSource(s.id)}
-                    className={cn(
-                      'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-                      source === s.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
-                    )}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-              <div className="inline-flex rounded-full bg-chip p-0.5">
-                {QUALITY_OPTIONS.map((q) => (
-                  <button
-                    key={q.value}
-                    type="button"
-                    title={q.hint}
-                    onClick={() => setQuality(q.value)}
-                    className={cn(
-                      'rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors',
-                      quality === q.value ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
-                    )}
-                  >
-                    {q.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 列表切换 */}
-        <div className="mt-4 flex items-center gap-1 rounded-full bg-chip p-1">
-          {(
-            [
-              { id: 'search', label: `搜索${results.length ? ` ${results.length}` : ''}` },
-              { id: 'favorite', label: `收藏${favorites.length ? ` ${favorites.length}` : ''}` },
-              { id: 'recent', label: `最近${recent.length ? ` ${recent.length}` : ''}` },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={cn(
-                'flex-1 rounded-full py-1.5 text-xs font-medium transition-colors',
-                tab === t.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
-              )}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
-        {/* 列表 */}
-        <div className="mt-3 overflow-hidden rounded-2xl border border-line bg-card">
-          {list.length ? (
-            list.map((track, i) => {
-              const active = current ? trackKey(current) === trackKey(track) : false;
-              return (
-                <div
-                  key={`${trackKey(track)}-${i}`}
-                  className={cn(
-                    'flex items-center gap-3 px-3 py-2.5 transition-colors',
-                    i > 0 && 'border-t border-line/70',
-                    active ? 'bg-accent/5' : 'hover:bg-hover/40'
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => void startPlay(track, { list, index: i })}
-                    className="flex min-w-0 flex-1 items-center gap-3 text-left"
-                    aria-label={`播放 ${track.name}`}
-                  >
-                    <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-xl">
-                      <Cover track={track} className="h-full w-full" />
-                      {active && playing ? (
-                        <span className="absolute inset-0 flex items-center justify-center bg-black/45">
-                          <span className="flex items-end gap-[2px]">
-                            <i className="music-eq h-2 w-[3px] rounded-full bg-white" style={{ animationDelay: '0ms' }} />
-                            <i className="music-eq h-3 w-[3px] rounded-full bg-white" style={{ animationDelay: '160ms' }} />
-                            <i className="music-eq h-2 w-[3px] rounded-full bg-white" style={{ animationDelay: '320ms' }} />
-                          </span>
-                        </span>
-                      ) : null}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className={cn('truncate text-sm font-medium', active ? 'text-accent' : 'text-content')}>
-                        {track.name}
-                      </div>
-                      <div className="mt-0.5 truncate text-[11px] text-muted">
-                        {track.artist}
-                        {track.album ? ` · ${track.album}` : ''}
-                      </div>
-                    </div>
-                  </button>
-                  <span className="hidden shrink-0 text-[10px] uppercase tracking-wide text-faint sm:block">
-                    {MUSIC_SOURCES.find((s) => s.id === track.source)?.label ?? track.source}
+                {current ? (
+                  <Cover track={current} lazy={false} className="h-full w-full" />
+                ) : (
+                  <span className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-white/12 to-white/4">
+                    <MusicNoteIcon className="h-10 w-10 text-white/60" />
+                    <span className="text-[13px] text-white/60">搜索一首歌，开始今天的循环</span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => toggleFavorite(track)}
-                    aria-label={favorites.some((t) => trackKey(t) === trackKey(track)) ? '取消收藏' : '收藏'}
-                    className={cn(
-                      'shrink-0 rounded-full p-2 transition-colors',
-                      favorites.some((t) => trackKey(t) === trackKey(track))
-                        ? 'text-rose-500'
-                        : 'text-faint hover:text-content'
-                    )}
-                  >
-                    <HeartIcon
-                      filled={favorites.some((t) => trackKey(t) === trackKey(track))}
-                      className="h-4 w-4"
-                    />
-                  </button>
-                </div>
-              );
-            })
-          ) : (
-            <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#2ee8b5]/25 via-[#8b60ff]/25 to-[#f04a85]/25 text-accent">
-                <MusicNoteIcon className="h-6 w-6" />
-              </span>
-              <p className="text-xs text-muted">{pageHint}</p>
-            </div>
-          )}
+                )}
+                {loadingTrack ? (
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                    <span className="flex items-end gap-1">
+                      <i className="music-eq h-4 w-1 rounded-full bg-white" style={{ animationDelay: '0ms' }} />
+                      <i className="music-eq h-6 w-1 rounded-full bg-white" style={{ animationDelay: '140ms' }} />
+                      <i className="music-eq h-5 w-1 rounded-full bg-white" style={{ animationDelay: '280ms' }} />
+                      <i className="music-eq h-3 w-1 rounded-full bg-white" style={{ animationDelay: '420ms' }} />
+                    </span>
+                  </span>
+                ) : null}
+              </button>
+            )}
+          </div>
         </div>
 
-        <p className="mt-4 px-1 text-center text-[10px] leading-relaxed text-faint">
-          音乐数据来自 GD 音乐台（music.gdstudio.xyz），仅供学习使用；请支持正版音乐。
-        </p>
-      </main>
+        {/* 曲名 / 歌手 / 品质与来源 */}
+        <div className="mt-5 px-6">
+          <h2 className="line-clamp-2 text-[21px] font-semibold leading-snug">
+            {current?.name ?? '听你想听'}
+          </h2>
+          <div className="mt-2 flex min-w-0 items-center gap-2">
+            <span className="min-w-0 truncate text-[13px] text-white/70">{current?.artist ?? '还没有播放中的歌曲'}</span>
+            {current ? (
+              <>
+                <span className="shrink-0 rounded border border-white/30 px-1 text-[9px] leading-[15px] text-white/80">
+                  {badge}
+                </span>
+                <span className="shrink-0 rounded border border-white/20 bg-white/10 px-1.5 text-[9px] leading-[15px] text-white/70">
+                  {MUSIC_SOURCES.find((s) => s.id === current.source)?.label ?? current.source}
+                </span>
+              </>
+            ) : null}
+          </div>
+        </div>
 
-      {/* 迷你播放器 */}
-      {current ? (
-        <div
-          className={cn(
-            'fixed inset-x-2 z-40 overflow-hidden rounded-2xl border border-line bg-surface/95 shadow-lg backdrop-blur',
-            'bottom-[calc(3.5rem+env(safe-area-inset-bottom)+2.2rem)] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[22rem]'
-          )}
+        {/* 当前歌词 */}
+        <button
+          type="button"
+          onClick={() => {
+            if (!current) {
+              setLibraryOpen(true);
+              setTab('search');
+              return;
+            }
+            setLyricMode(true);
+          }}
+          className="mt-4 min-h-[46px] px-6 text-left"
         >
-          <div className="h-0.5 w-full bg-line">
-            <div
-              className="h-full bg-gradient-to-r from-[#2ee8b5] via-[#8b60ff] to-[#f04a85] transition-[width]"
-              style={{ width: `${duration ? Math.min((progress / duration) * 100, 100) : 0}%` }}
-            />
+          <p className="line-clamp-2 text-[15px] font-medium leading-relaxed text-white/95">
+            {current ? currentLyric?.text || '♪ 纯音乐，请欣赏' : '从音乐库挑一首，或点开电台'}
+          </p>
+          {current && nextLyric ? (
+            <p className="mt-1 truncate text-[12px] text-white/40">{nextLyric.text}</p>
+          ) : null}
+        </button>
+
+        <div className="min-h-6 flex-1" />
+
+        {/* 互动行 */}
+        <div className="flex items-center gap-6 px-6 pb-1">
+          <button
+            type="button"
+            onClick={() => current && toggleFavorite(current)}
+            disabled={!current}
+            className={cn(
+              'flex items-center gap-1.5 transition active:scale-95 disabled:opacity-40',
+              current && isFavoriteTrack(current) ? 'text-[#ff8a9a]' : 'text-white/85'
+            )}
+            aria-label="收藏"
+          >
+            <HeartIcon filled={current ? isFavoriteTrack(current) : false} className="h-[26px] w-[26px]" />
+            <span className="text-[11px] tabular-nums text-white/60">{favorites.length}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void share()}
+            className="text-white/85 transition active:scale-95"
+            aria-label="分享"
+          >
+            <ShareIcon className="h-[24px] w-[24px]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setQueueOpen(true)}
+            className="flex items-center gap-1.5 text-white/85 transition active:scale-95"
+            aria-label="播放列表"
+          >
+            <QueueIcon className="h-[24px] w-[24px]" />
+            <span className="text-[11px] tabular-nums text-white/60">{queue.length}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMoreOpen(true)}
+            className="ml-auto text-white/85 transition active:scale-95"
+            aria-label="更多"
+          >
+            <MoreIcon className="h-[24px] w-[24px]" />
+          </button>
+        </div>
+
+        {/* 进度 + 音质胶囊 */}
+        <div className="mt-3 px-6">
+          <div className="flex items-center gap-3">
+            <SeekBar value={progress} max={duration} onSeek={seek} className="min-w-0 flex-1" />
+            <button
+              type="button"
+              onClick={cycleQuality}
+              className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/12 px-3 py-1.5 text-[11px] text-white/85 backdrop-blur transition active:scale-95"
+            >
+              {qualityMeta.label}音质畅听中
+              <ChevronRightIcon className="h-3 w-3 text-white/50" />
+            </button>
           </div>
-          <div className="flex items-center gap-2.5 px-2.5 py-2">
-            <button
-              type="button"
-              onClick={() => {
-                setExpanded(true);
-              }}
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-              aria-label="展开播放器"
-            >
-              <div className={cn('h-10 w-10 shrink-0 overflow-hidden rounded-full', playing && 'animate-disc')}>
-                <Cover track={current} lazy={false} className="h-full w-full" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-medium text-content">{current.name}</div>
-                <div className="truncate text-[10px] text-muted">
-                  {loadingTrack ? '加载中…' : current.artist}
-                </div>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => void togglePlay()}
-              aria-label={playing ? '暂停' : '播放'}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent text-on-accent transition active:scale-95"
-            >
-              {playing ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="ml-0.5 h-4 w-4" />}
-            </button>
-            <button
-              type="button"
-              onClick={() => playAt(index + 1)}
-              aria-label="下一首"
-              className="shrink-0 rounded-full p-1.5 text-muted transition hover:text-content"
-            >
-              <NextIcon className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setQueueOpen(true)}
-              aria-label="播放列表"
-              className="shrink-0 rounded-full p-1.5 text-muted transition hover:text-content"
-            >
-              <QueueIcon className="h-4 w-4" />
-            </button>
+          <div className="mt-0.5 flex items-center justify-between text-[10px] tabular-nums text-white/40">
+            <span>{fmtDuration(progress)}</span>
+            <span>{fmtDuration(duration)}</span>
           </div>
         </div>
-      ) : null}
 
-      {/* 播放列表抽屉 */}
+        {/* 底部三键：上一首 / 播放暂停 / 下一首 */}
+        <div className="mt-2 flex items-center justify-between px-7 pb-[calc(env(safe-area-inset-bottom)+22px)]">
+          <button
+            type="button"
+            aria-label="上一首"
+            onClick={() => playAt(index - 1)}
+            className="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/22 bg-white/6 text-white/90 backdrop-blur transition active:scale-95"
+          >
+            <PrevIcon className="h-6 w-6" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void togglePlay()}
+            aria-label={playing ? '暂停' : '播放'}
+            className="flex h-[62px] w-[13.5rem] items-center justify-center rounded-full border border-white/14 bg-white/10 text-white shadow-[0_10px_28px_rgba(0,0,0,.25)] backdrop-blur-md transition active:scale-[.98]"
+          >
+            {loadingTrack ? (
+              <span className="text-[13px] text-white/80">加载中…</span>
+            ) : playing ? (
+              <PauseIcon className="h-8 w-8" />
+            ) : (
+              <PlayIcon className="ml-1 h-8 w-8" />
+            )}
+          </button>
+          <button
+            type="button"
+            aria-label="下一首"
+            onClick={() => playAt(index + 1)}
+            className="relative flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/22 bg-white/6 text-white/90 backdrop-blur transition active:scale-95"
+          >
+            <NextIcon className="h-6 w-6" />
+            {hasNext ? (
+              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#ff5d6c]" />
+            ) : null}
+          </button>
+        </div>
+      </div>
+
+      <MusicMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        onSearchOpen={() => {
+          setMenuOpen(false);
+          setLibraryOpen(true);
+          setTab('search');
+        }}
+        onQuick={onQuick}
+        stations={STATIONS}
+        covers={stationCovers}
+        busyStation={busyStation}
+        onPlayStation={onPlayStation}
+        favoriteCount={favorites.length}
+        recentCount={recent.length}
+      />
+
+      <MusicLibrary
+        open={libraryOpen}
+        onClose={() => setLibraryOpen(false)}
+        query={query}
+        onQueryChange={setQuery}
+        onSearch={() => void search()}
+        searching={searching}
+        source={source}
+        onSourceChange={setSource}
+        quality={quality}
+        onQualityChange={setQuality}
+        tab={tab}
+        onTabChange={setTab}
+        results={results}
+        favorites={favorites}
+        recent={recent}
+        current={current}
+        playing={playing}
+        onPlay={(track, list, i) => {
+          setLibraryOpen(false);
+          void startPlay(track, { list, index: i, title: tab === 'favorite' ? '我喜欢的' : tab === 'recent' ? '最近播放' : '搜索结果' });
+        }}
+        onToggleFavorite={toggleFavorite}
+        isFavorite={isFavoriteTrack}
+      />
+
+      {/* 播放列表 */}
       {queueOpen ? (
-        <div className="fixed inset-0 z-50">
+        <div className="fixed inset-0 z-50 flex flex-col justify-end">
           <button
             type="button"
             aria-label="关闭播放列表"
             onClick={() => setQueueOpen(false)}
-            className="absolute inset-0 bg-black/45"
+            className="music-fade absolute inset-0 bg-black/45"
           />
-          <div className="absolute inset-x-0 bottom-0 max-h-[70vh] overflow-hidden rounded-t-3xl border-t border-line bg-surface pb-[env(safe-area-inset-bottom)]">
-            <div className="flex items-center justify-between px-4 py-3">
-              <div className="text-sm font-semibold">
-                播放列表 <span className="text-muted">({queue.length})</span>
-              </div>
-              <button type="button" onClick={() => setQueueOpen(false)} className="rounded-full p-1.5 text-muted">
+          <div className="music-sheet relative flex max-h-[70dvh] flex-col overflow-hidden rounded-t-[26px] bg-[#241b15] text-white">
+            <div className="flex items-center justify-between px-5 pb-3 pt-4">
+              <span className="text-[14px] font-semibold">
+                播放列表 <span className="text-white/45">{queue.length}</span>
+              </span>
+              <button type="button" onClick={() => setQueueOpen(false)} className="rounded-full p-1.5 text-white/60">
                 <CloseIcon className="h-5 w-5" />
               </button>
             </div>
-            <div className="max-h-[calc(70vh-3.5rem)] overflow-y-auto">
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom)+14px)]">
               {queue.map((track, i) => (
                 <button
                   key={`${trackKey(track)}-q-${i}`}
@@ -652,53 +904,83 @@ export default function MusicPage() {
                     setQueueOpen(false);
                   }}
                   className={cn(
-                    'flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors',
-                    i === index ? 'bg-accent/10' : 'hover:bg-hover/50'
+                    'flex w-full items-center gap-3 px-5 py-2.5 text-left',
+                    i === index ? 'bg-white/8' : ''
                   )}
                 >
-                  <span className="w-5 shrink-0 text-center text-[11px] tabular-nums text-faint">
+                  <span className="w-5 shrink-0 text-center text-[11px] tabular-nums text-white/35">
                     {i === index && playing ? '♪' : i + 1}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className={cn('block truncate text-sm', i === index ? 'text-accent' : 'text-content')}>
+                    <span className={cn('block truncate text-[13px]', i === index ? 'text-white' : 'text-white/85')}>
                       {track.name}
                     </span>
-                    <span className="block truncate text-[11px] text-muted">{track.artist}</span>
-                  </span>
-                  <span className="w-10 shrink-0 text-right text-[10px] tabular-nums text-faint">
-                    {i === index ? fmtDuration(duration) : ''}
+                    <span className="block truncate text-[11px] text-white/40">{track.artist}</span>
                   </span>
                 </button>
               ))}
-              {!queue.length ? <p className="px-4 py-8 text-center text-xs text-muted">播放列表还是空的</p> : null}
+              {!queue.length ? <p className="px-5 py-10 text-center text-xs text-white/40">播放列表还是空的</p> : null}
             </div>
           </div>
         </div>
       ) : null}
 
-      <NowPlaying
-        open={expanded}
-        track={current}
-        playing={playing}
-        progress={progress}
-        duration={duration}
-        quality={actualQuality}
-        lyric={lyric}
-        repeat={repeat}
-        shuffle={shuffle}
-        favorite={isFavorite}
-        similarLoading={similarLoading}
-        onClose={() => setExpanded(false)}
-        onToggle={() => void togglePlay()}
-        onPrev={() => playAt(index - 1)}
-        onNext={() => playAt(index + 1)}
-        onSeek={seek}
-        onToggleFav={() => current && toggleFavorite(current)}
-        onToggleShuffle={() => setShuffle((v) => !v)}
-        onCycleRepeat={() => setRepeat((m) => (m === 'all' ? 'one' : m === 'one' ? 'off' : 'all'))}
-        onOpenQueue={() => setQueueOpen(true)}
-        onSimilar={() => void findSimilar()}
-      />
+      {/* 更多 */}
+      {moreOpen ? (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end">
+          <button
+            type="button"
+            aria-label="关闭更多"
+            onClick={() => setMoreOpen(false)}
+            className="music-fade absolute inset-0 bg-black/45"
+          />
+          <div className="music-sheet relative overflow-hidden rounded-t-[26px] bg-[#241b15] pb-[calc(env(safe-area-inset-bottom)+8px)] text-white">
+            <div className="flex items-center justify-between px-5 pb-2 pt-4">
+              <span className="text-[14px] font-semibold">更多</span>
+              <button type="button" onClick={() => setMoreOpen(false)} className="rounded-full p-1.5 text-white/60">
+                <CloseIcon className="h-5 w-5" />
+              </button>
+            </div>
+            {[
+              {
+                label: current && isFavoriteTrack(current) ? '取消收藏' : '收藏这首歌',
+                disabled: !current,
+                onClick: () => {
+                  if (current) toggleFavorite(current);
+                  setMoreOpen(false);
+                },
+              },
+              { label: '找相似歌曲', disabled: !current || similarLoading, onClick: () => { setMoreOpen(false); void findSimilar(); } },
+              { label: '播放列表', disabled: false, onClick: () => { setMoreOpen(false); setQueueOpen(true); } },
+              { label: `音质：${qualityMeta.label}（${qualityMeta.hint}）`, disabled: false, onClick: cycleQuality },
+              {
+                label: shuffle ? '随机播放：开' : '随机播放：关',
+                disabled: false,
+                onClick: () => {
+                  setShuffle((v) => !v);
+                  setMoreOpen(false);
+                },
+              },
+              {
+                label: repeat === 'all' ? '列表循环' : repeat === 'one' ? '单曲循环' : '顺序播放',
+                disabled: false,
+                onClick: () => setRepeat((m) => (m === 'all' ? 'one' : m === 'one' ? 'off' : 'all')),
+              },
+              { label: '分享', disabled: false, onClick: () => { setMoreOpen(false); void share(); } },
+            ].map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                disabled={item.disabled}
+                onClick={item.onClick}
+                className="flex w-full items-center justify-between px-5 py-3.5 text-left text-[14px] text-white/90 transition active:bg-white/5 disabled:opacity-40"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
 
       <audio
         ref={audioRef}
