@@ -113,7 +113,7 @@ export function MusicLibrary({
           </div>
 
           <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <div className="inline-flex shrink-0 rounded-full bg-white/["0.8"] p-0.5">
+            <div className="inline-flex shrink-0 rounded-full bg-white/[0.08] p-0.5">
               {MUSIC_SOURCES.map((s) => (
                 <button
                   key={s.id}
@@ -128,7 +128,7 @@ export function MusicLibrary({
                 </button>
               ))}
             </div>
-            <div className="inline-flex shrink-0 rounded-full bg-white/["0.8"] p-0.5">
+            <div className="inline-flex shrink-0 rounded-full bg-white/[0.08] p-0.5">
               {QUALITY_OPTIONS.map((q) => (
                 <button
                   key={q.value}
@@ -180,7 +180,7 @@ export function MusicLibrary({
               return (
                 <div
                   key={`${trackKey(track)}-${i}`}
-                  className={cn('flex items-center gap-3 px-5 py-2.5', active && 'bg-white/["0.6"]')}
+                  className={cn('flex items-center gap-3 px-5 py-2.5', active && 'bg-white/[0.06]')}
                 >
                   <button
                     type="button"
@@ -201,7 +201,7 @@ export function MusicLibrary({
                       ) : null}
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className={cn('truncate text-[14px]', active ? 'text-white' : 'text-white/["0.92"]')}>
+                      <div className={cn('truncate text-[14px]', active ? 'text-white' : 'text-white/[0.92]')}>
                         {track.name}
                       </div>
                       <div className="mt-0.5 truncate text-[11px] text-white/45">
@@ -223,7 +223,7 @@ export function MusicLibrary({
             })
           ) : (
             <div className="flex flex-col items-center gap-3 px-8 py-14 text-center">
-              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/["0.8"] text-white/50">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white/[0.08] text-white/50">
                 <MusicNoteIcon className="h-6 w-6" />
               </span>
               <p className="text-xs leading-relaxed text-white/45">{emptyHint}</p>

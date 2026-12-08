@@ -66,7 +66,7 @@ export function SeekBar({
       }}
       className={cn('relative flex h-7 cursor-pointer touch-none items-center', className)}
     >
-      <div className="h-[3px] w-full overflow-hidden rounded-full bg-white/["0.22"]">
+      <div className="h-[3px] w-full overflow-hidden rounded-full bg-white/[0.22]">
         <div className="h-full rounded-full bg-white/90" style={{ width: `${ratio * 100}%` }} />
       </div>
       <span
