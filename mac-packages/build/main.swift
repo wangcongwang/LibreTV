@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-private let defaultServerUrl = "http://43.226.36.70/"
+private let defaultServerUrl = "http://59.80.20.98/"
 private let cloudPassword = "ltv-20314d2da63d67a20f9460ac"
 
 private let serverUrlKey = "libretv_server_url"
