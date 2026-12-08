@@ -8,14 +8,14 @@ import { getVideoPrefetcher, getNextEpisodePrefetcher } from '@/lib/video-prefet
 import { cn } from '@/lib/utils';
 
 /**
- * 投屏面板：支持 DLNA 电视、苹果 AirPlay、华为投屏。
+ * 投屏面板：支持 DLNA 电视、苹果 AirPlay。
  * 通过 portal 挂进 ArtPlayer 的播放器根节点，因此网页全屏/系统全屏下同样可见。
  */
 
 export const CAST_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.42 0 8 3.58 8 8h2c0-5.52-4.48-10-10-10zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>';
 
-type CastMode = 'dlna' | 'airplay' | 'huawei';
+type CastMode = 'dlna' | 'airplay';
 
 interface CastDevice {
   id: string;
@@ -45,12 +45,6 @@ interface NativeCastBridge {
   stop(id: string): string;
   isCasting?: () => boolean;
   isUsingLocalProxy?: () => boolean;
-  isHuaweiDevice?: () => boolean;
-  isIgnoringBatteryOptimizations?: () => boolean;
-  requestIgnoreBatteryOptimizations?: () => void;
-  openStartupManager?: () => void;
-  hasOverlayPermission?: () => boolean;
-  requestOverlayPermission?: () => void;
 }
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -73,9 +67,6 @@ function detectInitialMode(): CastMode {
   const ua = navigator.userAgent;
   if (/iPhone|iPad|iPod|Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|CriOS|Edg/i.test(ua)) {
     return 'airplay';
-  }
-  if (/HUAWEI|HarmonyOS|HMSCore|HONOR/i.test(ua)) {
-    return 'huawei';
   }
   return 'dlna';
 }
@@ -114,34 +105,12 @@ export function CastPanel({
   const activeId = activeCast?.deviceId ?? null;
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [nativeStatus, setNativeStatus] = useState<{ battery: boolean | null; overlay: boolean | null }>({
-    battery: null,
-    overlay: null,
-  });
   const getVideoRef = useRef(getVideo);
   getVideoRef.current = getVideo;
-
-  const refreshNativeStatus = useCallback(() => {
-    const bridge = getNativeBridge();
-    if (!bridge) return;
-    setNativeStatus({
-      battery: typeof bridge.isIgnoringBatteryOptimizations === 'function' ? Boolean(bridge.isIgnoringBatteryOptimizations()) : null,
-      overlay: typeof bridge.hasOverlayPermission === 'function' ? Boolean(bridge.hasOverlayPermission()) : null,
-    });
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    refreshNativeStatus();
-    window.addEventListener('focus', refreshNativeStatus);
-    return () => window.removeEventListener('focus', refreshNativeStatus);
-  }, [open, refreshNativeStatus]);
 
   const videoEl = open ? getVideoRef.current?.() ?? null : null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const canAirPlay = Boolean(videoEl && typeof (videoEl as any).webkitShowPlaybackTargetPicker === 'function');
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const canRemotePlayback = Boolean(videoEl && (videoEl as any).remote && typeof (videoEl as any).remote.prompt === 'function');
 
   const scan = useCallback(async () => {
     setScanning(true);
@@ -303,24 +272,7 @@ export function CastPanel({
     }
   };
 
-  const triggerRemotePlayback = async () => {
-    setError('');
-    setMessage('');
-    const video = getVideoRef.current?.();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const remote = (video as any)?.remote;
-    if (remote && typeof remote.prompt === 'function') {
-      try {
-        await remote.prompt();
-        setMessage('已唤起系统/浏览器投屏选择器');
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '';
-        if (msg && !/abort|cancel/i.test(msg)) setError(msg);
-      }
-    } else {
-      setError('当前环境不支持浏览器无线投屏弹窗，请使用下方 DLNA 扫描或下拉控制中心「无线投屏」。');
-    }
-  };
+
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -383,13 +335,12 @@ export function CastPanel({
           </button>
         </div>
 
-        {/* 投屏方式切换：DLNA / 苹果 AirPlay / 华为投屏 */}
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-chip p-1 mb-3">
+        {/* 投屏方式切换：DLNA / 苹果 AirPlay */}
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-chip p-1 mb-3">
           {(
             [
               { id: 'dlna', label: 'DLNA 电视' },
               { id: 'airplay', label: '苹果 AirPlay' },
-              { id: 'huawei', label: '华为投屏' },
             ] as const
           ).map((tab) => (
             <button
@@ -445,82 +396,7 @@ export function CastPanel({
           </div>
         )}
 
-        {mode === 'huawei' && (
-          <div className="space-y-3">
-            <p className="text-xs text-muted leading-relaxed">
-              适用于华为 / 荣耀（HarmonyOS）手机投屏到华为智慧屏、机顶盒或智能电视：
-            </p>
-            {getNativeBridge() && (
-              <div className="rounded-lg border border-accent/30 bg-accent/5 p-3 text-xs space-y-2">
-                <p className="font-medium text-content">鸿蒙/华为后台保活防断流（推荐全部开启）</p>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted">
-                    1. 电池优化白名单
-                    {nativeStatus.battery !== null && (
-                      <span className={cn('ml-1.5 text-[10px] px-1.5 py-0.5 rounded', nativeStatus.battery ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning')}>
-                        {nativeStatus.battery ? '已放行' : '未放行'}
-                      </span>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm !text-[11px]"
-                    onClick={() => getNativeBridge()?.requestIgnoreBatteryOptimizations?.()}
-                  >
-                    {nativeStatus.battery ? '已开启' : '去放行'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted">
-                    2. 悬浮窗保活权限
-                    {nativeStatus.overlay !== null && (
-                      <span className={cn('ml-1.5 text-[10px] px-1.5 py-0.5 rounded', nativeStatus.overlay ? 'bg-success/15 text-success' : 'bg-warning/15 text-warning')}>
-                        {nativeStatus.overlay ? '已授权' : '未授权'}
-                      </span>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-ghost btn-sm !text-[11px]"
-                    onClick={() => getNativeBridge()?.requestOverlayPermission?.()}
-                  >
-                    {nativeStatus.overlay ? '已开启' : '去授权'}
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted">3. 应用详情（开启通知权限；多任务下滑卡片加锁）</span>
-                  <button
-                    type="button"
-                    className="btn-primary btn-sm !text-[11px]"
-                    onClick={() => getNativeBridge()?.openStartupManager?.()}
-                  >
-                    去设置
-                  </button>
-                </div>
-                <p className="text-[11px] text-faint leading-relaxed">
-                  鸿蒙 5/6/7 无“耗电管理”菜单：请从底部上滑进入多任务，下滑「影小集」（及卓易通）卡片加锁，并在「设置 → 电池」关闭省电模式；如通过卓易通运行，请在「卓易通 → 我的 → 应用管理 → 影小集」开启允许通知。
-                </p>
-              </div>
-            )}
-            <div className="rounded-lg border border-line bg-chip p-3 text-xs text-muted space-y-1.5">
-              <p className="font-medium text-content">方式一：无线投屏（系统级 Cast+ / Miracast）</p>
-              <p>从手机屏幕右上角下滑打开「控制中心 → 无线投屏」，选择华为智慧屏或电视即可镜像/投屏。</p>
-              {canRemotePlayback && (
-                <button
-                  type="button"
-                  className="btn-ghost btn-sm mt-1"
-                  onClick={() => void triggerRemotePlayback()}
-                >
-                  唤起浏览器无线投屏
-                </button>
-              )}
-            </div>
-            <div>
-              <p className="text-xs font-medium text-content mb-2">方式二：华为智慧屏 / 电视 DLNA 直投（支持后台保活）</p>
-              {renderDeviceList()}
-            </div>
-          </div>
-        )}
+
 
         {activeId && (
           <button className="btn-ghost btn-sm mt-4 w-full" onClick={() => void stopAllCast()}>

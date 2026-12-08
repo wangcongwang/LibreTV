@@ -178,11 +178,6 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public boolean isHuaweiDevice() {
-            return isHuaweiOrHonor();
-        }
-
-        @JavascriptInterface
         public boolean isIgnoringBatteryOptimizations() {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
