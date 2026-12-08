@@ -69,8 +69,13 @@ function SearchPageContent() {
 
   useEffect(() => {
     if (!urlQuery) {
-      const t = setTimeout(() => inputRef.current?.focus(), 60);
-      return () => clearTimeout(t);
+      inputRef.current?.focus({ preventScroll: true });
+      const raf = requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+      const t = setTimeout(() => inputRef.current?.focus({ preventScroll: true }), 80);
+      return () => {
+        cancelAnimationFrame(raf);
+        clearTimeout(t);
+      };
     }
   }, [urlQuery]);
 
@@ -211,6 +216,7 @@ function SearchPageContent() {
                 <input
                   ref={inputRef}
                   type="search"
+                  autoFocus={!urlQuery}
                   enterKeyHint="search"
                   className="flex-1 min-w-0 py-1 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
                   placeholder="搜索电影、剧集、短剧、动漫、综艺..."

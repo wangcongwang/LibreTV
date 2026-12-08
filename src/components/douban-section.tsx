@@ -267,13 +267,15 @@ function DoubanView({
 
   return (
     <section aria-label="影视推荐">
-      {/* 1. 一级分类：轮播图滑到分类栏底部后，出现与 title 相同的背景并融合一体 */}
+      {/* 1. 一级分类：轮播图滑到分类栏底部后，出现与 title 相同的背景并无缝融合（top 留 1px 叠合消除高分屏缝隙） */}
       {!custom && (
         <div
           className={cn(
             'sticky z-30 transition-colors duration-200',
-            scrolled ? 'bg-[#0d1526]/85 backdrop-blur-md' : 'bg-transparent',
-            isTv ? 'top-16 -mx-8 px-8 py-2 mb-3' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4 pb-2 mb-2.5'
+            scrolled ? 'bg-[#0d1526]/95 backdrop-blur-md' : 'bg-transparent',
+            isTv
+              ? 'top-[63px] -mx-8 px-8 py-2 mb-3'
+              : 'top-[47px] sm:top-[55px] pt-[1px] -mx-3 px-3 sm:-mx-4 sm:px-4 pb-2 mb-2.5'
           )}
         >
           <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'grid grid-cols-6 items-baseline sm:inline-flex sm:gap-2')}>

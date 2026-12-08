@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { SourceManagerDrawer } from './source-manager';
 import { HistoryPanel } from './history-panel';
 import { requestShowDownloadManager } from './download-manager';
-import { Icon, LogoMark, type IconName } from './icon';
+import { Icon, LogoMark, NavSolidIcon, type IconName } from './icon';
 import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { cn } from '@/lib/utils';
 import { useTvMode } from '@/lib/tv-mode';
@@ -122,7 +122,7 @@ export function Header({
           'sticky top-0 z-40 transition-colors duration-200',
           transparentHome
             ? scrolled
-              ? 'bg-[#0d1526]/85 backdrop-blur-md border-b-0'
+              ? 'bg-[#0d1526]/95 backdrop-blur-md border-b-0'
               : 'bg-transparent border-b-0'
             : 'bg-surface/90 backdrop-blur border-b border-line'
         )}
@@ -411,7 +411,7 @@ function BottomTabLink({
 }: {
   href: string;
   active: boolean;
-  icon: IconName;
+  icon: 'clock' | 'download' | 'gear';
   label: string;
 }) {
   return (
@@ -420,10 +420,10 @@ function BottomTabLink({
       aria-label={label}
       className={cn(
         'flex items-center justify-center transition-all active:scale-95',
-        active ? 'text-accent' : 'text-black dark:text-neutral-200'
+        !active && 'text-black dark:text-neutral-200'
       )}
     >
-      <Icon name={icon} className="w-7 h-7" />
+      <NavSolidIcon name={icon} variant={active ? 'color' : 'black'} className="w-7 h-7" />
     </Link>
   );
 }
