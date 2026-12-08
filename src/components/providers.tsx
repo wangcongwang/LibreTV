@@ -10,6 +10,7 @@ import { GlobalCastBanner } from './cast-panel';
 import { useAppStore, hydrateLiveProbeResults } from '@/lib/store';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
+import { canAutoFailover, findFirstAliveSite, markAutoFailover } from '@/lib/site-failover';
 import { useTvMode } from '@/lib/tv-mode';
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -51,6 +52,39 @@ export function Providers({ children }: { children: ReactNode }) {
       })
       .catch(() => {});
   }, [queryClient]);
+
+  // 站点失效自动切换：页面可见时每 60s 探测当前站点，连续 2 次失败
+  // 则自动跳转到其他可用站点（15 分钟限频，防止在失效站点间来回弹跳）
+  useEffect(() => {
+    let failures = 0;
+    let checking = false;
+    const check = async () => {
+      if (document.visibilityState !== 'visible' || checking) return;
+      if (!canAutoFailover()) return;
+      checking = true;
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        await fetch('/api/status', { cache: 'no-store', signal: controller.signal });
+        clearTimeout(timer);
+        failures = 0;
+      } catch {
+        failures += 1;
+        if (failures >= 2) {
+          const current = `${window.location.origin}/`;
+          const target = await findFirstAliveSite(current);
+          if (target) {
+            markAutoFailover();
+            window.location.href = target.url;
+          }
+        }
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = setInterval(check, 60_000);
+    return () => clearInterval(timer);
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

@@ -8,15 +8,8 @@ import { useTheme, type ThemeChoice } from '@/components/theme';
 import { useAppStore } from '@/lib/store';
 import { useToast } from '@/components/toast';
 import { clearVideoCache, getCacheSummary, loadCacheSettings, saveCacheSettings, type CacheSummary } from '@/lib/video-cache';
+import { SITE_OPTIONS, findFirstAliveSite, probeSite } from '@/lib/site-failover';
 import { cn } from '@/lib/utils';
-
-const SITE_OPTIONS = [
-  { id: 'recommended', label: '云服务器（推荐）', url: 'http://59.80.20.98/' },
-  { id: 'cloud', label: '云服务器', url: 'http://43.226.36.70/' },
-  { id: 'proxy', label: '代理云服务', url: 'https://libretv-alyq.onrender.com/' },
-] as const;
-
-type SiteId = (typeof SITE_OPTIONS)[number]['id'];
 
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
@@ -38,7 +31,7 @@ export default function SettingsPage() {
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
   const [scrolled, setScrolled] = useState(false);
-  const [activeSite, setActiveSite] = useState<SiteId>('recommended');
+  const [activeSite, setActiveSite] = useState<string>('recommended');
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -97,8 +90,6 @@ export default function SettingsPage() {
       }
       if (currentUrl.includes('59.80.20.98')) {
         setActiveSite('recommended');
-      } else if (currentUrl.includes('43.226.36.70')) {
-        setActiveSite('cloud');
       } else if (currentUrl.includes('onrender.com')) {
         setActiveSite('proxy');
       } else {
@@ -267,22 +258,35 @@ export default function SettingsPage() {
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => {
+                  onClick={async () => {
                     if (activeSite === opt.id) return;
-                    setActiveSite(opt.id);
                     toast(`正在切换至「${opt.label}」...`, 'info');
+                    // 目标站点不可达时自动改切到其他可用站点，避免跳到失效线路
+                    let target = opt;
+                    if (!(await probeSite(opt.url))) {
+                      toast(`「${opt.label}」暂时无法访问，正在寻找可用站点...`, 'warning');
+                      const alive = await findFirstAliveSite();
+                      if (!alive) {
+                        toast('所有站点均无法访问，请稍后再试', 'error');
+                        return;
+                      }
+                      target = alive;
+                      toast(`已自动改切至「${target.label}」`, 'warning');
+                    }
+                    setActiveSite(target.id);
+                    toast(`正在切换至「${target.label}」...`, 'info');
                     const bridge = getBridge();
                     if (bridge && typeof bridge.setServerUrl === 'function') {
-                      bridge.setServerUrl(opt.url);
+                      bridge.setServerUrl(target.url);
                       return;
                     }
                     // eslint-disable-next-line @typescript-eslint/no-explicit-any
                     const macHandler = (window as any).webkit?.messageHandlers?.libreHost;
                     if (macHandler && typeof macHandler.postMessage === 'function') {
-                      macHandler.postMessage({ action: 'setServerUrl', url: opt.url });
+                      macHandler.postMessage({ action: 'setServerUrl', url: target.url });
                       return;
                     }
-                    window.location.href = opt.url;
+                    window.location.href = target.url;
                   }}
                   className={cn(
                     'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
