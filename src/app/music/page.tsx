@@ -589,7 +589,7 @@ export default function MusicPage() {
             <MenuIcon className="h-6 w-6" />
           </button>
           <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-wide">
-            {queueTitle || current?.album || '私人推荐'}
+            {current?.album || queueTitle || '私人推荐'}
           </h1>
           <button
             type="button"
@@ -694,7 +694,7 @@ export default function MusicPage() {
         {/* 曲名 / 歌手 / 品质与来源 */}
         <div className="mt-5 px-6">
           <h2 className="line-clamp-2 text-[21px] font-semibold leading-snug">
-            {current?.name ?? '听你想听'}
+            {current?.name ?? '今天听点什么'}
           </h2>
           <div className="mt-2 flex min-w-0 items-center gap-2">
             <span className="min-w-0 truncate text-[13px] text-white/70">{current?.artist ?? '还没有播放中的歌曲'}</span>

@@ -110,7 +110,9 @@ export function MusicMenu({
                 </span>
                 <span className="flex w-full items-baseline gap-2">
                   <span className="text-[14px] font-medium">{item.label}</span>
-                  {item.hint ? <span className="text-[10px] text-white/45">{item.hint}</span> : null}
+                  {item.hint && item.hint !== '0 首' && item.hint !== '0' ? (
+                    <span className="text-[10px] text-white/45">{item.hint}</span>
+                  ) : null}
                 </span>
               </button>
             ))}
@@ -159,7 +161,7 @@ export function MusicMenu({
           </div>
 
           <p className="mt-6 text-center text-[10px] leading-relaxed text-white/30">
-            音乐数据来自 GD 音乐台（music.gdstudio.xyz），仅供学习使用
+            音乐数据来自 GD 音乐台，仅供学习使用
           </p>
         </div>
       </aside>
