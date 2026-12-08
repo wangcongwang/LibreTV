@@ -105,7 +105,7 @@ export function MusicMenu({
                 onClick={() => onQuick(item.key)}
                 className="flex h-[86px] flex-col items-start justify-between rounded-2xl bg-white/10 px-3.5 py-3 text-left transition active:scale-[.98]"
               >
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/18 text-white">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white/["0.18"] text-white">
                   {item.icon}
                 </span>
                 <span className="flex w-full items-baseline gap-2">
@@ -144,7 +144,7 @@ export function MusicMenu({
                   ) : (
                     <span className={cn('absolute inset-0 bg-gradient-to-br', CARD_TINTS[i % CARD_TINTS.length])} />
                   )}
-                  <span className="absolute inset-0 bg-gradient-to-r from-black/72 via-black/38 to-black/10" />
+                  <span className="absolute inset-0 bg-gradient-to-r from-black/["0.72"] via-black/["0.38"] to-black/10" />
                   <span className="absolute inset-0 bg-gradient-to-t from-black/55 to-transparent" />
                   <span className="relative flex h-full flex-col justify-end px-4 pb-3">
                     <span className="text-[17px] font-semibold leading-tight">{station.title}</span>

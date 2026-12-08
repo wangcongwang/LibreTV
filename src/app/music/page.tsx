@@ -671,7 +671,7 @@ export default function MusicPage() {
                 {current ? (
                   <Cover track={current} lazy={false} className="h-full w-full" />
                 ) : (
-                  <span className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-white/12 to-white/4">
+                  <span className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-white/["0.12"] to-white/["0.4"]">
                     <MusicNoteIcon className="h-10 w-10 text-white/60" />
                     <span className="text-[13px] text-white/60">搜索一首歌，开始今天的循环</span>
                   </span>
@@ -783,7 +783,7 @@ export default function MusicPage() {
             <button
               type="button"
               onClick={cycleQuality}
-              className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/12 px-3 py-1.5 text-[11px] text-white/85 backdrop-blur transition active:scale-95"
+              className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/["0.12"] px-3 py-1.5 text-[11px] text-white/85 backdrop-blur transition active:scale-95"
             >
               {qualityMeta.label}音质畅听中
               <ChevronRightIcon className="h-3 w-3 text-white/50" />
@@ -801,7 +801,7 @@ export default function MusicPage() {
             type="button"
             aria-label="上一首"
             onClick={() => playAt(index - 1)}
-            className="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/22 bg-white/6 text-white/90 backdrop-blur transition active:scale-95"
+            className="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/["0.22"] bg-white/["0.6"] text-white/90 backdrop-blur transition active:scale-95"
           >
             <PrevIcon className="h-6 w-6" />
           </button>
@@ -809,7 +809,7 @@ export default function MusicPage() {
             type="button"
             onClick={() => void togglePlay()}
             aria-label={playing ? '暂停' : '播放'}
-            className="flex h-[62px] w-[13.5rem] items-center justify-center rounded-full border border-white/14 bg-white/10 text-white shadow-[0_10px_28px_rgba(0,0,0,.25)] backdrop-blur-md transition active:scale-[.98]"
+            className="flex h-[62px] w-[13.5rem] items-center justify-center rounded-full border border-white/["0.14"] bg-white/10 text-white shadow-[0_10px_28px_rgba(0,0,0,.25)] backdrop-blur-md transition active:scale-[.98]"
           >
             {loadingTrack ? (
               <span className="text-[13px] text-white/80">加载中…</span>
@@ -823,7 +823,7 @@ export default function MusicPage() {
             type="button"
             aria-label="下一首"
             onClick={() => playAt(index + 1)}
-            className="relative flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/22 bg-white/6 text-white/90 backdrop-blur transition active:scale-95"
+            className="relative flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/["0.22"] bg-white/["0.6"] text-white/90 backdrop-blur transition active:scale-95"
           >
             <NextIcon className="h-6 w-6" />
             {hasNext ? (
@@ -905,7 +905,7 @@ export default function MusicPage() {
                   }}
                   className={cn(
                     'flex w-full items-center gap-3 px-5 py-2.5 text-left',
-                    i === index ? 'bg-white/8' : ''
+                    i === index ? 'bg-white/["0.8"]' : ''
                   )}
                 >
                   <span className="w-5 shrink-0 text-center text-[11px] tabular-nums text-white/35">
