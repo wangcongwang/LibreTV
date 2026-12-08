@@ -1412,7 +1412,7 @@ public class MainActivity extends Activity {
         if (sp.getBoolean(KEY_HUAWEI_GUIDED, false)) return;
         new AlertDialog.Builder(this)
                 .setTitle("保持后台投屏不断流")
-                .setMessage("检测到华为/鸿蒙系统，为防止切后台或息屏后投屏卡住，请进入「应用详情 → 电池 / 耗电」，开启「允许后台运行」或设为「不受限制」。")
+                .setMessage("检测到华为/鸿蒙系统，为防止切后台或息屏后投屏卡住，建议：\n1. 从屏幕底部上滑进入多任务，下滑「影小集」（及卓易通）卡片加锁；\n2. 在「设置 → 电池」关闭省电模式，并确保应用详情中的通知权限已开启。")
                 .setPositiveButton("去设置", (d, w) -> {
                     sp.edit().putBoolean(KEY_HUAWEI_GUIDED, true).apply();
                     openHuaweiStartupManager();

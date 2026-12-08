@@ -488,7 +488,7 @@ export function CastPanel({
                   </button>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted">3. 后台运行（应用详情 → 电池/耗电 → 允许后台运行）</span>
+                  <span className="text-muted">3. 应用详情（开启通知权限；多任务下滑卡片加锁）</span>
                   <button
                     type="button"
                     className="btn-primary btn-sm !text-[11px]"
@@ -498,7 +498,7 @@ export function CastPanel({
                   </button>
                 </div>
                 <p className="text-[11px] text-faint leading-relaxed">
-                  优先使用「电视直连」模式：起播后由电视直接拉流，手机熄屏、切应用、刷视频或接听电话均不影响播放。若老款电视触发本地中转且运行在纯血鸿蒙（卓易通）中，请同时在系统设置里允许「卓易通」后台运行。
+                  鸿蒙 5/6/7 无“耗电管理”菜单：请从底部上滑进入多任务，下滑「影小集」（及卓易通）卡片加锁，并在「设置 → 电池」关闭省电模式；如通过卓易通运行，请在「卓易通 → 我的 → 应用管理 → 影小集」开启允许通知。
                 </p>
               </div>
             )}

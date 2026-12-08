@@ -632,8 +632,8 @@ function NativeKeepAlivePanel() {
       </div>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm text-content">后台运行设置（应用详情）</div>
-          <div className="text-xs text-faint">鸿蒙/华为请进入「应用详情 → 电池 / 耗电」，开启「允许后台运行」或设为「不受限制」</div>
+          <div className="text-sm text-content">应用详情与通知设置</div>
+          <div className="text-xs text-faint">鸿蒙 5/6/7 请在多任务界面下滑卡片加锁，并在「设置 → 电池」关闭省电模式</div>
         </div>
         <button
           type="button"

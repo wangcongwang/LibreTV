@@ -213,8 +213,8 @@ export default function SettingsPage() {
             }}
           />
           <SettingActionRow
-            title="后台运行（应用详情）"
-            subtitle="在「电池 / 耗电」中开启允许后台运行"
+            title="应用详情与通知设置"
+            subtitle="开启通知权限；多任务界面下滑卡片加锁防清理"
             actionLabel="去设置"
             primary
             onClick={() => {
