@@ -162,7 +162,7 @@ export function NowPlaying(props: NowPlayingProps) {
         </div>
 
         {/* 歌词 */}
-        <div ref={lyricBoxRef} className="no-scrollbar mt-4 min-h-0 flex-1 overflow-y-auto py-2 text-center">
+        <div ref={lyricBoxRef} className="no-scrollbar relative mt-4 min-h-0 flex-1 overflow-y-auto py-2 text-center">
           {lyric.length ? (
             lyric.map((line, i) => (
               <p

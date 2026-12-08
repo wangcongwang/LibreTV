@@ -11,6 +11,28 @@ import { MusicNoteIcon } from './icons';
  */
 const urlCache = new Map<string, string>();
 
+/** 上游有「5 分钟 50 次」限制：封面请求排队，最多 3 并发、间隔 180ms，避免一次搜索把配额打满 */
+let running = 0;
+const waiters: (() => void)[] = [];
+async function withLimit<T>(task: () => Promise<T>): Promise<T> {
+  if (running >= 3) await new Promise<void>((resolve) => waiters.push(resolve));
+  running += 1;
+  try {
+    const result = await task();
+    await new Promise((r) => setTimeout(r, 180));
+    return result;
+  } finally {
+    running -= 1;
+    waiters.shift()?.();
+  }
+}
+
+async function fetchPicUrl(source: string, picId: string): Promise<string> {
+  const res = await fetch(`/api/music?type=pic&source=${source}&id=${encodeURIComponent(picId)}&size=500`);
+  const data = (await res.json()) as { ok?: boolean; url?: string };
+  return data?.ok && data.url ? data.url : '';
+}
+
 export function useCoverUrl(track?: Pick<Track, 'source' | 'picId'> | null, enabled = true): string | undefined {
   const key = track?.picId ? `${track.source}:${track.picId}` : '';
   const [url, setUrl] = useState<string | undefined>(() => (key ? urlCache.get(key) : undefined));
@@ -25,11 +47,15 @@ export function useCoverUrl(track?: Pick<Track, 'source' | 'picId'> | null, enab
     let alive = true;
     void (async () => {
       try {
-        const res = await fetch(`/api/music?type=pic&source=${track!.source}&id=${encodeURIComponent(track!.picId)}&size=500`);
-        const data = (await res.json()) as { ok?: boolean; url?: string };
-        if (!alive || !data?.ok || !data.url) return;
-        urlCache.set(key, data.url);
-        setUrl(data.url);
+        let found = await withLimit(() => fetchPicUrl(track!.source, track!.picId));
+        // 命中限流时退避重试一次
+        if (!found) {
+          await new Promise((r) => setTimeout(r, 1200));
+          found = await withLimit(() => fetchPicUrl(track!.source, track!.picId));
+        }
+        if (!alive || !found) return;
+        urlCache.set(key, found);
+        setUrl(found);
       } catch {
         /* 忽略，保留占位图 */
       }
@@ -75,7 +101,7 @@ export function Cover({
           io.disconnect();
         }
       },
-      { rootMargin: '120px' }
+      { rootMargin: '40px' }
     );
     io.observe(el);
     return () => io.disconnect();

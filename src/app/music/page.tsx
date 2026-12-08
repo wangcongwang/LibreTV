@@ -568,7 +568,7 @@ export default function MusicPage() {
         <div
           className={cn(
             'fixed inset-x-2 z-40 overflow-hidden rounded-2xl border border-line bg-surface/95 shadow-lg backdrop-blur',
-            'bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.4rem)] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[22rem]'
+            'bottom-[calc(3.5rem+env(safe-area-inset-bottom)+1.6rem)] sm:inset-x-auto sm:right-5 sm:bottom-5 sm:w-[22rem]'
           )}
         >
           <div className="h-0.5 w-full bg-line">
