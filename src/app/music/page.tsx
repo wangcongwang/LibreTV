@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Header } from '@/components/header';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
 import { findLyricIndex, mergeTranslation, parseLrc, type LyricLine } from '@/lib/music/lrc';
@@ -152,6 +153,10 @@ export default function MusicPage() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [stationCovers, setStationCovers] = useState<Record<string, string>>({});
   const [busyStation, setBusyStation] = useState<string | null>(null);
+  /** 左侧抽屉里的分类详情：每个分类都是一份单独整理好的歌单 */
+  const [category, setCategory] = useState<{ key: string; title: string; tracks: Track[]; loading: boolean } | null>(
+    null
+  );
   const [similarLoading, setSimilarLoading] = useState(false);
 
   useEffect(() => {
@@ -465,33 +470,31 @@ export default function MusicPage() {
     }
   }, [current, queue, similarLoading, toast]);
 
-  /** 按关键词组队播放（电台 / 快捷入口都走这里） */
-  const playKeyword = useCallback(
-    async (keyword: string, title: string, busyKey: string) => {
-      if (busyStation) return;
-      setBusyStation(busyKey);
-      try {
-        const list = await searchTracks(keyword, source === 'bilibili' ? 'bilibili' : 'netease', 15);
-        if (!list.length) {
-          toast('没有找到合适的歌曲，换个关键词试试', 'warning');
-          return;
-        }
-        setMenuOpen(false);
-        setLibraryOpen(false);
-        await startPlay(list[0], { list, index: 0, title });
-      } finally {
-        setBusyStation(null);
+  /** 打开分类歌单：抽屉里先看列表，再挑歌或「播放全部」 */
+  const openCategory = useCallback(
+    (key: string, title: string, opts?: { tracks?: Track[]; keyword?: string }) => {
+      if (opts?.tracks) {
+        setCategory({ key, title, tracks: opts.tracks, loading: false });
+        return;
       }
+      setCategory({ key, title, tracks: [], loading: true });
+      void (async () => {
+        try {
+          const list = await searchTracks(opts?.keyword || title, 'netease', 20);
+          setCategory((prev) => (prev && prev.key === key ? { ...prev, tracks: list, loading: false } : prev));
+        } catch {
+          setCategory((prev) => (prev && prev.key === key ? { ...prev, tracks: [], loading: false } : prev));
+          toast('歌单加载失败，请稍后重试', 'error');
+        }
+      })();
     },
-    [busyStation, source, startPlay, toast]
+    [toast]
   );
 
   const onQuick = useCallback(
     (key: 'private' | 'hot' | 'fresh' | 'favorite') => {
       if (key === 'favorite') {
-        setMenuOpen(false);
-        setLibraryOpen(true);
-        setTab('favorite');
+        openCategory('favorite', '我喜欢的', { tracks: favorites });
         return;
       }
       if (key === 'private') {
@@ -502,32 +505,47 @@ export default function MusicPage() {
           seen.add(k);
           return true;
         });
-        if (!mixed.length) {
-          toast('先收藏或播放几首歌，私人推荐才有素材', 'info');
-          setMenuOpen(false);
-          setLibraryOpen(true);
-          setTab('search');
-          return;
-        }
-        setMenuOpen(false);
-        void startPlay(mixed[0], { list: mixed, index: 0, title: '私人推荐' });
+        openCategory('private', '私人推荐', { tracks: mixed });
         return;
       }
       if (key === 'hot') {
-        void playKeyword('热歌', '热歌熟悉', 'hot');
+        openCategory('hot', '热歌熟悉', { keyword: '热歌' });
         return;
       }
       const word = FRESH_KEYWORDS[Math.floor(Math.random() * FRESH_KEYWORDS.length)];
-      void playKeyword(word, `新鲜探索 · ${word}`, 'fresh');
+      openCategory(`fresh-${word}`, `新鲜探索 · ${word}`, { keyword: word });
     },
-    [favorites, playKeyword, recent, startPlay, toast]
+    [favorites, openCategory, recent]
   );
 
   const onPlayStation = useCallback(
     (station: Station) => {
-      void playKeyword(station.keyword, station.title, station.id);
+      openCategory(station.id, station.title, { keyword: station.keyword });
     },
-    [playKeyword]
+    [openCategory]
+  );
+
+  /** 播放分类里的某一首（队列就是该分类歌单） */
+  const onPlayCategoryTrack = useCallback(
+    (track: Track, list: Track[], i: number, title: string) => {
+      setMenuOpen(false);
+      setCategory(null);
+      void startPlay(track, { list, index: i, title });
+    },
+    [startPlay]
+  );
+
+  const onPlayCategoryAll = useCallback(
+    (list: Track[], title: string) => {
+      if (!list.length) {
+        toast('这个分类还没有歌曲', 'info');
+        return;
+      }
+      setMenuOpen(false);
+      setCategory(null);
+      void startPlay(list[0], { list, index: 0, title });
+    },
+    [startPlay, toast]
   );
 
   const share = useCallback(async () => {
@@ -796,7 +814,7 @@ export default function MusicPage() {
         </div>
 
         {/* 底部三键：上一首 / 播放暂停 / 下一首 */}
-        <div className="mt-2 flex items-center justify-between px-7 pb-[calc(env(safe-area-inset-bottom)+22px)]">
+        <div className="mt-2 flex items-center justify-between px-7 pb-[calc(env(safe-area-inset-bottom)+3.5rem+16px)]">
           <button
             type="button"
             aria-label="上一首"
@@ -833,9 +851,14 @@ export default function MusicPage() {
         </div>
       </div>
 
+      <Header bottomNavOnly />
+
       <MusicMenu
         open={menuOpen}
-        onClose={() => setMenuOpen(false)}
+        onClose={() => {
+          setMenuOpen(false);
+          setCategory(null);
+        }}
         onSearchOpen={() => {
           setMenuOpen(false);
           setLibraryOpen(true);
@@ -846,6 +869,10 @@ export default function MusicPage() {
         covers={stationCovers}
         busyStation={busyStation}
         onPlayStation={onPlayStation}
+        category={category}
+        onCloseCategory={() => setCategory(null)}
+        onPlayCategoryAll={onPlayCategoryAll}
+        onPlayCategoryTrack={onPlayCategoryTrack}
         favoriteCount={favorites.length}
         recentCount={recent.length}
       />

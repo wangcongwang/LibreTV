@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
-import { ChevronRightIcon, HeartIcon, HomeIcon, MusicNoteIcon, SearchIcon } from './icons';
-import { proxiedCover } from './cover';
+import { trackKey, type Track } from '@/lib/music/types';
+import { ChevronLeftIcon, ChevronRightIcon, HeartIcon, HomeIcon, MusicNoteIcon, SearchIcon } from './icons';
+import { Cover, proxiedCover } from './cover';
 
 export interface Station {
   id: string;
@@ -45,6 +46,10 @@ export function MusicMenu({
   onPlayStation,
   favoriteCount,
   recentCount,
+  category,
+  onCloseCategory,
+  onPlayCategoryAll,
+  onPlayCategoryTrack,
 }: {
   open: boolean;
   onClose: () => void;
@@ -56,6 +61,10 @@ export function MusicMenu({
   onPlayStation: (station: Station) => void;
   favoriteCount: number;
   recentCount: number;
+  category: { key: string; title: string; tracks: Track[]; loading: boolean } | null;
+  onCloseCategory: () => void;
+  onPlayCategoryAll: (list: Track[], title: string) => void;
+  onPlayCategoryTrack: (track: Track, list: Track[], index: number, title: string) => void;
 }) {
   if (!open) return null;
 
@@ -89,6 +98,72 @@ export function MusicMenu({
           </div>
         </div>
 
+        {category ? (
+          <>
+            <div className="mt-4 flex items-center gap-2 px-5">
+              <button
+                type="button"
+                aria-label="返回菜单"
+                onClick={onCloseCategory}
+                className="-ml-1 rounded-full p-1.5 text-white/80 transition active:scale-95"
+              >
+                <ChevronLeftIcon className="h-5 w-5" />
+              </button>
+              <div className="min-w-0">
+                <h3 className="truncate text-[16px] font-semibold">{category.title}</h3>
+                <p className="text-[10px] text-white/45">
+                  {category.loading ? '正在整理歌单…' : `${category.tracks.length} 首`}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={category.loading || !category.tracks.length}
+                onClick={() => onPlayCategoryAll(category.tracks, category.title)}
+                className="ml-auto shrink-0 rounded-full bg-white/90 px-3.5 py-1.5 text-[12px] font-medium text-[#2a1f18] transition active:scale-95 disabled:opacity-40"
+              >
+                播放全部
+              </button>
+            </div>
+
+            <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom)+24px)]">
+              {category.loading ? (
+                <div className="flex flex-col items-center gap-2 px-6 py-14 text-center text-white/45">
+                  <span className="flex items-end gap-1">
+                    <i className="music-eq h-3 w-1 rounded-full bg-white/70" style={{ animationDelay: '0ms' }} />
+                    <i className="music-eq h-5 w-1 rounded-full bg-white/70" style={{ animationDelay: '140ms' }} />
+                    <i className="music-eq h-4 w-1 rounded-full bg-white/70" style={{ animationDelay: '280ms' }} />
+                  </span>
+                  <span className="text-[11px]">正在挑选这个分类的歌曲</span>
+                </div>
+              ) : category.tracks.length ? (
+                category.tracks.map((track, i) => (
+                  <button
+                    key={`${trackKey(track)}-${i}`}
+                    type="button"
+                    onClick={() => onPlayCategoryTrack(track, category.tracks, i, category.title)}
+                    className="flex w-full items-center gap-3 px-5 py-2.5 text-left transition active:bg-white/5"
+                  >
+                    <span className="w-4 shrink-0 text-center text-[11px] tabular-nums text-white/35">{i + 1}</span>
+                    <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg">
+                      <Cover track={track} className="h-full w-full" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] text-white/92">{track.name}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-white/45">
+                        {track.artist}
+                        {track.album ? ` · ${track.album}` : ''}
+                      </span>
+                    </span>
+                  </button>
+                ))
+              ) : (
+                <p className="px-6 py-14 text-center text-[12px] leading-relaxed text-white/45">
+                  这个分类还没有歌曲，先去搜索或播放几首，再回来看看
+                </p>
+              )}
+            </div>
+          </>
+        ) : (
         <div className="mt-5 min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[calc(env(safe-area-inset-bottom)+24px)]">
           <div className="grid grid-cols-2 gap-2.5">
             {(
@@ -164,6 +239,7 @@ export function MusicMenu({
             音乐数据来自 GD 音乐台，仅供学习使用
           </p>
         </div>
+        )}
       </aside>
     </div>
   );

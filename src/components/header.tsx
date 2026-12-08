@@ -30,6 +30,8 @@ interface HeaderProps {
   transparentHome?: boolean;
   /** 首页滚动状态：轮播图滑到分类栏底部后与分类栏融合为同一背景 */
   scrolled?: boolean;
+  /** 只渲染手机端底部导航（播放页这类自带顶栏的全屏页面用） */
+  bottomNavOnly?: boolean;
 }
 
 /** 顶部导航：Logo + 搜索框（全端位于 title 栏）+ 右侧功能按钮；手机端底部 5 格 Tab 栏（首页/历史/音乐/下载/设置） */
@@ -44,6 +46,7 @@ export function Header({
   filterConfig,
   transparentHome = false,
   scrolled = false,
+  bottomNavOnly = false,
 }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -117,6 +120,7 @@ export function Header({
 
   return (
     <>
+      {bottomNavOnly ? null : (
       <header
         className={cn(
           'sticky top-0 z-40 transition-colors duration-200',
@@ -361,6 +365,7 @@ export function Header({
           </nav>
         </div>
       </header>
+      )}
 
       {/* 手机 App 底部导航栏：无文字、放大图标，首页 / 历史 / 音乐 / 下载 / 设置 Tab 切换 */}
       {!isTv && (
@@ -368,13 +373,14 @@ export function Header({
           aria-label="底部导航"
           className={cn(
             'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur pb-[env(safe-area-inset-bottom)]',
-            transparentHome ||
-              pathname === '/history' ||
-              pathname === '/downloads' ||
-              pathname === '/settings' ||
-              pathname === '/music'
-              ? 'bg-white/95 border-neutral-200 dark:bg-surface/95 dark:border-line'
-              : 'bg-surface/95 border-line'
+            pathname === '/music'
+              ? 'bg-[#2c1f17]/94 border-white/10'
+              : transparentHome ||
+                  pathname === '/history' ||
+                  pathname === '/downloads' ||
+                  pathname === '/settings'
+                ? 'bg-white/95 border-neutral-200 dark:bg-surface/95 dark:border-line'
+                : 'bg-surface/95 border-line'
           )}
         >
           <div className="grid grid-cols-5 h-14">
@@ -384,13 +390,29 @@ export function Header({
               className="flex items-center justify-center transition-transform active:scale-95"
             >
               <LogoMark
-                variant={pathname === '/' ? 'color' : 'black'}
-                className={cn('w-7 h-7', pathname !== '/' && 'text-black dark:text-neutral-200')}
+                variant={pathname === '/' || pathname === '/music' ? 'color' : 'black'}
+                className={cn(
+                  'w-7 h-7',
+                  pathname !== '/' && pathname !== '/music' && 'text-black dark:text-neutral-200',
+                  pathname === '/music' && 'text-white/90'
+                )}
               />
             </Link>
-            <BottomTabLink href="/history" active={pathname === '/history'} icon="clock" label="历史" />
+            <BottomTabLink
+              href="/history"
+              active={pathname === '/history'}
+              icon="clock"
+              label="历史"
+              onDark={pathname === '/music'}
+            />
             <MusicTabLink active={pathname === '/music'} />
-            <BottomTabLink href="/downloads" active={pathname === '/downloads'} icon="download" label="下载" />
+            <BottomTabLink
+              href="/downloads"
+              active={pathname === '/downloads'}
+              icon="download"
+              label="下载"
+              onDark={pathname === '/music'}
+            />
             <BottomTabLink href="/settings" active={pathname === '/settings'} icon="gear" label="设置" />
           </div>
         </nav>
@@ -436,11 +458,14 @@ function BottomTabLink({
   active,
   icon,
   label,
+  onDark = false,
 }: {
   href: string;
   active: boolean;
   icon: 'clock' | 'download' | 'gear' | 'music';
   label: string;
+  /** 深色页（播放页）上把未选中图标转白 */
+  onDark?: boolean;
 }) {
   return (
     <Link
@@ -448,7 +473,7 @@ function BottomTabLink({
       aria-label={label}
       className={cn(
         'flex items-center justify-center transition-all active:scale-95',
-        !active && 'text-black dark:text-neutral-200'
+        !active && (onDark ? 'text-white/85' : 'text-black dark:text-neutral-200')
       )}
     >
       <NavSolidIcon name={icon} variant={active ? 'color' : 'black'} className="w-7 h-7" />
