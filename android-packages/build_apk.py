@@ -206,6 +206,17 @@ STYLES = """<?xml version="1.0" encoding="utf-8"?>
 </resources>
 """
 
+STYLES_V31 = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenBackground">#071330</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_logo</item>
+    </style>
+</resources>
+"""
+
 MAIN_ACTIVITY = r"""package __PKG__;
 
 import android.app.Activity;
@@ -452,6 +463,9 @@ def build_variant(name: str, cfg: dict, default_url: str) -> Path:
         STRINGS.format(label=cfg["label"], url=default_url), encoding="utf-8"
     )
     (values / "styles.xml").write_text(STYLES, encoding="utf-8")
+    values_v31 = res / "values-v31"
+    values_v31.mkdir(exist_ok=True)
+    (values_v31 / "styles.xml").write_text(STYLES_V31, encoding="utf-8")
     make_icons(res)
     drawable_dir = res / "drawable"
     drawable_dir.mkdir(parents=True, exist_ok=True)
