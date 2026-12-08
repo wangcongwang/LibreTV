@@ -85,7 +85,12 @@ export function Cover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(!lazy);
+  const [failed, setFailed] = useState(false);
   const url = useCoverUrl(track, visible);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [url]);
 
   useEffect(() => {
     if (visible || !lazy) return;
@@ -107,13 +112,19 @@ export function Cover({
     return () => io.disconnect();
   }, [lazy, visible]);
 
-  const src = proxiedCover(url);
+  const src = failed ? undefined : proxiedCover(url);
 
   return (
     <div ref={ref} className={cn('relative overflow-hidden bg-chip', className)}>
       {src ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt={alt ?? track?.name ?? ''} className="h-full w-full object-cover" loading="lazy" />
+        <img
+          src={src}
+          alt={alt ?? track?.name ?? ''}
+          className="h-full w-full object-cover"
+          loading="lazy"
+          onError={() => setFailed(true)}
+        />
       ) : (
         <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-[#2ee8b5]/25 via-[#8b60ff]/25 to-[#f04a85]/25">
           <MusicNoteIcon className="h-1/2 w-1/2 text-white/70" />
