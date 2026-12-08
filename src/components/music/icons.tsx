@@ -108,3 +108,45 @@ export const MusicNoteIcon = (p: P) => (
     <circle cx="15.8" cy="16" r="2.3" fill="currentColor" stroke="none" />
   </Base>
 );
+
+/** 播放页顶栏：左侧菜单（打开音乐库） */
+export const MenuIcon = (p: P) => (
+  <Base {...p}>
+    <path d="M4 7h16M4 12h16M4 17h10" />
+  </Base>
+);
+
+export const SearchIcon = (p: P) => (
+  <Base {...p}>
+    <circle cx="11" cy="11" r="6.4" />
+    <path d="m16 16 4 4" />
+  </Base>
+);
+
+/** 分享：方框 + 右上箭头 */
+export const ShareIcon = (p: P) => (
+  <Base {...p}>
+    <path d="M14 4h6v6" />
+    <path d="M20 4 11 13" />
+    <path d="M18 14.5V19a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 19V8a1.5 1.5 0 0 1 1.5-1.5H10" />
+  </Base>
+);
+
+export const HomeIcon = (p: P) => (
+  <Base {...p}>
+    <path d="M4 10.4 12 4l8 6.4V19a1.4 1.4 0 0 1-1.4 1.4h-4.2v-5.6H9.6v5.6H5.4A1.4 1.4 0 0 1 4 19Z" />
+  </Base>
+);
+
+export const ChevronRightIcon = (p: P) => (
+  <Base {...p}>
+    <path d="m9.5 5.5 6.5 6.5-6.5 6.5" />
+  </Base>
+);
+
+export const ChevronDownIcon = (p: P) => (
+  <Base {...p}>
+    <path d="m5.5 9 6.5 6.5L18.5 9" />
+  </Base>
+);
+
