@@ -146,6 +146,14 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   /** 汉堡菜单（移动端顶栏折叠入口） */
   menu: <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />,
+  music: (
+    <path
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={2}
+      d="M9 18V6.6l10-2v11.2M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm10-2.2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"
+    />
+  ),
 };
 
 export function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: string }) {
@@ -259,7 +267,7 @@ export function NavSolidIcon({
   variant = 'black',
   className = 'w-7 h-7',
 }: {
-  name: 'clock' | 'download' | 'gear';
+  name: 'clock' | 'download' | 'gear' | 'music';
   variant?: 'black' | 'color';
   className?: string;
 }) {
@@ -278,6 +286,15 @@ export function NavSolidIcon({
             <stop offset="100%" stopColor="#ff9952" />
           </linearGradient>
         </defs>
+      )}
+      {name === 'music' && (
+        <g fill={fill}>
+          <path d="M8.5 4.2 18.9 2.3a.85.85 0 0 1 1 .82v2.56a.85.85 0 0 1-.67.83L9.4 8.3a.85.85 0 0 1-1.03-.83V5.02a.85.85 0 0 1 .13-.82Z" />
+          <rect x="8.55" y="6.9" width="1.55" height="8.6" rx=".77" />
+          <rect x="17.85" y="5.1" width="1.55" height="7.9" rx=".77" />
+          <ellipse cx="7.1" cy="16.7" rx="2.55" ry="2.25" />
+          <ellipse cx="16.4" cy="14.2" rx="2.55" ry="2.25" />
+        </g>
       )}
       {name === 'clock' && (
         <path

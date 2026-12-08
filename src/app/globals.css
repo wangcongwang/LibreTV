@@ -295,3 +295,63 @@ body {
 .animate-logo-dash {
   animation: logo-loader-dash 1.4s ease-in-out infinite;
 }
+
+/* ---------- 音乐页：中间 Tab 光晕、唱片旋转、频谱与进度条 ---------- */
+@keyframes libretv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.animate-disc {
+  animation: libretv-spin 22s linear infinite;
+}
+
+/* 底部中间音乐 Tab 的旋转彩色光晕（不能盖住图标，仅做外发光） */
+.music-orb-glow {
+  background: conic-gradient(from 0deg, #2ee8b5, #33a8ff, #8b60ff, #f04a85, #ff9952, #2ee8b5);
+  animation: libretv-spin 6s linear infinite;
+  opacity: 0.75;
+}
+
+@keyframes libretv-eq {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.music-eq {
+  transform-origin: bottom;
+  animation: libretv-eq 0.9s ease-in-out infinite;
+}
+
+/* 播放器进度条（深色播放页内使用） */
+.music-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.2);
+  outline: none;
+}
+
+.music-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.16);
+}
+
+.music-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 9999px;
+  background: #fff;
+}
