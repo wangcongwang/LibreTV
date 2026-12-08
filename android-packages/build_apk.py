@@ -151,11 +151,13 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
     android:versionCode="1"
     android:versionName="1.0">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
@@ -172,7 +174,7 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
             android:name=".MainActivity$CastKeepAliveService"
             android:exported="false"
             android:stopWithTask="false"
-            android:foregroundServiceType="mediaPlayback" />
+            android:foregroundServiceType="mediaPlayback|dataSync" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -451,14 +453,21 @@ def build_variant(name: str, cfg: dict, default_url: str) -> Path:
     )
     (values / "styles.xml").write_text(STYLES, encoding="utf-8")
     make_icons(res)
+    drawable_dir = res / "drawable"
+    drawable_dir.mkdir(parents=True, exist_ok=True)
+    for logo_candidate in (
+        ROOT / "splash_logo.png",
+        ROOT.parent / "public" / "icons" / "logo-mark.png",
+    ):
+        if logo_candidate.exists():
+            shutil.copyfile(logo_candidate, drawable_dir / "splash_logo.png")
+            break
     for bg_candidate in (
         ROOT / "splash_bg.jpg",
         ROOT / "splash_bg.png",
         ROOT.parent / "public" / "splash_bg.jpg",
     ):
         if bg_candidate.exists():
-            drawable_dir = res / "drawable"
-            drawable_dir.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(bg_candidate, drawable_dir / "splash_bg.jpg")
             break
     (src / "MainActivity.java").write_text(

@@ -6,6 +6,7 @@ export interface ActiveCastSession {
   title: string;
   watchPath: string;
   isNative: boolean;
+  mode?: 'direct' | 'direct-http' | 'proxy';
 }
 
 interface CastSessionState {

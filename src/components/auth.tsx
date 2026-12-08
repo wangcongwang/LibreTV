@@ -80,6 +80,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  // 原生壳首次启动并发登录完成后，自动刷新未鉴权的查询并关闭登录框
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onNativeAuthReady = () => {
+      setVerified(true);
+      setSetupRequired(false);
+      setModalOpen(false);
+      void queryClient.invalidateQueries();
+    };
+    window.addEventListener('libretv-auth-ready', onNativeAuthReady);
+    return () => window.removeEventListener('libretv-auth-ready', onNativeAuthReady);
+  }, [queryClient]);
+
   const openLogin = useCallback(() => setModalOpen(true), []);
 
   const logout = useCallback(async () => {

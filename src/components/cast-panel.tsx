@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useCastSession } from '@/lib/cast-session';
+import { getVideoPrefetcher, getNextEpisodePrefetcher } from '@/lib/video-prefetcher';
 import { cn } from '@/lib/utils';
 
 /**
@@ -43,6 +44,7 @@ interface NativeCastBridge {
   pause(id: string): string;
   stop(id: string): string;
   isCasting?: () => boolean;
+  isUsingLocalProxy?: () => boolean;
   isHuaweiDevice?: () => boolean;
   isIgnoringBatteryOptimizations?: () => boolean;
   requestIgnoreBatteryOptimizations?: () => void;
@@ -58,9 +60,9 @@ function getNativeBridge(): NativeCastBridge | null {
   return bridge && typeof bridge.discover === 'function' ? (bridge as NativeCastBridge) : null;
 }
 
-function parseBridgeResult(raw: string): { ok: boolean; error?: string; devices?: CastDevice[] } {
+function parseBridgeResult(raw: string): { ok: boolean; error?: string; devices?: CastDevice[]; mode?: 'direct' | 'direct-http' | 'proxy' } {
   try {
-    return JSON.parse(raw) as { ok: boolean; error?: string; devices?: CastDevice[] };
+    return JSON.parse(raw) as { ok: boolean; error?: string; devices?: CastDevice[]; mode?: 'direct' | 'direct-http' | 'proxy' };
   } catch {
     return { ok: false, error: '本地投屏桥返回数据异常' };
   }
@@ -206,6 +208,7 @@ export function CastPanel({
           /* 旧设备离线时忽略 */
         }
       }
+      let castMode: 'direct' | 'direct-http' | 'proxy' | undefined;
       if (bridge) {
         // 让出一帧，确保「处理中…」状态先绘制出来再调用同步原生桥接
         await new Promise((resolve) => setTimeout(resolve, 32));
@@ -218,6 +221,7 @@ export function CastPanel({
               : bridge.stop(device.id);
         const result = parseBridgeResult(raw);
         if (!result.ok) throw new Error(result.error || '本地投屏失败');
+        castMode = result.mode;
       } else {
         await postJson('/api/cast/control', {
           deviceId: device.id,
@@ -228,21 +232,29 @@ export function CastPanel({
         });
       }
       if (action === 'play') {
-        try {
-          getVideoRef.current?.()?.pause();
-        } catch {
-          /* 忽略 */
-        }
         const watchPath =
           typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/';
+        // 先写入 activeCast 再停掉本机视频与预取器，确保 video:pause 不会误触发整集后台缓存
         setActiveCast({
           deviceId: device.id,
           deviceName: device.name,
           title: title || '影小集',
           watchPath,
           isNative: Boolean(bridge),
+          mode: castMode,
         });
-        setMessage(`已投屏到 ${device.name}`);
+        getVideoPrefetcher().stop();
+        getNextEpisodePrefetcher().stop();
+        try {
+          getVideoRef.current?.()?.pause();
+        } catch {
+          /* 忽略 */
+        }
+        const modeTip =
+          castMode === 'proxy'
+            ? '（本地中转模式，已开启后台保活）'
+            : '（电视直连，切应用或熄屏完全不受影响）';
+        setMessage(`已投屏到 ${device.name}${modeTip}`);
       } else if (action === 'stop') {
         setActiveCast(null);
         setMessage('已结束投屏');
@@ -485,6 +497,9 @@ export function CastPanel({
                     去设置
                   </button>
                 </div>
+                <p className="text-[11px] text-faint leading-relaxed">
+                  优先使用「电视直连」模式：起播后由电视直接拉流，手机熄屏、切应用、刷视频或接听电话均不影响播放。若老款电视触发本地中转且运行在纯血鸿蒙（卓易通）中，请同时在系统设置里允许「卓易通」后台运行。
+                </p>
               </div>
             )}
             <div className="rounded-lg border border-line bg-chip p-3 text-xs text-muted space-y-1.5">
@@ -566,7 +581,10 @@ export function GlobalCastBanner() {
         <span className="inline-block w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-xs font-medium text-content">正在投屏：{activeCast.title}</p>
-          <p className="truncate text-[10px] text-muted">{activeCast.deviceName} · 点击返回播放页</p>
+          <p className="truncate text-[10px] text-muted">
+            {activeCast.deviceName}
+            {activeCast.mode === 'proxy' ? ' · 后台中转保活中' : ' · 电视直连（熄屏不影响）'}
+          </p>
         </div>
       </Link>
       <button

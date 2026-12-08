@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { SourceManagerDrawer } from './source-manager';
 import { HistoryPanel } from './history-panel';
 import { requestShowDownloadManager } from './download-manager';
-import { Icon, type IconName } from './icon';
+import { Icon, LogoMark, type IconName } from './icon';
 import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { cn } from '@/lib/utils';
 import { useTvMode } from '@/lib/tv-mode';
@@ -25,6 +25,8 @@ interface HeaderProps {
   onSearchClear?: () => void;
   searchInputRef?: RefObject<HTMLInputElement | null>;
   filterConfig?: HeaderFilterConfig;
+  /** 首页推荐态：顶栏透明融入毛玻璃背景 */
+  transparentHome?: boolean;
 }
 
 /** 顶部导航：Logo + 搜索框（全端位于 title 栏）+ 右侧功能按钮；手机端底部 4 格 Tab 栏（首页/历史/下载/设置） */
@@ -36,6 +38,7 @@ export function Header({
   onSearchClear,
   searchInputRef,
   filterConfig,
+  transparentHome = false,
 }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -105,18 +108,26 @@ export function Header({
     submitSearch(text);
   };
 
+  const isHomeTabActive = pathname === '/' && !historyOpen && !settingsOpen;
+
   return (
     <>
-      <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur border-b border-line">
+      <header
+        className={cn(
+          'sticky top-0 z-40 transition-colors',
+          transparentHome
+            ? 'bg-black/20 backdrop-blur-md border-b border-white/10'
+            : 'bg-surface/90 backdrop-blur border-b border-line'
+        )}
+      >
         <div
           className={cn(
             'mx-auto flex items-center gap-2 sm:gap-3',
             isTv ? 'max-w-7xl h-16 px-8' : 'max-w-6xl h-12 sm:h-14 px-3 sm:px-4'
           )}
         >
-          <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 rounded-lg p-1">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icons/icon-512.png" alt="影小集" className={cn('rounded-lg', isTv ? 'w-8 h-8' : 'w-7 h-7')} />
+          <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 p-0.5">
+            <LogoMark variant="color" className={isTv ? 'w-8 h-8' : 'w-7 h-7'} />
           </Link>
 
           {showSearch && (
@@ -138,15 +149,23 @@ export function Header({
                       'transition-[background-color,border-color,border-radius] duration-200',
                       searchHistory.visible
                         ? 'rounded-t-xl rounded-b-none border-accent border-b-line bg-surface-raised'
-                        : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
+                        : transparentHome
+                          ? 'rounded-full border-white/25 bg-white/15 backdrop-blur-sm focus-within:border-white/60'
+                          : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
                     )}
                   >
-                    <Icon name="search" className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-faint shrink-0" />
+                    <Icon
+                      name="search"
+                      className={cn('w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0', transparentHome ? 'text-white/80' : 'text-faint')}
+                    />
                     <input
                       ref={inputRef}
                       type="search"
                       enterKeyHint="search"
-                      className="flex-1 min-w-0 py-1 bg-transparent text-xs sm:text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+                      className={cn(
+                        'flex-1 min-w-0 py-1 bg-transparent text-xs sm:text-sm focus:outline-none [&::-webkit-search-cancel-button]:appearance-none',
+                        transparentHome ? 'text-white placeholder:text-white/70' : 'text-content placeholder:text-faint'
+                      )}
                       aria-label="搜索影片"
                       placeholder="搜索电影、剧集、短剧、动漫、综艺..."
                       value={query}
@@ -220,7 +239,9 @@ export function Header({
                     'relative shrink-0 inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-full border transition-colors',
                     filterConfig.open || filterConfig.activeCount > 0
                       ? 'border-accent bg-accent/15 text-accent'
-                      : 'border-line bg-chip/90 text-muted hover:text-content hover:bg-hover'
+                      : transparentHome
+                        ? 'border-white/25 bg-white/15 text-white/90 hover:bg-white/25'
+                        : 'border-line bg-chip/90 text-muted hover:text-content hover:bg-hover'
                   )}
                 >
                   <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
@@ -279,13 +300,13 @@ export function Header({
               </>
             ) : (
               <>
-                <IconButton label="观看历史" onClick={() => setHistoryOpen(true)}>
+                <IconButton label="观看历史" transparentHome={transparentHome} onClick={() => setHistoryOpen(true)}>
                   <Icon name="clock" />
                 </IconButton>
-                <IconButton label="下载管理" onClick={requestShowDownloadManager}>
+                <IconButton label="下载管理" transparentHome={transparentHome} onClick={requestShowDownloadManager}>
                   <Icon name="download" />
                 </IconButton>
-                <IconButton label="设置" onClick={() => setSettingsOpen(true)}>
+                <IconButton label="设置" transparentHome={transparentHome} onClick={() => setSettingsOpen(true)}>
                   <Icon name="gear" />
                 </IconButton>
               </>
@@ -298,10 +319,22 @@ export function Header({
       {!isTv && (
         <nav
           aria-label="底部导航"
-          className="sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
+          className={cn(
+            'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur pb-[env(safe-area-inset-bottom)]',
+            transparentHome ? 'bg-white/95 border-neutral-200' : 'bg-surface/95 border-line'
+          )}
         >
           <div className="grid grid-cols-4 h-14">
-            <BottomTabLink href="/" active={pathname === '/'} icon="home" label="首页" />
+            <Link
+              href="/"
+              className={cn(
+                'flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors',
+                isHomeTabActive ? 'text-accent font-semibold' : 'text-black dark:text-neutral-200'
+              )}
+            >
+              <LogoMark variant={isHomeTabActive ? 'color' : 'black'} className="w-5 h-5" />
+              <span>首页</span>
+            </Link>
             <BottomTabButton
               icon="clock"
               label="历史"
@@ -334,16 +367,21 @@ function IconButton({
   label,
   onClick,
   expanded,
+  transparentHome,
   children,
 }: {
   label: string;
   onClick: () => void;
   expanded?: boolean;
+  transparentHome?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <button
-      className="p-2 rounded-md text-muted hover:text-content hover:bg-hover transition-colors"
+      className={cn(
+        'p-2 rounded-md transition-colors',
+        transparentHome ? 'text-white/85 hover:text-white hover:bg-white/15' : 'text-muted hover:text-content hover:bg-hover'
+      )}
       title={label}
       aria-label={label}
       aria-expanded={expanded}
@@ -351,31 +389,6 @@ function IconButton({
     >
       {children}
     </button>
-  );
-}
-
-function BottomTabLink({
-  href,
-  active,
-  icon,
-  label,
-}: {
-  href: string;
-  active: boolean;
-  icon: IconName;
-  label: string;
-}) {
-  return (
-    <Link
-      href={href}
-      className={cn(
-        'flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors',
-        active ? 'text-accent font-medium' : 'text-muted hover:text-content'
-      )}
-    >
-      <Icon name={icon} className="w-5 h-5" />
-      <span>{label}</span>
-    </Link>
   );
 }
 
@@ -396,7 +409,7 @@ function BottomTabButton({
       onClick={onClick}
       className={cn(
         'flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors',
-        active ? 'text-accent font-medium' : 'text-muted hover:text-content'
+        active ? 'text-accent font-semibold' : 'text-black dark:text-neutral-200'
       )}
     >
       <Icon name={icon} className="w-5 h-5" />

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Artplayer from 'artplayer';
 import Hls, { type HlsConfig } from 'hls.js';
 import { CAST_ICON, CastPanel } from './cast-panel';
+import { useCastSession } from '@/lib/cast-session';
 
 import { PlaybackRecovery, describeHlsError } from '@/lib/playback-recovery';
 import { createHlsLoader } from '@/lib/hls-loader';
@@ -837,6 +838,12 @@ export function PlayerShell({
       art.controls.show = true;
       // 跳过片尾会主动 pause：此时已按「看完」处理，不能再把片尾位置写回进度
       if (!endedRef.current) propsRef.current.onPause?.(art.currentTime, art.duration);
+      // 正在投屏时手机端暂停绝不触发后台整集预取，避免抢占局域网带宽与触发鸿蒙后台高耗电查杀
+      if (useCastSession.getState().activeCast) {
+        getVideoPrefetcher().stop();
+        getNextEpisodePrefetcher().stop();
+        return;
+      }
       // 暂停 = 预取黄金窗口：解除限速并无限铺满整集（用户主动行为，带宽占用可接受）
       // waiting 触发的限速在此解除，否则黄金窗口会被 500ms 轮询冻结
       getVideoPrefetcher().setThrottled(false);

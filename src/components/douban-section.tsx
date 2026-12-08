@@ -59,23 +59,39 @@ function shuffleDoubanItems(list: DoubanItem[]): DoubanItem[] {
 }
 
 /** 首页推荐区：数据源由设置决定（豆瓣热门 / Bangumi 新番放送 / 影视热榜），二选一展示 */
-export function RecommendSection({ onPick, filters }: { onPick: (title: string) => void; filters?: HomeFilters }) {
+export function RecommendSection({
+  onPick,
+  filters,
+  onActiveCoverChange,
+}: {
+  onPick: (title: string) => void;
+  filters?: HomeFilters;
+  onActiveCoverChange?: (coverUrl: string | null) => void;
+}) {
   const doubanEnabled = useAppStore((s) => s.doubanEnabled);
   const recommendSource = useAppStore((s) => s.recommendSource);
 
   if (!doubanEnabled) return null;
   if (recommendSource === 'bangumi') return <BangumiView onPick={onPick} />;
   if (recommendSource === 'hot-list') return <HotListView onPick={onPick} />;
-  return <DoubanView onPick={onPick} filters={filters} />;
+  return <DoubanView onPick={onPick} filters={filters} onActiveCoverChange={onActiveCoverChange} />;
 }
 
 /**
  * 豆瓣推荐：
- * 1. 一级分类（电影 / 剧集 / 短剧 / 动漫 / 综艺）吸顶在 title 栏下方；
- * 2. 一级分类下方展示当前分类的热播剧轮播图，点击立即前往；
+ * 1. 一级分类（首页 / 电影 / 剧集 / 短剧 / 动漫 / 综艺）吸顶在 title 栏下方；
+ * 2. 一级分类下方展示当前分类的热播剧轮播图；
  * 3. 轮播图下方为当前分类的二级分类（向上滑动时吸顶在一级分类下方）。
  */
-function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filters?: HomeFilters }) {
+function DoubanView({
+  onPick,
+  filters,
+  onActiveCoverChange,
+}: {
+  onPick: (title: string) => void;
+  filters?: HomeFilters;
+  onActiveCoverChange?: (coverUrl: string | null) => void;
+}) {
   const isTv = useTvMode();
   const rawCategories = useAppStore((s) => s.doubanCategories);
   const customAPIs = useAppStore((s) => s.customAPIs);
@@ -247,15 +263,15 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
 
   return (
     <section aria-label="影视推荐">
-      {/* 1. 一级分类：吸顶在 title 栏下方 */}
+      {/* 1. 一级分类：去掉背景与下划线，选中态放大白色字体，默认态 70% 白色 */}
       {!custom && (
         <div
           className={cn(
-            'sticky z-30 bg-page/95 backdrop-blur border-b border-line/70',
-            isTv ? 'top-16 -mx-8 px-8 py-2 mb-3' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4 mb-3'
+            'sticky z-30 bg-transparent',
+            isTv ? 'top-16 -mx-8 px-8 py-2 mb-3' : 'top-12 sm:top-14 -mx-3 px-3 sm:-mx-4 sm:px-4 mb-2.5'
           )}
         >
-          <div className={cn(isTv ? 'flex flex-wrap gap-2' : 'grid grid-cols-6 sm:inline-flex sm:gap-1')}>
+          <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'grid grid-cols-6 items-baseline sm:inline-flex sm:gap-2')}>
             <TypeButton active={type === 'home'} isTv={isTv} onClick={() => switchType('home')}>
               首页
             </TypeButton>
@@ -278,13 +294,14 @@ function DoubanView({ onPick, filters }: { onPick: (title: string) => void; filt
         </div>
       )}
 
-      {/* 2. 当前分类热播剧轮播图：点击立即前往 */}
+      {/* 2. 当前分类热播剧轮播图 */}
       <CategoryCarousel
         items={carouselItems}
         loading={carouselQuery.isLoading}
         categoryLabel={TYPE_LABELS[type]}
         isTv={isTv}
         onPick={onPick}
+        onActiveCoverChange={onActiveCoverChange}
       />
 
       {/* 3. 二级分类：首页、动漫、综艺不展示二级分类；其余分类位于轮播图下方，向上滑动时吸顶在一级分类下方 */}
@@ -394,12 +411,14 @@ function CategoryCarousel({
   loading,
   categoryLabel,
   onPick,
+  onActiveCoverChange,
 }: {
   items: DoubanItem[];
   loading: boolean;
   categoryLabel: string;
   isTv?: boolean;
   onPick: (title: string) => void;
+  onActiveCoverChange?: (coverUrl: string | null) => void;
 }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
@@ -419,14 +438,18 @@ function CategoryCarousel({
     return () => clearInterval(timer);
   }, [paused, items.length]);
 
-  if (loading && items.length === 0) {
-    return <div className="mb-3 w-full aspect-[2/1] rounded-2xl bg-chip animate-pulse" />;
-  }
-  if (items.length === 0) return null;
-
-  const safeIdx = index % items.length;
+  const safeIdx = items.length > 0 ? index % items.length : 0;
   const active = items[safeIdx];
-  const highResCover = toHighResCover(active.cover);
+  const highResCover = active ? toHighResCover(active.cover) : undefined;
+
+  useEffect(() => {
+    onActiveCoverChange?.(highResCover ?? null);
+  }, [highResCover, onActiveCoverChange]);
+
+  if (loading && items.length === 0) {
+    return <div className="mb-3 w-full aspect-[2/1] rounded-2xl bg-black/15 animate-pulse" />;
+  }
+  if (items.length === 0 || !active) return null;
 
   const prev = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -439,7 +462,7 @@ function CategoryCarousel({
 
   return (
     <div
-      className="relative mb-3 w-full aspect-[2/1] rounded-2xl overflow-hidden border border-line/60 bg-slate-950 select-none cursor-pointer group"
+      className="relative mb-3 w-full aspect-[2/1] rounded-2xl overflow-hidden border border-white/20 bg-slate-950 select-none cursor-pointer group shadow-lg"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={(e) => {
@@ -474,31 +497,20 @@ function CategoryCarousel({
       )}
       <div
         aria-hidden
-        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/30 to-black/10"
+        className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent"
       />
 
-      {/* 底部信息叠加层：分类标签 + 评分 + 大标题 + 立即前往 */}
+      {/* 底部信息叠加层：剧集名称 + 星级评分紧随其后（无蓝色标签与立即前往按钮） */}
       <div className="relative z-10 h-full flex flex-col justify-end p-4 sm:p-5 md:p-6">
-        <div className="flex items-center gap-2 flex-wrap mb-1.5 sm:mb-2">
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-accent text-on-accent text-[11px] sm:text-xs font-semibold shadow">
-            热播{categoryLabel}
-          </span>
+        <div className="flex items-baseline gap-2.5 flex-wrap pr-12">
+          <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white line-clamp-1 leading-tight drop-shadow">
+            {active.title}
+          </h3>
           {active.rating && (
-            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-black/60 text-amber-300 text-[11px] sm:text-xs font-medium backdrop-blur">
+            <span className="shrink-0 inline-flex items-center gap-0.5 text-amber-300 text-sm sm:text-base font-semibold drop-shadow">
               ★ {active.rating}
             </span>
           )}
-        </div>
-        <div className="flex items-end justify-between gap-3">
-          <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white line-clamp-2 leading-tight drop-shadow">
-            {active.title}
-          </h3>
-          <span className="shrink-0 inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-accent text-on-accent text-xs sm:text-sm font-semibold shadow-lg transition-transform group-hover:translate-x-0.5">
-            立即前往
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </span>
         </div>
       </div>
 
@@ -675,31 +687,23 @@ function TypeButton({
   onClick: () => void;
   children: React.ReactNode;
 }) {
-  if (isTv) {
-    return (
-      <button
-        className={cn(
-          'px-5 py-2 rounded-xl text-base font-semibold transition-colors',
-          active ? 'bg-accent text-on-accent' : 'bg-chip text-muted hover:text-content hover:bg-hover'
-        )}
-        onClick={onClick}
-        aria-pressed={active}
-      >
-        {children}
-      </button>
-    );
-  }
   return (
     <button
       className={cn(
-        'relative py-2 sm:px-4 text-sm font-medium transition-colors text-center',
-        active ? 'text-accent' : 'text-muted hover:text-content'
+        'transition-all duration-150 text-center bg-transparent border-0',
+        isTv ? 'px-4 py-1.5' : 'py-1.5 sm:px-3',
+        active
+          ? isTv
+            ? 'text-xl font-bold text-white'
+            : 'text-lg sm:text-xl font-bold text-white'
+          : isTv
+            ? 'text-base font-medium text-white/70 hover:text-white'
+            : 'text-sm sm:text-base font-medium text-white/70 hover:text-white'
       )}
       onClick={onClick}
       aria-pressed={active}
     >
       {children}
-      {active && <span className="absolute inset-x-3 sm:inset-x-2 bottom-0 h-0.5 rounded-full bg-accent" />}
     </button>
   );
 }

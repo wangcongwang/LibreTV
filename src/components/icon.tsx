@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react';
+'use client';
+
+import { useId, type ReactNode } from 'react';
 
 /**
  * 统一图标集（Heroicons outline 风格，24×24 线性）。
@@ -150,6 +152,103 @@ export function Icon({ name, className = 'w-5 h-5' }: { name: IconName; classNam
   return (
     <svg className={className} fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
       {PATHS[name]}
+    </svg>
+  );
+}
+
+/** 影小集无背景 Logo 图标：color 为彩色渐变态（顶部与底部选中态），black 为黑色默认态 */
+export function LogoMark({ variant = 'color', className = 'w-6 h-6' }: { variant?: 'color' | 'black'; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  if (variant === 'black') {
+    return (
+      <svg className={className} viewBox="0 0 1024 1024" fill="none" stroke="currentColor" aria-hidden>
+        <g strokeWidth="52" strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="488" cy="242" r="88" />
+          <circle cx="654" cy="212" r="108" />
+          <rect x="336" y="330" width="466" height="390" rx="58" />
+          <path d="M 802 426 L 942 332 L 942 636 L 802 562 Z" />
+        </g>
+        <path
+          d="M 104 294 Q 104 234 156 264 L 620 532 Q 672 562 620 592 L 156 824 Q 104 854 104 794 Z"
+          strokeWidth="54"
+          strokeLinejoin="round"
+          fill="currentColor"
+          fillOpacity="0.08"
+        />
+        <path
+          d="M 218 228 Q 218 164 274 196 L 806 502 Q 862 534 806 566 L 274 872 Q 218 904 218 840 Z"
+          strokeWidth="56"
+          strokeLinejoin="round"
+          fill="currentColor"
+          fillOpacity="0.12"
+        />
+        <path
+          d="M 338 352 Q 338 334 354 343 L 652 515 Q 668 524 652 533 L 354 705 Q 338 714 338 696 Z"
+          fill="currentColor"
+          stroke="none"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg className={className} viewBox="0 0 1024 1024" aria-hidden>
+      <defs>
+        <linearGradient id={`${uid}-neon`} x1="8%" y1="35%" x2="94%" y2="55%">
+          <stop offset="0%" stopColor="#2ee8b5" />
+          <stop offset="28%" stopColor="#33a8ff" />
+          <stop offset="56%" stopColor="#8b60ff" />
+          <stop offset="80%" stopColor="#f04a85" />
+          <stop offset="100%" stopColor="#ff9952" />
+        </linearGradient>
+        <linearGradient id={`${uid}-cam`} x1="25%" y1="15%" x2="95%" y2="85%">
+          <stop offset="0%" stopColor="#4e79ff" />
+          <stop offset="42%" stopColor="#9e6bff" />
+          <stop offset="72%" stopColor="#f05a7e" />
+          <stop offset="100%" stopColor="#ff9a52" />
+        </linearGradient>
+        <linearGradient id={`${uid}-g1`} x1="0%" y1="20%" x2="100%" y2="80%">
+          <stop offset="0%" stopColor="#2ee8b5" stopOpacity="0.24" />
+          <stop offset="55%" stopColor="#33a8ff" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#8b60ff" stopOpacity="0.08" />
+        </linearGradient>
+        <linearGradient id={`${uid}-g2`} x1="0%" y1="20%" x2="100%" y2="80%">
+          <stop offset="0%" stopColor="#33a8ff" stopOpacity="0.26" />
+          <stop offset="50%" stopColor="#8b60ff" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#f04a85" stopOpacity="0.12" />
+        </linearGradient>
+        <linearGradient id={`${uid}-inner`} x1="0%" y1="25%" x2="100%" y2="65%">
+          <stop offset="0%" stopColor="#32e4ff" />
+          <stop offset="48%" stopColor="#6e78ff" />
+          <stop offset="80%" stopColor="#c466e0" />
+          <stop offset="100%" stopColor="#ff9f66" />
+        </linearGradient>
+      </defs>
+      <g stroke={`url(#${uid}-cam)`} strokeWidth="28" strokeLinecap="round" strokeLinejoin="round" fill="none">
+        <circle cx="488" cy="242" r="88" />
+        <circle cx="488" cy="242" r="36" strokeWidth="18" />
+        <circle cx="654" cy="212" r="108" />
+        <circle cx="654" cy="212" r="44" strokeWidth="18" />
+        <rect x="336" y="330" width="466" height="390" rx="58" />
+        <path d="M 802 426 L 938 332 Q 946 326 946 336 L 946 632 Q 946 642 936 636 L 802 562 Z" />
+      </g>
+      <path
+        d="M 104 294 Q 104 234 156 264 L 620 532 Q 672 562 620 592 L 156 824 Q 104 854 104 794 Z"
+        fill={`url(#${uid}-g1)`}
+        stroke={`url(#${uid}-neon)`}
+        strokeWidth="28"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 218 228 Q 218 164 274 196 L 806 502 Q 862 534 806 566 L 274 872 Q 218 904 218 840 Z"
+        fill={`url(#${uid}-g2)`}
+        stroke={`url(#${uid}-neon)`}
+        strokeWidth="30"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M 338 352 Q 338 334 354 343 L 652 515 Q 668 524 652 533 L 354 705 Q 338 714 338 696 Z"
+        fill={`url(#${uid}-inner)`}
+      />
     </svg>
   );
 }

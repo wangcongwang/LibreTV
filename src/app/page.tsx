@@ -67,6 +67,7 @@ function HomeContent() {
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [input, setInput] = useState(urlQuery);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
+  const [activeCarouselCover, setActiveCarouselCover] = useState<string | null>(null);
   /** 流式搜索中已结算的源（data 就绪前用于增量渲染） */
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -262,9 +263,38 @@ function HomeContent() {
   useEffect(() => setVisibleCount(RESULT_PAGE_SIZE), [groups]);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className={cn('relative min-h-screen flex flex-col', !urlQuery && 'bg-white text-neutral-900')}>
+      {/* 首页顶部毛玻璃轮播图背景：由上至下从毛玻璃平滑过渡到纯白 */}
+      {!urlQuery && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 h-[440px] sm:h-[540px] overflow-hidden z-0"
+        >
+          {activeCarouselCover ? (
+            <SmartImage
+              url={activeCarouselCover}
+              mode={imageProxyMode}
+              customProxy={customImageProxy}
+              alt=""
+              className="w-full h-full object-cover object-center scale-125 blur-2xl opacity-95 transition-all duration-700"
+              loading="eager"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-b from-slate-800 via-slate-700 to-white" />
+          )}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                'linear-gradient(180deg, rgba(8,14,28,0.52) 0%, rgba(8,14,28,0.28) 38%, rgba(255,255,255,0.65) 78%, #ffffff 100%)',
+            }}
+          />
+        </div>
+      )}
+
       <Header
         showSearch
+        transparentHome={!urlQuery}
         searchValue={input}
         onSearchChange={setInput}
         onSearchSubmit={runSearch}
@@ -277,18 +307,7 @@ function HomeContent() {
         }}
       />
 
-      <main className={cn('relative flex-1 w-full mx-auto', isTv ? 'max-w-7xl px-8 py-5' : 'max-w-6xl px-3 sm:px-4 pt-2 pb-20 sm:py-5')}>
-        {/* 首屏氛围渐变 */}
-        {!urlQuery && (
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-x-0 top-0 h-[320px] sm:h-[420px] -z-10"
-            style={{
-              background:
-                'radial-gradient(60% 60% at 50% 0%, rgba(35,173,229,0.10) 0%, rgba(35,173,229,0.03) 45%, transparent 75%)',
-            }}
-          />
-        )}
+      <main className={cn('relative z-10 flex-1 w-full mx-auto', isTv ? 'max-w-7xl px-8 py-5' : 'max-w-6xl px-3 sm:px-4 pt-2 pb-20 sm:py-5')}>
 
         <h1 className="sr-only">影小集 视频搜索</h1>
 
@@ -482,6 +501,7 @@ function HomeContent() {
         {!urlQuery && (
           <RecommendSection
             filters={filters}
+            onActiveCoverChange={setActiveCarouselCover}
             onPick={(title) => {
               setInput(title);
               runSearch(title);
