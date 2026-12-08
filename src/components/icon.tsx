@@ -27,6 +27,7 @@ export type IconName =
   | 'alert'
   | 'gear'
   | 'home'
+  | 'music'
   | 'menu';
 
 const PATHS: Record<IconName, ReactNode> = {
