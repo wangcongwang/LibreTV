@@ -355,3 +355,43 @@ body {
   border-radius: 9999px;
   background: #fff;
 }
+
+/* ---------- 音乐播放页：左侧抽屉、歌词滚动、播放键 ---------- */
+@keyframes music-drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+.music-drawer {
+  animation: music-drawer-in 0.26s cubic-bezier(0.22, 0.7, 0.3, 1);
+}
+
+@keyframes music-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.music-fade {
+  animation: music-fade-in 0.2s ease;
+}
+
+@keyframes music-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+.music-sheet {
+  animation: music-sheet-in 0.26s cubic-bezier(0.22, 0.7, 0.3, 1);
+}
