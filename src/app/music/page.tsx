@@ -589,7 +589,7 @@ export default function MusicPage() {
             <MenuIcon className="h-6 w-6" />
           </button>
           <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-wide">
-            {current?.album || queueTitle || '私人推荐'}
+            {queueTitle || '私人推荐'}
           </h1>
           <button
             type="button"
