@@ -265,13 +265,19 @@ export default function SettingsPage() {
                     let target = opt;
                     if (!(await probeSite(opt.url))) {
                       toast(`「${opt.label}」暂时无法访问，正在寻找可用站点...`, 'warning');
-                      const alive = await findFirstAliveSite();
+                      const alive = await findFirstAliveSite(`${window.location.origin}/`);
                       if (!alive) {
                         toast('所有站点均无法访问，请稍后再试', 'error');
                         return;
                       }
                       target = alive;
                       toast(`已自动改切至「${target.label}」`, 'warning');
+                    }
+                    // 目标就是当前站点时不做跳转，否则只会原地刷新、看起来像没生效
+                    if (target.url === `${window.location.origin}/`) {
+                      setActiveSite(target.id);
+                      toast(`当前已在「${target.label}」站点`, 'info');
+                      return;
                     }
                     setActiveSite(target.id);
                     toast(`正在切换至「${target.label}」...`, 'info');

@@ -21,6 +21,11 @@ export const SITE_OPTIONS: SiteOption[] = [
 
 /** 探测站点是否可达（no-cors：能建立连接即视为可用，无需读响应内容） */
 export async function probeSite(url: string, timeoutMs = 8000): Promise<boolean> {
+  // HTTPS 页面探测 http:// 目标会被浏览器按混合内容直接拦截，探测结果不可信。
+  // 这类跨协议切换不能据此判定目标失效，交给顶层跳转去验证。
+  if (typeof window !== 'undefined' && window.location.protocol === 'https:' && /^http:\/\//i.test(url)) {
+    return true;
+  }
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
