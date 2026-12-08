@@ -339,44 +339,31 @@ export function Header({
         </div>
       </header>
 
-      {/* 手机 App 底部导航栏：首页 / 历史 / 下载 / 设置（TV 端隐藏） */}
+      {/* 手机 App 底部导航栏：无文字、放大图标，首页 / 历史 / 下载 / 设置 Tab 切换 */}
       {!isTv && (
         <nav
           aria-label="底部导航"
           className={cn(
             'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur pb-[env(safe-area-inset-bottom)]',
-            transparentHome ? 'bg-white/95 border-neutral-200' : 'bg-surface/95 border-line'
+            transparentHome || pathname === '/history' || pathname === '/downloads' || pathname === '/settings'
+              ? 'bg-white/95 border-neutral-200'
+              : 'bg-surface/95 border-line'
           )}
         >
           <div className="grid grid-cols-4 h-14">
             <Link
               href="/"
-              className={cn(
-                'flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors',
-                isHomeTabActive ? 'text-accent font-semibold' : 'text-black dark:text-neutral-200'
-              )}
+              aria-label="首页"
+              className="flex items-center justify-center transition-transform active:scale-95"
             >
-              <LogoMark variant={isHomeTabActive ? 'color' : 'black'} className="w-5 h-5" />
-              <span>首页</span>
+              <LogoMark
+                variant={pathname === '/' ? 'color' : 'black'}
+                className={cn('w-7 h-7', pathname !== '/' && 'text-black dark:text-neutral-200')}
+              />
             </Link>
-            <BottomTabButton
-              icon="clock"
-              label="历史"
-              active={historyOpen}
-              onClick={() => setHistoryOpen(true)}
-            />
-            <BottomTabButton
-              icon="download"
-              label="下载"
-              active={false}
-              onClick={requestShowDownloadManager}
-            />
-            <BottomTabButton
-              icon="gear"
-              label="设置"
-              active={settingsOpen}
-              onClick={() => setSettingsOpen(true)}
-            />
+            <BottomTabLink href="/history" active={pathname === '/history'} icon="clock" label="历史" />
+            <BottomTabLink href="/downloads" active={pathname === '/downloads'} icon="download" label="下载" />
+            <BottomTabLink href="/settings" active={pathname === '/settings'} icon="gear" label="设置" />
           </div>
         </nav>
       )}
@@ -416,28 +403,27 @@ function IconButton({
   );
 }
 
-function BottomTabButton({
+function BottomTabLink({
+  href,
+  active,
   icon,
   label,
-  active,
-  onClick,
 }: {
+  href: string;
+  active: boolean;
   icon: IconName;
   label: string;
-  active: boolean;
-  onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <Link
+      href={href}
+      aria-label={label}
       className={cn(
-        'flex flex-col items-center justify-center gap-0.5 text-[11px] transition-colors',
-        active ? 'text-accent font-semibold' : 'text-black dark:text-neutral-200'
+        'flex items-center justify-center transition-all active:scale-95',
+        active ? 'text-accent' : 'text-black dark:text-neutral-200'
       )}
     >
-      <Icon name={icon} className="w-5 h-5" />
-      <span>{label}</span>
-    </button>
+      <Icon name={icon} className="w-7 h-7" />
+    </Link>
   );
 }

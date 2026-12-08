@@ -99,6 +99,9 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/' ||
     url.pathname === '/search' ||
     url.pathname === '/filter' ||
+    url.pathname === '/history' ||
+    url.pathname === '/downloads' ||
+    url.pathname === '/settings' ||
     url.pathname === '/live' ||
     url.pathname === '/watch' ||
     url.pathname === '/about'

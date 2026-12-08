@@ -74,7 +74,10 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   const savedTargets = useRef(new Map<string, SaveTarget>());
 
   const refresh = useCallback(() => {
-    void db.downloads.orderBy('createdAt').reverse().toArray().then(setTasks);
+    void db.downloads.orderBy('createdAt').reverse().toArray().then((list) => {
+      setTasks(list);
+      window.dispatchEvent(new CustomEvent(DOWNLOADS_UPDATED_EVENT, { detail: list }));
+    });
   }, []);
 
   const updateEntry = useCallback(async (id: string, patch: Partial<DownloadTaskEntry>) => {
@@ -332,6 +335,20 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
       'info'
     );
   };
+
+  // 允许独立下载 Tab 页通过自定义事件触发队列控制（保持 running Map 与 Blob 句柄常驻不丢失）
+  useEffect(() => {
+    const handleAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ action: 'pauseResume' | 'cancel' | 'resave' | 'redownload'; entry: DownloadTaskEntry }>).detail;
+      if (!detail?.entry) return;
+      if (detail.action === 'pauseResume') void onPauseResume(detail.entry);
+      else if (detail.action === 'cancel') void onCancel(detail.entry);
+      else if (detail.action === 'resave') onResave(detail.entry);
+      else if (detail.action === 'redownload') void onRedownload(detail.entry);
+    };
+    window.addEventListener('libretv:dl-action', handleAction);
+    return () => window.removeEventListener('libretv:dl-action', handleAction);
+  });
 
   const statusLabel: Record<DownloadTaskEntry['status'], string> = {
     waiting: '排队中',
