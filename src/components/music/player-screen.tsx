@@ -5,6 +5,7 @@ import { useMusicPlayer } from '@/lib/music/store';
 import { activeLyricIndex, parseLrc, type LyricLine } from '@/lib/music/lrc';
 import { favoriteKey, formatDuration, trackKey } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
+import { coverSrc } from '@/lib/music/cover';
 import { SmartImage } from '@/components/smart-image';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
@@ -220,8 +221,8 @@ export function PlayerScreen() {
                     playing ? 'scale-[1.01]' : 'scale-100'
                   )}
                 >
-                  {current.cover ? (
-                    <SmartImage url={current.cover} mode="direct" alt={current.name} className="h-full w-full object-cover" />
+                  {coverSrc(current) ? (
+                    <SmartImage url={coverSrc(current)} mode="direct" alt={current.name} className="h-full w-full object-cover" />
                   ) : (
                     <CoverArt seed={current.album || current.name} className="h-full w-full" />
                   )}
@@ -460,8 +461,8 @@ export function PlayerScreen() {
                     {i === index && playing ? '♪' : i + 1}
                   </span>
                   <span className="h-9 w-9 shrink-0 overflow-hidden rounded-md">
-                    {track.cover ? (
-                      <SmartImage url={track.cover} mode="direct" alt={track.name} className="h-full w-full object-cover" />
+                    {coverSrc(track) ? (
+                      <SmartImage url={coverSrc(track)} mode="direct" alt={track.name} className="h-full w-full object-cover" />
                     ) : (
                       <CoverArt seed={track.album || track.name} className="h-full w-full" />
                     )}

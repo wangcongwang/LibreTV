@@ -7,6 +7,7 @@ import { useUserPlaylists } from '@/lib/music/user-playlists';
 import { favoriteKey, formatDuration, trackKey, type Track } from '@/lib/music/types';
 import { SmartImage } from '@/components/smart-image';
 import { CoverArt } from './cover-art';
+import { coverSrc, playlistCover } from '@/lib/music/cover';
 import { TrackActionSheet } from './track-action-sheet';
 import { cn } from '@/lib/utils';
 import {
@@ -69,7 +70,7 @@ export function PlaylistSheet() {
     : playlist.tracks;
 
   const isCurrentList = current ? playlist.tracks.some((t) => trackKey(t) === trackKey(current)) : false;
-  const coverUrl = playlist.tracks[0]?.cover;
+  const coverUrl = playlistCover(playlist);
   const playsText = 'plays' in playlist && playlist.plays ? playlist.plays : '—';
 
   return (
@@ -203,8 +204,8 @@ export function PlaylistSheet() {
                       {String(i + 1).padStart(2, '0')}
                     </span>
                     <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[#1a1230] shadow-sm">
-                      {track.cover ? (
-                        <SmartImage url={track.cover} mode="direct" alt={track.name} className="h-full w-full object-cover" />
+                      {coverSrc(track) ? (
+                        <SmartImage url={coverSrc(track)} mode="direct" alt={track.name} className="h-full w-full object-cover" />
                       ) : (
                         <CoverArt seed={track.album || track.name} className="h-full w-full" />
                       )}

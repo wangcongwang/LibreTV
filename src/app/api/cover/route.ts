@@ -1,0 +1,158 @@
+import { NextResponse } from 'next/server';
+
+/**
+ * 封面图跳转接口。
+ *
+ * 曲库里的歌只存了歌名/歌手/专辑（外加部分 picId），没有可直接放进 <img> 的封面地址；
+ * 网易云的图片链接必须先用 pic_id 换一次，搜索结果里的 pic_id 又得先搜一遍。
+ * 这里把「按 picId 取图」和「按歌名+歌手取图」都收在服务端，命中后 302 到 CDN 原图，
+ * 浏览器后续直接走 CDN 缓存，不再经过我们。
+ */
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const UPSTREAM = 'https://music-api.gdstudio.xyz/api.php';
+const UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
+const FALLBACK = '/icons/cover-fallback.svg';
+
+type CacheItem = { at: number; url: string };
+const cache = new Map<string, CacheItem>();
+const TTL = 7 * 24 * 60 * 60 * 1000;
+const MAX_CACHE = 4000;
+
+function read(key: string): string | null {
+  const hit = cache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > TTL) {
+    cache.delete(key);
+    return null;
+  }
+  return hit.url;
+}
+
+function write(key: string, url: string) {
+  if (cache.size >= MAX_CACHE) {
+    const oldest = cache.keys().next().value;
+    if (oldest) cache.delete(oldest);
+  }
+  cache.set(key, { at: Date.now(), url });
+}
+
+async function gd(params: Record<string, string>): Promise<unknown> {
+  const url = new URL(UPSTREAM);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+  const res = await fetch(url.toString(), {
+    headers: { 'user-agent': UA, accept: 'application/json' },
+    signal: AbortSignal.timeout(6_000),
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`上游返回 ${res.status}`);
+  const text = await res.text();
+  if (!text.trim().startsWith('[') && !text.trim().startsWith('{')) throw new Error('上游返回非 JSON');
+  return JSON.parse(text);
+}
+
+async function picUrl(picId: string): Promise<string> {
+  const raw = (await gd({ types: 'pic', source: 'netease', id: picId, size: '300' })) as { url?: string };
+  return raw?.url || '';
+}
+
+/** 按歌名 + 歌手搜一次 pic_id（歌手对上优先，其次同名曲） */
+async function searchPicId(name: string, artist: string): Promise<string> {
+  const clean = (v: string) => v.replace(/\s+/g, '').toLowerCase();
+  const queries = [`${name} ${artist}`.trim(), name, artist].filter(Boolean);
+  for (const q of queries) {
+    try {
+      const raw = (await gd({ types: 'search', source: 'netease', name: q, count: '10' })) as {
+        name?: unknown;
+        artist?: unknown;
+        pic_id?: string | number;
+      }[];
+      if (!Array.isArray(raw)) continue;
+      const list = raw.filter((t) => t?.pic_id);
+      if (!list.length) continue;
+      const text = (v: unknown) => [].concat(v as never).filter(Boolean).join(' / ');
+      const exact = list.find((t) => clean(text(t.name)) === clean(name));
+      const sameArtist = list.find((t) => clean(text(t.artist)).includes(clean(artist || '')));
+      const pick = exact || sameArtist || list[0];
+      if (pick?.pic_id) return String(pick.pic_id);
+    } catch {
+      /* 换下一个关键词 */
+    }
+  }
+  return '';
+}
+
+/** 网易云拿不到图时用 Apple 的专辑图兜底（iTunes 搜索结果必带 600x600 封面） */
+async function itunesArt(name: string, artist: string): Promise<string> {
+  const term = `${name} ${artist}`.trim();
+  if (!term) return '';
+  for (const country of ['cn', 'us']) {
+    try {
+      const url = new URL('https://itunes.apple.com/search');
+      url.searchParams.set('term', term);
+      url.searchParams.set('media', 'music');
+      url.searchParams.set('entity', 'song');
+      url.searchParams.set('limit', '5');
+      url.searchParams.set('country', country);
+      const res = await fetch(url.toString(), {
+        headers: { 'user-agent': UA, accept: 'application/json' },
+        signal: AbortSignal.timeout(6_000),
+        cache: 'no-store',
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as { results?: { artworkUrl100?: string }[] };
+      const art = data.results?.find((r) => r.artworkUrl100)?.artworkUrl100;
+      if (art) return art.replace('100x100', '600x600');
+    } catch {
+      /* 换下一个国家区 */
+    }
+  }
+  return '';
+}
+
+function redirectTo(url: string) {
+  return NextResponse.redirect(url.startsWith('http') ? url : new URL(url, 'http://localhost').toString(), {
+    status: 302,
+    headers: { 'cache-control': 'public, max-age=604800, stale-while-revalidate=86400' },
+  });
+}
+
+export async function GET(req: Request) {
+  const params = new URL(req.url).searchParams;
+  const id = (params.get('id') || '').trim();
+  const name = (params.get('name') || '').trim();
+  const artist = (params.get('artist') || '').trim();
+  const key = id ? `id:${id}` : name ? `q:${name}:${artist}` : '';
+
+  if (!key) return NextResponse.redirect(new URL(FALLBACK, req.url), 302);
+
+  const hit = read(key);
+  if (hit) return redirectTo(hit);
+
+  try {
+    let picId = id;
+    if (!picId) picId = await searchPicId(name, artist);
+    let url = picId ? await picUrl(picId) : '';
+    // 网易云缺封面（或整站抽风）时，换 Apple 的专辑图，避免露出默认占位图
+    if (!url) url = await itunesArt(name, artist);
+    if (!url) return NextResponse.redirect(new URL(FALLBACK, req.url), 302);
+    write(key, url);
+    // 顺手把 picId 也写进缓存，后续同一首歌不用再搜
+    if (picId && picId !== id) write(`id:${picId}`, url);
+    return redirectTo(url);
+  } catch {
+    try {
+      const art = await itunesArt(name, artist);
+      if (art) {
+        write(key, art);
+        return redirectTo(art);
+      }
+    } catch {
+      /* 忽略 */
+    }
+    return NextResponse.redirect(new URL(FALLBACK, req.url), 302);
+  }
+}

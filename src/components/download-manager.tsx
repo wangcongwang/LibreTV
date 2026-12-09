@@ -202,11 +202,28 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
       const detail = (e as CustomEvent<AddDownloadPayload>).detail;
       if (!detail?.url || !detail?.title) return;
       // 无 Cache Storage（HTTP 访问 / 老浏览器）时分片无处暂存，本地断点下载跑不起来。
-      // 改走服务器中转：服务端按清单拼接后以 attachment 返回，交给系统下载器落盘
+      // 改走服务器中转：服务端按清单拼接后以 attachment 返回，同时写入 db.downloads 让「本地下载」列表可见
       if (!supportsChunkCache()) {
+        const format = detail.format ?? 'MP4';
+        const id = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        const now = Date.now();
+        const entry: DownloadTaskEntry = {
+          id,
+          url: detail.url,
+          title: detail.title,
+          format,
+          status: 'completed',
+          savedToDisk: true,
+          finished: 1,
+          total: 1,
+          errorNum: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        void db.downloads.put(entry).then(() => refresh());
         const link = buildServerDownloadUrl(detail.url, detail.title);
-        triggerBrowserDownload(link, `${detail.title}.${(detail.format ?? 'MP4').toLowerCase()}`);
-        toast('已切换为服务器中转下载，请在系统下载列表中查看进度', 'info');
+        triggerBrowserDownload(link, `${detail.title}.${format.toLowerCase()}`);
+        toast(`《${detail.title}》已加入下载列表并开始保存`, 'success');
         return;
       }
       void (async () => {
@@ -297,6 +314,13 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
 
   /** Blob 随页面刷新丢失（内存产物不入库）：在手势内重选保存位置后整集重下 */
   const onRedownload = async (entry: DownloadTaskEntry) => {
+    if (!supportsChunkCache()) {
+      const link = buildServerDownloadUrl(entry.url, entry.title);
+      triggerBrowserDownload(link, `${entry.title}.${entry.format.toLowerCase()}`);
+      await updateEntry(entry.id, { status: 'completed', savedToDisk: true, finished: 1, total: 1 });
+      toast(`已再次发起《${entry.title}》保存`, 'info');
+      return;
+    }
     try {
       const target = await pickSaveTarget(`${entry.title}.${entry.format.toLowerCase()}`);
       targets.current.setPending(entry.id, target);

@@ -280,7 +280,7 @@ export default function DramaPage() {
           <div
             className={cn(
               'origin-top transition-all duration-200 ease-out',
-              showFullSearch ? 'max-h-12 opacity-100' : 'pointer-events-none max-h-0 overflow-hidden opacity-0'
+              showFullSearch ? 'mt-4 max-h-12 opacity-100' : 'pointer-events-none mt-0 max-h-0 overflow-hidden opacity-0'
             )}
           >
             <form

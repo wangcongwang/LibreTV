@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '@/components/header';
 import { cn } from '@/lib/utils';
 import {
+  ALBUMS,
   ARTISTS,
   HOME_TILES,
   MUSIC_CATEGORIES,
@@ -17,6 +18,7 @@ import { useMusicPlayer } from '@/lib/music/store';
 import { MAX_USER_PLAYLISTS, useUserPlaylists } from '@/lib/music/user-playlists';
 import { favoriteKey, formatDuration, trackKey, type Track } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
+import { coverSrc, playlistCover } from '@/lib/music/cover';
 import { TrackActionSheet } from './track-action-sheet';
 import { useTrackDownload } from './use-track-download';
 import { SmartImage } from '@/components/smart-image';
@@ -58,9 +60,19 @@ const ARTIST_GROUPS = [
 
 type ArtistGroupId = (typeof ARTIST_GROUPS)[number]['id'];
 
-const MALE_ARTISTS = new Set(['周杰伦', '陈奕迅', '朴树', '赵雷', '颜人中', '薛之谦', '毛不易', '卢冠廷', '柳爽', '许嵩']);
-const FEMALE_ARTISTS = new Set(['买辣椒也用券', '刘若英', 'G.E.M. 邓紫棋', '王菲', '莫文蔚', '张靓颖', '一支榴莲', '杨丞琳']);
-const BAND_ARTISTS = new Set(['Beyond', '逃跑计划', '五月天', '房东的猫']);
+const MALE_ARTISTS = new Set([
+  '周杰伦', '陈奕迅', '林俊杰', '朴树', '赵雷', '颜人中', '薛之谦', '毛不易',
+  '卢冠廷', '柳爽', '许嵩', '李荣浩', '周深', '汪苏泷', '林宥嘉', '周兴哲',
+  '陶喆', '王力宏', '张杰', '李克勤', '张国荣', '谭咏麟', '陈百强', '任贤齐',
+  '张信哲', '周传雄', '胡夏', '久石让', '米津玄师',
+]);
+const FEMALE_ARTISTS = new Set([
+  '买辣椒也用券', '刘若英', 'G.E.M. 邓紫棋', '王菲', '莫文蔚', '张靓颖', '一支榴莲',
+  '杨丞琳', '孙燕姿', '梁静茹', '田馥甄', '郁可唯', '蔡健雅', '张惠妹', '陈粒',
+]);
+const BAND_ARTISTS = new Set([
+  'Beyond', '逃跑计划', '五月天', '房东的猫', '告五人', '棱镜', '新裤子', '痛仰', '凤凰传奇',
+]);
 
 const HOT_KEYWORDS = ['起风了', '晴天', '孤勇者', '周杰伦', '陈奕迅', '深夜', '影视原声'];
 const HISTORY_KEY = 'libretv-music-search-history';
@@ -311,7 +323,7 @@ export function MusicHome() {
           <div
             className={cn(
               'origin-top transition-all duration-200 ease-out',
-              showFullSearch ? 'max-h-12 opacity-100' : 'pointer-events-none max-h-0 overflow-hidden opacity-0'
+              showFullSearch ? 'mt-4 max-h-12 opacity-100' : 'pointer-events-none mt-0 max-h-0 overflow-hidden opacity-0'
             )}
           >
             <form
@@ -472,7 +484,11 @@ export function MusicHome() {
                   <p className="relative z-10 truncate text-[13px] font-semibold leading-tight">{tile.name}</p>
                   <p className="relative z-10 mt-0.5 truncate text-[10px] text-white/80">{tile.hint}</p>
                   <span className="pointer-events-none absolute -bottom-2 -right-2 h-11 w-11 overflow-hidden rounded-full border-2 border-white/25 shadow-md">
-                    <CoverArt seed={tile.playlistId} motif={tile.motif} className="h-full w-full" />
+                    {playlistById(tile.playlistId) ? (
+                      <SmartImage url={playlistCover(playlistById(tile.playlistId))} mode="direct" alt={tile.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <CoverArt seed={tile.playlistId} motif={tile.motif} className="h-full w-full" />
+                    )}
                   </span>
                 </button>
               ))}
@@ -492,7 +508,11 @@ export function MusicHome() {
                 {PLAYLISTS.slice(0, 5).map((p) => (
                   <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="w-[108px] shrink-0 text-left active:scale-[0.98]">
                     <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
-                      <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                      {playlistCover(p) ? (
+                        <SmartImage url={playlistCover(p)} mode="direct" alt={p.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                      )}
                       <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
                         <HeadphoneMiniIcon className="h-2.5 w-2.5 shrink-0" />
                         {p.plays}
@@ -539,7 +559,7 @@ export function MusicHome() {
               }
             >
               <ul className="space-y-0.5">
-                {TRACKS.slice(0, 8).map((t, i) => (
+                {TRACKS.slice(0, 20).map((t, i) => (
                   <TrackRow
                     key={`${t.name}-${i}`}
                     index={i + 1}
@@ -593,9 +613,9 @@ export function MusicHome() {
                     className="w-[108px] shrink-0 text-left active:scale-[0.98]"
                   >
                     <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
-                      {p.tracks[0]?.cover ? (
+                      {playlistCover(p) ? (
                         <SmartImage
-                          url={p.tracks[0].cover}
+                          url={playlistCover(p)}
                           mode="direct"
                           alt={p.name}
                           className="h-full w-full object-cover"
@@ -624,7 +644,11 @@ export function MusicHome() {
               {PLAYLISTS.map((p) => (
                 <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="text-left active:scale-[0.98]">
                   <div className="relative aspect-square overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
-                    <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                    {playlistCover(p) ? (
+                      <SmartImage url={playlistCover(p)} mode="direct" alt={p.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                    )}
                     <span className="absolute left-2 top-2 rounded-full bg-black/40 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
                       {p.tracks.length} 首
                     </span>
@@ -634,6 +658,40 @@ export function MusicHome() {
                 </button>
               ))}
             </div>
+
+            {/* 专辑：曲库里同名专辑聚合，凑两首以上才成一张 */}
+            {ALBUMS.length > 0 && (
+              <div className="space-y-3 pt-2">
+                <div className="flex items-baseline justify-between">
+                  <p className="text-[13.5px] font-semibold text-neutral-900 dark:text-content">专辑</p>
+                  <span className="text-[11px] text-neutral-400">{ALBUMS.length} 张</span>
+                </div>
+                <div className="grid grid-cols-3 gap-x-3 gap-y-4">
+                  {ALBUMS.slice(0, 15).map((album) => (
+                    <button
+                      key={album.key}
+                      type="button"
+                      onClick={() => {
+                        if (album.tracks[0]) play(album.tracks[0], album.tracks);
+                      }}
+                      className="text-left active:scale-[0.98]"
+                    >
+                      <div className="relative aspect-square overflow-hidden rounded-xl shadow-[0_6px_16px_rgba(60,40,110,0.12)]">
+                        {coverSrc(album.tracks[0]) ? (
+                          <SmartImage url={coverSrc(album.tracks[0])} mode="direct" alt={album.name} className="h-full w-full object-cover" />
+                        ) : (
+                          <CoverArt seed={album.name} className="h-full w-full" />
+                        )}
+                      </div>
+                      <p className="mt-1.5 truncate text-[12.5px] font-semibold">{album.name}</p>
+                      <p className="mt-0.5 truncate text-[10.5px] text-neutral-400">
+                        {album.artist} · {album.tracks.length} 首
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         ) : tab === 'rank' ? (
           <div className="space-y-6">
@@ -770,13 +828,13 @@ export function MusicHome() {
                 <div>
                   <h2 className="text-[18px] font-bold tracking-tight text-neutral-900 dark:text-content">流行音乐榜</h2>
                   <p className="mt-0.5 text-[11px] text-neutral-400">
-                    今日更新 · {TRACKS.slice(4, 16).length}首
+                    今日更新 · {TRACKS.slice(0, 100).length}首
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => {
-                    const list = TRACKS.slice(4, 16);
+                    const list = TRACKS.slice(0, 100);
                     if (list[0]) play(list[0], list);
                   }}
                   className="flex shrink-0 items-center gap-1.5 rounded-full border border-black/8 bg-white px-3.5 py-1.5 text-[12px] font-medium text-neutral-800 shadow-[0_2px_8px_rgba(40,30,80,0.06)] active:scale-95 dark:border-line dark:bg-surface dark:text-content"
@@ -787,8 +845,8 @@ export function MusicHome() {
               </div>
 
               <ul className="space-y-2">
-                {TRACKS.slice(4, 16).map((t, i) => {
-                  const rankQueue = TRACKS.slice(4, 16);
+                {TRACKS.slice(0, 100).map((t, i) => {
+                  const rankQueue = TRACKS.slice(0, 100);
                   const trend = i === 0 || i === 3 ? 'up' : 'flat';
                   return (
                     <RankTrackRow
@@ -843,9 +901,9 @@ export function MusicHome() {
                 >
                   <span className="rounded-full bg-[linear-gradient(135deg,#c4b5fd,#f9a8d4)] p-[2.5px] shadow-[0_6px_18px_rgba(60,40,110,0.12)]">
                     <span className="flex h-[74px] w-[74px] items-center justify-center overflow-hidden rounded-full bg-[linear-gradient(140deg,#efe8ff,#ffe3ee)] text-[22px] font-bold text-[#8b6bff] dark:bg-[#141c29]">
-                      {artist.tracks[0]?.cover ? (
+                      {coverSrc(artist.tracks[0]) ? (
                         <SmartImage
-                          url={artist.tracks[0].cover}
+                          url={coverSrc(artist.tracks[0])}
                           mode="direct"
                           alt={artist.name}
                           className="h-full w-full object-cover"
@@ -886,7 +944,11 @@ export function MusicHome() {
               {categoryPlaylists.map((p) => (
                 <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="text-left active:scale-[0.98]">
                   <div className="aspect-square overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
+                    {playlistCover(p) ? (
+                    <SmartImage url={playlistCover(p)} mode="direct" alt={p.name} className="h-full w-full object-cover" />
+                  ) : (
                     <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                  )}
                   </div>
                   <p className="mt-2 truncate text-[13.5px] font-semibold">{p.name}</p>
                   <p className="mt-0.5 text-[11px] text-neutral-400">{p.plays}播放</p>
@@ -1068,8 +1130,8 @@ function RankTrackRow({
 
         {/* 正方形圆角封面 */}
         <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[#1a1230] shadow-sm">
-          {track.cover ? (
-            <SmartImage url={track.cover} mode="direct" alt={track.name} className="h-full w-full object-cover" />
+          {coverSrc(track) ? (
+            <SmartImage url={coverSrc(track)} mode="direct" alt={track.name} className="h-full w-full object-cover" />
           ) : (
             <CoverArt seed={track.album || track.name} className="h-full w-full" />
           )}
@@ -1173,8 +1235,8 @@ function TrackRow({
         </span>
         {showCover && (
           <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[#1a1230] shadow-sm">
-            {track.cover ? (
-              <SmartImage url={track.cover} mode="direct" alt={track.name} className="h-full w-full object-cover" />
+            {coverSrc(track) ? (
+              <SmartImage url={coverSrc(track)} mode="direct" alt={track.name} className="h-full w-full object-cover" />
             ) : (
               <CoverArt seed={track.album || track.name} className="h-full w-full" />
             )}
@@ -1337,7 +1399,11 @@ function SearchResults({
             {playlists.map((p) => (
               <button key={p.id} type="button" onClick={() => onOpenPlaylist(p.id)} className="text-left active:scale-[0.98]">
                 <div className="aspect-square overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
-                  <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                  {playlistCover(p) ? (
+                    <SmartImage url={playlistCover(p)} mode="direct" alt={p.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                  )}
                 </div>
                 <p className="mt-1.5 truncate text-[13px] font-medium">
                   <Highlight text={p.name} query={query} />

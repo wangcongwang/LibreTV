@@ -63,6 +63,38 @@ interface MusicStore {
 let audio: HTMLAudioElement | null = null;
 let resolveSeq = 0;
 let lastPositionSync = 0;
+let consecutiveErrors = 0;
+
+interface CachedPlayable {
+  track: Track;
+  url: string;
+  trial: boolean;
+  expiresAt: number;
+}
+
+const RESOLVED_CACHE_TTL = 10 * 60 * 1000;
+const resolvedCache = new Map<string, CachedPlayable>();
+const prefetchingKeys = new Set<string>();
+
+function getCachedPlayable(track: Track): CachedPlayable | null {
+  const key = favoriteKey(track);
+  const hit = resolvedCache.get(key);
+  if (!hit) return null;
+  if (Date.now() > hit.expiresAt) {
+    resolvedCache.delete(key);
+    return null;
+  }
+  return hit;
+}
+
+function setCachedPlayable(track: Track, value: { track: Track; url: string; trial: boolean }) {
+  const entry: CachedPlayable = {
+    ...value,
+    expiresAt: Date.now() + RESOLVED_CACHE_TTL,
+  };
+  resolvedCache.set(favoriteKey(track), entry);
+  resolvedCache.set(favoriteKey(value.track), entry);
+}
 
 function syncMusicMetadata(track: Track | null) {
   if (!track) {
@@ -163,6 +195,7 @@ function ensureAudio(): HTMLAudioElement | null {
     setPositionState(dur, el.currentTime, el.playbackRate || 1);
   });
   el.addEventListener('playing', () => {
+    consecutiveErrors = 0;
     useMusicPlayer.setState({ playing: true, loading: false, error: null });
     registerMusicMediaHandlers();
     syncMusicMetadata(useMusicPlayer.getState().current);
@@ -170,6 +203,7 @@ function ensureAudio(): HTMLAudioElement | null {
     lastPositionSync = el.currentTime;
     const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
     setPositionState(dur, el.currentTime, el.playbackRate || 1);
+    prefetchNextTrack();
   });
   el.addEventListener('pause', () => {
     useMusicPlayer.setState({ playing: false });
@@ -184,6 +218,13 @@ function ensureAudio(): HTMLAudioElement | null {
   });
   el.addEventListener('error', () => {
     if (!el.src) return;
+    const { current, queue } = useMusicPlayer.getState();
+    if (current) resolvedCache.delete(favoriteKey(current));
+    if (queue.length > 1 && consecutiveErrors < Math.min(queue.length - 1, 3)) {
+      consecutiveErrors += 1;
+      useMusicPlayer.getState().next(true);
+      return;
+    }
     useMusicPlayer.setState({ playing: false, loading: false, error: '音频加载失败，换一首试试' });
     setPlaybackState('paused');
   });
@@ -194,7 +235,7 @@ function ensureAudio(): HTMLAudioElement | null {
 
 function isSameTrack(a: Track, b: Track | null): boolean {
   if (!b) return false;
-  return trackKey(a) === trackKey(b);
+  return trackKey(a) === trackKey(b) || favoriteKey(a) === favoriteKey(b);
 }
 
 /** 通过服务端代理把「歌名 + 歌手」解析成可播放直链 */
@@ -238,7 +279,62 @@ export async function resolvePlayable(track: Track): Promise<{ track: Track; url
   return { track: merged, url: urlData.url, trial: Boolean(urlData.trial) };
 }
 
-async function loadAndPlay(track: Track) {
+function prefetchNextTrack() {
+  const { queue, index, repeat } = useMusicPlayer.getState();
+  if (queue.length <= 1 || repeat === 'one') return;
+  const last = index >= queue.length - 1;
+  if (last && repeat === 'off') return;
+  const nextTrack = queue[last ? 0 : index + 1];
+  if (!nextTrack) return;
+  const key = favoriteKey(nextTrack);
+  if (getCachedPlayable(nextTrack) || prefetchingKeys.has(key)) return;
+  prefetchingKeys.add(key);
+  void resolvePlayable(nextTrack)
+    .then((resolved) => {
+      setCachedPlayable(nextTrack, resolved);
+    })
+    .catch(() => {
+      /* 预解析失败时静默忽略，切歌时再重试 */
+    })
+    .finally(() => {
+      prefetchingKeys.delete(key);
+    });
+}
+
+async function playResolved(el: HTMLAudioElement, track: Track, resolved: { track: Track; url: string; trial: boolean }, seq: number) {
+  // 解析出的真实曲目信息回填队列，列表里也能显示封面/时长
+  useMusicPlayer.setState((state) => ({
+    current: resolved.track,
+    queue: state.queue.map((t) => (isSameTrack(t, track) ? resolved.track : t)),
+    trial: resolved.trial,
+    duration: resolved.track.duration ?? 0,
+  }));
+  registerMusicMediaHandlers();
+  syncMusicMetadata(resolved.track);
+
+  el.src = resolved.url;
+  el.volume = useMusicPlayer.getState().volume;
+  // 同步发起 play()，确保在 ended 事件栈内保留 iOS/移动端后台播放权限
+  const playPromise = el.play();
+  const watchdog = setTimeout(() => {
+    if (seq === resolveSeq && useMusicPlayer.getState().loading) {
+      useMusicPlayer.setState({ loading: false, error: '音频加载较慢，请检查网络后重试' });
+    }
+  }, 12_000);
+  try {
+    await playPromise;
+  } finally {
+    clearTimeout(watchdog);
+  }
+  if (seq !== resolveSeq) {
+    el.pause();
+    return;
+  }
+  consecutiveErrors = 0;
+  useMusicPlayer.setState({ playing: true, loading: false });
+}
+
+async function loadAndPlay(track: Track, auto = false) {
   const el = ensureAudio();
   if (!el) return;
   const seq = ++resolveSeq;
@@ -250,44 +346,28 @@ async function loadAndPlay(track: Track) {
     playing: false,
   });
   try {
-    const resolved = await resolvePlayable(track);
-    if (seq !== resolveSeq) return;
-
-    // 解析出的真实曲目信息回填队列，列表里也能显示封面/时长
-    useMusicPlayer.setState((state) => ({
-      current: resolved.track,
-      queue: state.queue.map((t) => (isSameTrack(t, track) ? resolved.track : t)),
-      trial: resolved.trial,
-      duration: resolved.track.duration ?? 0,
-    }));
-    registerMusicMediaHandlers();
-    syncMusicMetadata(resolved.track);
-
-    el.src = resolved.url;
-    el.volume = useMusicPlayer.getState().volume;
-    // 兜底：某些环境（无音频输出、第三方地址被拦）里 play() 既不 resolve 也不 reject，
-    // 界面会一直停在「加载中」，这里到点后给出可操作的提示
-    const watchdog = setTimeout(() => {
-      if (seq === resolveSeq && useMusicPlayer.getState().loading) {
-        useMusicPlayer.setState({ loading: false, error: '音频加载较慢，请检查网络后重试' });
-      }
-    }, 12_000);
-    try {
-      await el.play();
-    } finally {
-      clearTimeout(watchdog);
-    }
-    if (seq !== resolveSeq) {
-      el.pause();
+    const cached = getCachedPlayable(track);
+    if (cached) {
+      await playResolved(el, track, cached, seq);
       return;
     }
-    useMusicPlayer.setState({ playing: true, loading: false });
+    const resolved = await resolvePlayable(track);
+    if (seq !== resolveSeq) return;
+    setCachedPlayable(track, resolved);
+    await playResolved(el, track, resolved, seq);
   } catch (err) {
     if (seq !== resolveSeq) return;
+    resolvedCache.delete(favoriteKey(track));
     const raw = err instanceof Error ? err.message : '';
     // 浏览器自动播放拦截属于常见行为，直接在暂停态等用户点播放，不弹提示
     if (/interact|NotAllowedError/i.test(raw)) {
       useMusicPlayer.setState({ loading: false, playing: false, error: '' });
+      return;
+    }
+    const { queue } = useMusicPlayer.getState();
+    if (auto && queue.length > 1 && consecutiveErrors < Math.min(queue.length - 1, 3)) {
+      consecutiveErrors += 1;
+      useMusicPlayer.getState().next(true);
       return;
     }
     const message = /supported source|not supported|no supported/i.test(raw)
@@ -323,6 +403,7 @@ export const useMusicPlayer = create<MusicStore>()(
       recent: [],
 
       play: (track, queue) => {
+        consecutiveErrors = 0;
         const base = queue && queue.length ? queue : get().queue;
         const inQueue = base.findIndex((t) => isSameTrack(t, track));
         const list = inQueue >= 0 || base.length === 0 ? base : [...base, track];
@@ -334,7 +415,7 @@ export const useMusicPlayer = create<MusicStore>()(
           error: null,
           recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
         }));
-        void loadAndPlay(track);
+        void loadAndPlay(track, false);
       },
 
       toggle: () => {
@@ -352,6 +433,7 @@ export const useMusicPlayer = create<MusicStore>()(
           set({ playing: false });
           return;
         }
+        consecutiveErrors = 0;
         if (el.src && el.src !== window.location.href) {
           void el.play().then(
             () => set({ playing: true, error: null }),
@@ -359,12 +441,13 @@ export const useMusicPlayer = create<MusicStore>()(
           );
           return;
         }
-        void loadAndPlay(state.current);
+        void loadAndPlay(state.current, false);
       },
 
       next: (auto = false) => {
         const { queue, index, repeat } = get();
         if (queue.length === 0) return;
+        if (!auto) consecutiveErrors = 0;
         const last = index >= queue.length - 1;
         if (last && repeat === 'off' && auto) {
           set({ playing: false, progress: 0 });
@@ -377,12 +460,13 @@ export const useMusicPlayer = create<MusicStore>()(
           current: track,
           recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
         }));
-        void loadAndPlay(track);
+        void loadAndPlay(track, auto);
       },
 
       prev: () => {
         const { queue, index, progress } = get();
         if (queue.length === 0) return;
+        consecutiveErrors = 0;
         // 播放超过 3 秒先回到本曲开头（与主流播放器一致）
         if (progress > 3) {
           get().seek(0);
@@ -391,7 +475,7 @@ export const useMusicPlayer = create<MusicStore>()(
         const prevIndex = index <= 0 ? queue.length - 1 : index - 1;
         const track = queue[prevIndex];
         set({ index: prevIndex, current: track });
-        void loadAndPlay(track);
+        void loadAndPlay(track, false);
       },
 
       seek: (seconds) => {

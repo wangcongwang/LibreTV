@@ -8,6 +8,7 @@ import { PlayerScreen } from './player-screen';
 import { PlaylistSheet } from './playlist-sheet';
 import { SmartImage } from '@/components/smart-image';
 import { CoverArt } from './cover-art';
+import { coverSrc } from '@/lib/music/cover';
 import { cn } from '@/lib/utils';
 
 const COVER_SIZE = 56;
@@ -232,9 +233,9 @@ export function MusicLayer() {
                 : cn('transition-transform active:scale-95', playing && 'ring-2 ring-[#8b6bff]/70')
             )}
           >
-            {current.cover ? (
+            {coverSrc(current) ? (
               <SmartImage
-                url={current.cover}
+                url={coverSrc(current)}
                 mode="direct"
                 alt={current.name}
                 className="pointer-events-none h-full w-full object-cover"

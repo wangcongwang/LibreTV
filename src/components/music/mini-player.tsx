@@ -3,6 +3,7 @@
 import { useMusicPlayer } from '@/lib/music/store';
 import { formatDuration } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
+import { coverSrc } from '@/lib/music/cover';
 import { ListIcon, NextIcon, PauseIcon, PlayIcon } from './player-icons';
 import { SmartImage } from '@/components/smart-image';
 import { cn } from '@/lib/utils';
@@ -34,8 +35,8 @@ export function MusicMiniPlayer({ onOpenQueue }: { onOpenQueue?: () => void }) {
         <div className="flex items-center gap-2.5 px-3 py-2">
           <button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" onClick={openFull}>
             <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[#1a1230]">
-              {current.cover ? (
-                <SmartImage url={current.cover} mode="direct" alt={current.name} className="h-full w-full object-cover" />
+              {coverSrc(current) ? (
+                <SmartImage url={coverSrc(current)} mode="direct" alt={current.name} className="h-full w-full object-cover" />
               ) : (
                 <CoverArt seed={current.album || current.name} className="h-full w-full" />
               )}

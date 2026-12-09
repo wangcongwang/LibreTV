@@ -318,11 +318,16 @@ export default function DownloadsPage() {
                             保存
                           </button>
                         ) : (
-                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.04] text-neutral-600 dark:bg-white/10 dark:text-content">
-                            <svg className="ml-0.5 h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                              <path d="M8 5.5v13l11-6.5-11-6.5z" />
+                          <button
+                            type="button"
+                            aria-label="再次下载保存"
+                            onClick={() => dispatchDownloadAction('redownload', t)}
+                            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.04] text-neutral-600 transition-colors active:scale-95 dark:bg-white/10 dark:text-content"
+                          >
+                            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 10l5 5 5-5M12 15V3" />
                             </svg>
-                          </span>
+                          </button>
                         )}
 
                         {track ? (
@@ -399,7 +404,7 @@ export default function DownloadsPage() {
         </div>
 
         {/* 4 个分类筛选胶囊 */}
-        <div className="mx-auto mt-3 flex w-full max-w-3xl gap-2 overflow-x-auto no-scrollbar">
+        <div className="mx-auto mt-4 flex w-full max-w-3xl gap-2 overflow-x-auto no-scrollbar">
           {pills.map((p) => {
             const active = category === p.id;
             return (
