@@ -112,12 +112,12 @@ export function MusicMenu({
               <div className="min-w-0">
                 <h3 className="truncate text-[16px] font-semibold">{category.title}</h3>
                 <p className="text-[10px] text-white/45">
-                  {category.loading ? '正在整理歌单…' : `${category.tracks.length} 首`}
+                  {category.loading ? `${category.tracks.length} 首 · 正在挑选更多` : `${category.tracks.length} 首`}
                 </p>
               </div>
               <button
                 type="button"
-                disabled={category.loading || !category.tracks.length}
+                disabled={!category.tracks.length}
                 onClick={() => onPlayCategoryAll(category.tracks, category.title)}
                 className="ml-auto shrink-0 rounded-full bg-white/90 px-3.5 py-1.5 text-[12px] font-medium text-[#2a1f18] transition active:scale-95 disabled:opacity-40"
               >
@@ -126,7 +126,7 @@ export function MusicMenu({
             </div>
 
             <div className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[calc(env(safe-area-inset-bottom)+24px)]">
-              {category.loading ? (
+              {category.loading && !category.tracks.length ? (
                 <div className="flex flex-col items-center gap-2 px-6 py-14 text-center text-white/45">
                   <span className="flex items-end gap-1">
                     <i className="music-eq h-3 w-1 rounded-full bg-white/70" style={{ animationDelay: '0ms' }} />
