@@ -462,7 +462,7 @@ export function MusicHome({
 
           <CoverRail
             title="歌单 · 漫游"
-            items={[...PLAYLIST_RAILS, ...GENRE_RAILS]}
+            items={[...GENRE_RAILS, ...FOCUS_RAILS, ...ALBUM_RAILS]}
             onPick={(title, tracks) => onPlayList(tracks, title)}
           />
         </>
@@ -470,7 +470,7 @@ export function MusicHome({
 
       {tab === 'playlist' ? (
         <div className="mt-5 grid grid-cols-2 gap-3 px-5">
-          {[...PLAYLIST_RAILS, ...GENRE_RAILS, ...FOCUS_RAILS].map((item) => (
+          {[...PLAYLIST_RAILS, ...ARTIST_RAILS, ...GENRE_RAILS, ...FOCUS_RAILS].map((item) => (
             <GridCard key={item.title} item={item} onPick={(t, l) => onPlayList(l, t)} />
           ))}
         </div>

@@ -291,7 +291,11 @@ export default function MusicPage() {
       setView('player');
       setLoadingTrack(true);
       try {
-        const hit = await resolvePlayUrl(track);
+        // 上游多源轮询最坏会拖到几十秒，这里兜一个总超时，别让用户一直看「加载中」
+        const hit = await Promise.race([
+          resolvePlayUrl(track),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 12_000)),
+        ]);
         if (!hit) {
           toast(`「${track.name}」暂无可用音源`, 'error');
           return false;
