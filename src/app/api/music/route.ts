@@ -190,6 +190,81 @@ async function neteaseSearch(name: string, count: number) {
   }
 }
 
+/** 酷我公开检索 + 直链：完全独立于 GD 的第二路音源，主音源和网易云外链都失效时兜底 */
+async function kuwoSearch(name: string, count: number) {
+  try {
+    const url = new URL('http://search.kuwo.cn/r.s');
+    url.searchParams.set('all', name);
+    url.searchParams.set('ft', 'music');
+    url.searchParams.set('itemset', 'web_2013');
+    url.searchParams.set('client', 'kt');
+    url.searchParams.set('pn', '0');
+    url.searchParams.set('rn', String(count));
+    url.searchParams.set('rformat', 'json');
+    url.searchParams.set('encoding', 'utf8');
+    url.searchParams.set('vipver', '1');
+    url.searchParams.set('show_copyright_off', '1');
+    const res = await fetch(url.toString(), {
+      headers: { 'user-agent': UA, referer: 'http://www.kuwo.cn/', accept: '*/*' },
+      signal: AbortSignal.timeout(7_000),
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const text = await res.text();
+    // 酷我返回的是单引号「JSON」，而且对象没有正规闭合，JSON.parse 用不了：
+    // 先定位每个 DC_TARGETID，再往前开窗取歌名/歌手/时长
+    const ids: { rid: string; at: number }[] = [];
+    const idRe = /'DC_TARGETID':'(\d+)'/g;
+    for (let m = idRe.exec(text); m; m = idRe.exec(text)) ids.push({ rid: m[1], at: m.index });
+    const pick = (block: string, key: string) => {
+      const all = [...block.matchAll(new RegExp(`'${key}':'([^']*)'`, 'g'))];
+      const hit = all.length ? all[all.length - 1][1] : '';
+      return hit
+        .replace(/&nbsp;/g, ' ')
+        .replace(/&amp;/g, '&')
+        .replace(/\\\\u0026/g, ' / ')
+        .replace(/\\u0026/g, ' / ')
+        .trim();
+    };
+    return ids
+      .map(({ rid, at }) => {
+        const block = text.slice(Math.max(0, at - 1600), at + 60);
+        const songName = pick(block, 'NAME') || pick(block, 'SONGNAME');
+        if (!rid || !songName) return null;
+        return {
+          id: `kuwo:${rid}`,
+          name: songName,
+          artist: pick(block, 'ARTIST'),
+          album: pick(block, 'ALBUM'),
+          picId: '',
+          lyricId: '',
+          source: 'kuwo' as const,
+          duration: Number(pick(block, 'DURATION')) || undefined,
+          cover: '',
+        };
+      })
+      .filter((t): t is NonNullable<typeof t> => Boolean(t));
+  } catch {
+    return [];
+  }
+}
+
+async function kuwoUrl(rid: string): Promise<string> {
+  if (!/^\d+$/.test(rid)) return '';
+  try {
+    const res = await fetch(
+      `http://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_${rid}`,
+      { headers: { 'user-agent': UA, accept: '*/*' }, signal: AbortSignal.timeout(7_000), cache: 'no-store' }
+    );
+    if (!res.ok) return '';
+    const text = (await res.text()).trim();
+    if (!/^https?:\/\//.test(text)) return '';
+    return text.replace(/^http:/, 'https:');
+  } catch {
+    return '';
+  }
+}
+
 interface ItunesTrack {
   trackId?: number;
   trackName?: string;
@@ -335,6 +410,13 @@ export async function GET(req: Request) {
         return NextResponse.json({ ok: true, list: native, source: 'netease', trial: false });
       }
 
+      // 第三路：酷我（独立接口，曲库和网易云互补）
+      const kuwo = await kuwoSearch(name, count);
+      if (kuwo.length) {
+        writeCache(`search:kuwo-native:${name}:${count}`, kuwo);
+        return NextResponse.json({ ok: true, list: kuwo, source: 'kuwo', trial: false });
+      }
+
       // 最后兜底：iTunes 30s 试听
       const trial = await iTunesSearch(name, count);
       if (trial.length) {
@@ -352,6 +434,12 @@ export async function GET(req: Request) {
         const hit = await itunesLookup(id.slice('itunes-'.length));
         if (hit?.previewUrl) return NextResponse.json({ ok: true, url: hit.previewUrl, br: 128, trial: true });
         return NextResponse.json({ ok: false, error: '该曲目暂无试听片段' });
+      }
+      // 酷我自有 ID（kuwo:1234567）直接走酷我直链接口，不依赖 GD
+      if (id.startsWith('kuwo:')) {
+        const direct = await kuwoUrl(id.slice('kuwo:'.length));
+        if (direct) return NextResponse.json({ ok: true, url: direct, br: 320 });
+        return NextResponse.json({ ok: false, error: '该曲目暂无可用音源' });
       }
       if (!SOURCES.has(source)) return NextResponse.json({ ok: false, error: '不支持的音乐源' }, { status: 400 });
       if (!QUALITIES.has(br)) return NextResponse.json({ ok: false, error: '不支持的音质' }, { status: 400 });
@@ -372,7 +460,19 @@ export async function GET(req: Request) {
       }
       const data = { url: raw?.url || '', br: raw?.br ?? Number(br), size: raw?.size };
       writeCache(key, data);
-      if (!data.url) return NextResponse.json({ ok: false, error: '该曲目暂无可用音源' });
+      if (!data.url) {
+        // 换源兜底：这首歌在这个平台没版权（会员/下架），按歌名去酷我再找一次
+        const qName = (params.get('name') || '').trim();
+        const qArtist = (params.get('artist') || '').trim();
+        if (qName) {
+          const alt = await kuwoSearch(`${qName} ${qArtist}`.trim(), 5);
+          for (const item of alt.slice(0, 3)) {
+            const direct = await kuwoUrl(item.id.slice('kuwo:'.length));
+            if (direct) return NextResponse.json({ ok: true, url: direct, br: 320, via: 'kuwo' });
+          }
+        }
+        return NextResponse.json({ ok: false, error: '该曲目暂无可用音源' });
+      }
       return NextResponse.json({ ok: true, ...data });
     }
 

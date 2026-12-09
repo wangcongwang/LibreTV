@@ -463,7 +463,7 @@ export default function DownloadsPage() {
       {/* 吸顶顶栏：本地下载 + 管理 */}
       <header className="sticky top-0 z-30 bg-[#f3f0ff]/85 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:bg-transparent sm:pt-5 dark:bg-[#0b101a]/85">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
-          <h1 className="text-[20px] font-bold tracking-tight text-neutral-900 dark:text-white">本地下载</h1>
+          <h1 className="text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">本地下载</h1>
 
           <button
             type="button"

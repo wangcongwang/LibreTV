@@ -135,7 +135,7 @@ export default function SettingsPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
-          <h1 className="text-[17px] font-semibold tracking-tight text-neutral-900 dark:text-white">设置</h1>
+          <h1 className="text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">设置</h1>
           <span className="h-8 w-8" aria-hidden />
         </div>
       </header>

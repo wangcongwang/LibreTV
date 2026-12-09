@@ -185,7 +185,7 @@ export default function HistoryPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
               </svg>
             </button>
-            <h1 className="text-center text-[18px] font-bold tracking-tight">观看历史</h1>
+            <h1 className="text-left text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">观看历史</h1>
 
             <div className="flex justify-end">
               {counts.all > 0 ? (

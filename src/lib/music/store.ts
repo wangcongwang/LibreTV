@@ -295,7 +295,7 @@ export async function resolvePlayable(track: Track): Promise<{ track: Track; url
 
   if (track.id) {
     const res = await fetch(
-      `/api/music?type=url&source=${encodeURIComponent(track.source)}&id=${encodeURIComponent(track.id)}&br=320`
+      `/api/music?type=url&source=${encodeURIComponent(track.source)}&id=${encodeURIComponent(track.id)}&br=320&name=${encodeURIComponent(track.name)}&artist=${encodeURIComponent(track.artist)}`
     );
     const data = (await res.json()) as { ok?: boolean; url?: string; trial?: boolean; error?: string };
     if (data?.url) return { track, url: data.url, trial: Boolean(data.trial) };
@@ -323,7 +323,7 @@ export async function resolvePlayable(track: Track): Promise<{ track: Track; url
   if (merged.previewUrl) return { track: merged, url: merged.previewUrl, trial: true };
 
   const urlRes = await fetch(
-    `/api/music?type=url&source=${encodeURIComponent(merged.source)}&id=${encodeURIComponent(merged.id)}&br=320`
+    `/api/music?type=url&source=${encodeURIComponent(merged.source)}&id=${encodeURIComponent(merged.id)}&br=320&name=${encodeURIComponent(merged.name)}&artist=${encodeURIComponent(merged.artist)}`
   );
   const urlData = (await urlRes.json()) as { ok?: boolean; url?: string; trial?: boolean; error?: string };
   if (!urlData?.url) throw new Error(urlData?.error || '该曲目暂无可用音源');

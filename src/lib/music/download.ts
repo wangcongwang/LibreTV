@@ -1,6 +1,7 @@
 'use client';
 
 import { db, type DownloadTaskEntry } from '@/lib/db';
+import { buildServerDownloadUrl } from '@/lib/server-download';
 import { resolvePlayable } from './store';
 import { trackKey, type Track } from './types';
 
@@ -42,13 +43,14 @@ export async function downloadMusicTrack(track: Track): Promise<{ ok: boolean; e
 
   const entry: DownloadTaskEntry = {
     id,
-    url: track.previewUrl || '',
+    url: '',
     title,
     format: 'MP3',
     status: 'downloading',
     savedToDisk: false,
+    unit: 'byte',
     finished: 0,
-    total: 1,
+    total: 0,
     errorNum: 0,
     createdAt: now,
     updatedAt: now,
@@ -62,22 +64,42 @@ export async function downloadMusicTrack(track: Track): Promise<{ ok: boolean; e
     const audioUrl = resolved.url;
     const filename = `${sanitizeFilename(title)}.mp3`;
 
+    // 走服务端中转后再读流：同源 fetch 不会跨域被挡，也能拿到 content-length 算真实进度
+    const relayUrl = buildServerDownloadUrl(audioUrl, filename);
+    let finished = 0;
+    let total = 0;
     let saved = false;
-    try {
-      const res = await fetch(audioUrl);
-      if (res.ok) {
-        const blob = await res.blob();
-        const objectUrl = URL.createObjectURL(blob);
-        triggerAnchorDownload(objectUrl, filename);
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
-        saved = true;
-      }
-    } catch {
-      /* 跨域或直链不允许 fetch 时回退为直接触发链接下载 */
-    }
 
-    if (!saved) {
-      triggerAnchorDownload(audioUrl, filename);
+    try {
+      const res = await fetch(relayUrl);
+      if (!res.ok || !res.body) throw new Error(`中转返回 ${res.status}`);
+      total = Number(res.headers.get('content-length') || 0);
+      const reader = res.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let lastPush = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          chunks.push(value);
+          finished += value.byteLength;
+        }
+        const tick = Date.now();
+        if (tick - lastPush > 350) {
+          lastPush = tick;
+          await db.downloads.update(id, { finished, total, updatedAt: tick });
+          await notifyDownloadsUpdated();
+        }
+      }
+      if (!finished) throw new Error('音频内容为空');
+      const blob = new Blob(chunks as BlobPart[], { type: 'audio/mpeg' });
+      const objectUrl = URL.createObjectURL(blob);
+      triggerAnchorDownload(objectUrl, filename);
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 15_000);
+      saved = true;
+    } catch {
+      /* 中转整段失败时退回直链下载，进度改为未知总量 */
+      triggerAnchorDownload(relayUrl, filename);
       saved = true;
     }
 
@@ -85,8 +107,8 @@ export async function downloadMusicTrack(track: Track): Promise<{ ok: boolean; e
       url: audioUrl,
       status: 'completed',
       savedToDisk: saved,
-      finished: 1,
-      total: 1,
+      finished: finished || total,
+      total: total || finished,
       updatedAt: Date.now(),
     });
     await notifyDownloadsUpdated();

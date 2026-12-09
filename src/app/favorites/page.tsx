@@ -52,7 +52,7 @@ export default function FavoritesPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
-          <h1 className="text-center text-[18px] font-bold tracking-tight">我的收藏</h1>
+          <h1 className="text-left text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">我的收藏</h1>
           <span className="h-9 w-9" aria-hidden />
         </div>
       </header>
