@@ -22,6 +22,7 @@ export function MusicMiniPlayer({ onOpenQueue }: { onOpenQueue?: () => void }) {
   const toggle = useMusicPlayer((s) => s.toggle);
   const next = useMusicPlayer((s) => s.next);
   const openFull = useMusicPlayer((s) => s.openFull);
+  const stop = useMusicPlayer((s) => s.stop);
 
   if (!current) return null;
 
@@ -101,6 +102,17 @@ export function MusicMiniPlayer({ onOpenQueue }: { onOpenQueue?: () => void }) {
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-neutral-900 active:scale-95 dark:text-content"
           >
             <ListIcon className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="关闭播放"
+            title="关闭并停止播放"
+            onClick={stop}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-400 hover:bg-black/5 hover:text-neutral-700 active:scale-95 dark:text-white/50 dark:hover:bg-white/10 dark:hover:text-white"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
           </button>
         </div>
       </div>

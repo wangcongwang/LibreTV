@@ -570,7 +570,7 @@ function CategoryCarousel({
     <div className="relative mb-4 select-none">
       <div
         ref={railRef}
-        className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 no-scrollbar"
+        className="-mx-3 flex snap-x snap-mandatory scroll-pl-3 gap-2 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:gap-3 sm:px-0 sm:scroll-pl-0"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
         onTouchStart={(e) => {
@@ -603,7 +603,7 @@ function CategoryCarousel({
                   onPick(item.title);
                 }
               }}
-              className="relative aspect-[1.85/1] w-full shrink-0 snap-start sm:aspect-[2.7/1] cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
+              className="relative aspect-[1.85/1] w-[95.5%] shrink-0 snap-start sm:aspect-[2.7/1] sm:w-full cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
             >
               {cover && (
                 <SmartImage
@@ -654,7 +654,7 @@ function CategoryCarousel({
       </div>
 
       {items.length > 1 && (
-        <div className="absolute bottom-3 right-4 z-10 flex items-center gap-1.5">
+        <div className="absolute bottom-3 right-[6%] z-10 flex items-center gap-1.5 sm:right-4">
           {items.slice(0, 8).map((it, i) => (
             <button
               key={it.id}
@@ -666,7 +666,7 @@ function CategoryCarousel({
               }}
               className={cn(
                 'h-1.5 rounded-full transition-all',
-                i === index % 8 ? 'w-4 bg-white' : 'w-1.5 bg-white/40'
+                i === index % 8 ? 'w-4 bg-[#5b6cf9]' : 'w-1.5 bg-white/45'
               )}
             />
           ))}

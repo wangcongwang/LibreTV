@@ -9,7 +9,7 @@ import { PlaylistSheet } from './playlist-sheet';
 
 /**
  * 全站音乐浮层：迷你播放条 + 沉浸播放页 + 歌单详情。
- * 挂在 Providers 里，切页面不会中断播放；播放页（/watch）不显示迷你条，避免遮挡播放器控制栏。
+ * 挂在 Providers 里，切页面不会中断播放；迷你播放条仅在「听歌」页面（/music）显示。
  */
 export function MusicLayer() {
   const pathname = usePathname();
@@ -19,11 +19,11 @@ export function MusicLayer() {
     hydrateMusicPlayer();
   }, []);
 
-  const hideMini = pathname.startsWith('/watch') || pathname.startsWith('/live');
+  const showMini = pathname === '/music' || pathname.startsWith('/music/');
 
   return (
     <>
-      {current && !hideMini ? <MusicMiniPlayer /> : null}
+      {current && showMini ? <MusicMiniPlayer /> : null}
       <PlayerScreen />
       <PlaylistSheet />
     </>

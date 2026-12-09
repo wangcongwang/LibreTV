@@ -10,6 +10,9 @@ import { Icon, LogoMark, NavSolidIcon } from './icon';
 import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { cn } from '@/lib/utils';
 import { useTvMode } from '@/lib/tv-mode';
+import { useMusicPlayer } from '@/lib/music/store';
+import { SmartImage } from './smart-image';
+import { CoverArt } from './music/cover-art';
 
 export interface HeaderFilterConfig {
   open: boolean;
@@ -54,6 +57,8 @@ export function Header({
   const router = useRouter();
   const pathname = usePathname();
   const isTv = useTvMode();
+  const musicPlaying = useMusicPlayer((s) => s.playing);
+  const musicCurrent = useMusicPlayer((s) => s.current);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [internalQuery, setInternalQuery] = useState('');
@@ -407,8 +412,8 @@ export function Header({
         <nav
           aria-label="底部导航"
           className={cn(
-            'sm:hidden fixed inset-x-0 bottom-0 z-40 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(70,45,120,0.06)]',
-            'dark:bg-[#0d1526]'
+            'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.05] bg-white/82 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl shadow-[0_-6px_24px_rgba(70,45,120,0.06)]',
+            'dark:border-white/10 dark:bg-[#0d1526]/85'
           )}
         >
           <div className="relative mx-auto grid h-[60px] grid-cols-5 items-center">
@@ -419,27 +424,52 @@ export function Header({
             <BottomTabLink href="/downloads" active={pathname.startsWith('/downloads')} icon="download" label="下载" />
             <BottomTabLink href="/mine" active={pathname.startsWith('/mine')} icon="mine" label="我的" />
 
-            {/* 中央悬浮听歌球：居中嵌在底栏内略微上浮 + 白边托底 + 紫粉渐变圆球与饱满白色耳机 */}
+            {/* 中央微凸毛玻璃白圈底座 + 蓝紫粉渐变圆球 / 播放中切换为顺时针旋转的歌曲封面图 */}
             <Link
               href="/music"
-              aria-label="听歌"
-              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[54%] active:scale-95"
+              aria-label={musicPlaying && musicCurrent ? `正在播放：${musicCurrent.name}` : '听歌'}
+              className="absolute left-1/2 top-[-10px] -translate-x-1/2 active:scale-95"
             >
-              <span
-                className={cn(
-                  'relative flex h-[52px] w-[52px] items-center justify-center rounded-full text-white ring-[3px] ring-white/95 dark:ring-[#0d1526]',
-                  'bg-[linear-gradient(135deg,#6f4cf6_0%,#b03bf0_48%,#ff3d92_100%)]',
-                  'shadow-[0_6px_18px_rgba(168,60,235,0.38)] transition-transform',
-                  pathname === '/music' && 'scale-105 shadow-[0_8px_22px_rgba(168,60,235,0.52)]'
-                )}
-              >
-                {pathname === '/music' && (
+              <span className="relative flex h-[58px] w-[58px] items-center justify-center rounded-full bg-white/90 shadow-[0_-2px_12px_rgba(60,40,110,0.08)] backdrop-blur-xl dark:bg-[#0d1526]/95">
+                {musicPlaying && (
                   <span
-                    className="pointer-events-none absolute -inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,47,142,0.45),rgba(169,45,240,0.28)_55%,rgba(169,45,240,0)_72%)] blur-md"
+                    className="music-orb-glow pointer-events-none absolute -inset-1 rounded-full blur-[5px]"
                     aria-hidden
                   />
                 )}
-                <NavSolidIcon name="headphone" variant="black" className="relative h-[25px] w-[25px] text-white" />
+                {musicPlaying && musicCurrent ? (
+                  <span className="relative h-[48px] w-[48px] overflow-hidden rounded-full bg-[#1a1230] shadow-[0_6px_18px_rgba(164,60,244,0.42)] ring-2 ring-white/85 dark:ring-white/20">
+                    <span className="animate-disc block h-full w-full">
+                      {musicCurrent.cover ? (
+                        <SmartImage
+                          url={musicCurrent.cover}
+                          mode="direct"
+                          alt={musicCurrent.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <CoverArt seed={musicCurrent.album || musicCurrent.name} className="h-full w-full" />
+                      )}
+                    </span>
+                  </span>
+                ) : (
+                  <span
+                    className={cn(
+                      'relative flex h-[48px] w-[48px] items-center justify-center rounded-full text-white',
+                      'bg-[linear-gradient(135deg,#5b6cf9_0%,#a43cf4_48%,#ff4d8d_100%)]',
+                      'shadow-[0_6px_18px_rgba(164,60,244,0.38)] transition-transform',
+                      pathname === '/music' && 'scale-105 shadow-[0_8px_22px_rgba(164,60,244,0.52)]'
+                    )}
+                  >
+                    {pathname === '/music' && (
+                      <span
+                        className="pointer-events-none absolute -inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,77,141,0.45),rgba(164,60,244,0.28)_55%,rgba(164,60,244,0)_72%)] blur-md"
+                        aria-hidden
+                      />
+                    )}
+                    <NavSolidIcon name="headphone" variant="black" className="relative h-[23px] w-[23px] text-white" />
+                  </span>
+                )}
               </span>
             </Link>
           </div>

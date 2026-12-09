@@ -385,10 +385,10 @@ export function NavSolidIcon({
         </g>
       )}
       {name === 'headphone' && (
-        <g fill="none" stroke={fill} strokeWidth="2.35" strokeLinecap="round">
-          <path d="M4.3 14.3v-1.8a7.7 7.7 0 0 1 15.4 0v1.8" />
-          <rect x="2.8" y="13" width="4.3" height="6.8" rx="2.15" fill={fill} stroke="none" />
-          <rect x="16.9" y="13" width="4.3" height="6.8" rx="2.15" fill={fill} stroke="none" />
+        <g fill="none" stroke={fill} strokeWidth="2.3" strokeLinecap="round">
+          <path d="M5.2 14v-1.8a6.8 6.8 0 0 1 13.6 0V14" />
+          <rect x="3.5" y="12.8" width="4.1" height="6.6" rx="2.05" fill={fill} stroke="none" />
+          <rect x="16.4" y="12.8" width="4.1" height="6.6" rx="2.05" fill={fill} stroke="none" />
         </g>
       )}
       {name === 'music' && (

@@ -46,6 +46,7 @@ interface MusicStore {
   openPlaylist: (id: string) => void;
   closePlaylist: () => void;
   clearError: () => void;
+  stop: () => void;
   onEnded: () => void;
 }
 
@@ -326,6 +327,30 @@ export const useMusicPlayer = create<MusicStore>()(
       openPlaylist: (id) => set({ playlistOpen: id }),
       closePlaylist: () => set({ playlistOpen: null }),
       clearError: () => set({ error: null }),
+
+      stop: () => {
+        resolveSeq += 1;
+        if (audio) {
+          audio.pause();
+          try {
+            audio.currentTime = 0;
+          } catch {
+            /* ignore */
+          }
+          audio.removeAttribute('src');
+          audio.load();
+        }
+        set({
+          current: null,
+          playing: false,
+          loading: false,
+          trial: false,
+          error: null,
+          progress: 0,
+          duration: 0,
+          fullOpen: false,
+        });
+      },
 
       onEnded: () => {
         const { repeat } = get();
