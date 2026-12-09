@@ -167,17 +167,27 @@ function DoubanView({
         // 取前 10。上游没有精确上映日期字段，用「今年 + 中国大陆/香港/台湾 + 热门榜」锁定新片，
         // 再按评分从高到低排序，避免混进经典老片。
         const now = new Date();
-        const thisYear = String(now.getFullYear());
-        const recentFilters = { country: 'CN_HK_TW', yearRange: thisYear, genre: '', sort: 'T' };
+        // 注意：豆瓣的 yearRange 必须写成区间（"2025,2026"）才生效，单个年份会被忽略并退回全量老片
+        const recentFilters = {
+          country: 'CN_HK_TW',
+          yearRange: `${now.getFullYear() - 1},${now.getFullYear()}`,
+          genre: '',
+          sort: 'T',
+        };
+        // 用「华语」「国产剧」两个标签把非中国地区作品挡在外面（「热门」标签会混进海外片）
         const [movies, tvs] = await Promise.all([
-          api.douban('movie', '热门', 0, 30, signal, recentFilters),
-          api.douban('tv', '热门', 0, 30, signal, recentFilters),
+          api.douban('movie', '华语', 0, 30, signal, recentFilters),
+          api.douban('tv', '国产剧', 0, 30, signal, recentFilters),
         ]);
         const merged = interleaveDoubanItems(movies.items, tvs.items);
-        const rated = merged
+        // 豆瓣的 yearRange 对老片并不严格，subject id 是自增的：
+        // 3600 万以上基本是近两年新建条目，用它把《武林外传》这类经典老剧挡掉。
+        const fresh = merged.filter((item) => Number(item.id) >= 36_000_000);
+        const pool2 = fresh.length >= 6 ? fresh : merged;
+        const rated = pool2
           .filter((item) => Number(item.rating) > 0)
           .sort((a, b) => Number(b.rating) - Number(a.rating));
-        return { items: (rated.length ? rated : merged).slice(0, 10) };
+        return { items: (rated.length ? rated : pool2).slice(0, 10) };
       }
       if (type === 'short' && !hasExplicitFilter) {
         const res = await api.shortDrama(shortSources, '热门', 1, yellowFilter, signal);
@@ -254,7 +264,7 @@ function DoubanView({
               ? ANIME_TAGS
               : VARIETY_TAGS;
   const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
-  const carouselItems = useMemo(() => (carouselQuery.data?.items ?? []).slice(0, 8), [carouselQuery.data]);
+  const carouselItems = useMemo(() => (carouselQuery.data?.items ?? []).slice(0, 10), [carouselQuery.data]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
 
   useEffect(() => {

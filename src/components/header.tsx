@@ -301,16 +301,6 @@ export function Header({
             )}
             {isTv ? (
               <>
-                <Link
-                  href="/music"
-                  className={cn(
-                    'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors',
-                    pathname === '/music' ? 'bg-accent text-on-accent' : 'bg-chip text-content hover:bg-hover'
-                  )}
-                >
-                  <Icon name="music" className="w-4 h-4" />
-                  音乐
-                </Link>
                 <button
                   type="button"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-chip text-sm font-medium text-content hover:bg-hover transition-colors"
@@ -338,19 +328,6 @@ export function Header({
               </>
             ) : (
               <>
-                <Link
-                  href="/music"
-                  aria-label="音乐"
-                  title="音乐"
-                  className={cn(
-                    'p-2 rounded-md transition-colors',
-                    pathname === '/music'
-                      ? 'text-accent'
-                      : 'text-muted hover:text-content hover:bg-hover'
-                  )}
-                >
-                  <Icon name="music" />
-                </Link>
                 <IconButton label="观看历史" transparentHome={transparentHome} onClick={() => setHistoryOpen(true)}>
                   <Icon name="clock" />
                 </IconButton>
@@ -373,9 +350,7 @@ export function Header({
           aria-label="底部导航"
           className={cn(
             'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur pb-[env(safe-area-inset-bottom)]',
-            pathname === '/music'
-              ? 'bg-[#2c1f17]/94 border-white/10'
-              : transparentHome ||
+            transparentHome ||
                   pathname === '/history' ||
                   pathname === '/downloads' ||
                   pathname === '/settings'
@@ -383,19 +358,15 @@ export function Header({
                 : 'bg-surface/95 border-line'
           )}
         >
-          <div className="grid grid-cols-5 h-14">
+          <div className="grid grid-cols-4 h-14">
             <Link
               href="/"
               aria-label="首页"
               className="flex items-center justify-center transition-transform active:scale-95"
             >
               <LogoMark
-                variant={pathname === '/' || pathname === '/music' ? 'color' : 'black'}
-                className={cn(
-                  'w-7 h-7',
-                  pathname !== '/' && pathname !== '/music' && 'text-black dark:text-neutral-200',
-                  pathname === '/music' && 'text-white/90'
-                )}
+                variant={pathname === '/' ? 'color' : 'black'}
+                className={cn('w-7 h-7', pathname !== '/' && 'text-black dark:text-neutral-200')}
               />
             </Link>
             <BottomTabLink
@@ -403,15 +374,12 @@ export function Header({
               active={pathname === '/history'}
               icon="clock"
               label="历史"
-              onDark={pathname === '/music'}
             />
-            <MusicTabLink active={pathname === '/music'} />
             <BottomTabLink
               href="/downloads"
               active={pathname === '/downloads'}
               icon="download"
               label="下载"
-              onDark={pathname === '/music'}
             />
             <BottomTabLink href="/settings" active={pathname === '/settings'} icon="gear" label="设置" />
           </div>
@@ -481,24 +449,4 @@ function BottomTabLink({
   );
 }
 
-/** 中间突出的音乐 Tab：渐变圆钮 + 旋转光晕，做成导航视觉焦点 */
-function MusicTabLink({ active }: { active: boolean }) {
-  return (
-    <Link href="/music" aria-label="音乐" className="relative flex items-center justify-center">
-      <span className="pointer-events-none absolute -top-4 h-12 w-12">
-        <span aria-hidden className="music-orb-glow absolute inset-0 rounded-full blur-md" />
-        <span
-          className={cn(
-            'absolute inset-[3px] grid place-items-center rounded-full text-white shadow-[0_8px_20px_-6px_rgba(139,96,255,0.85)] transition-transform active:scale-95',
-            active && 'scale-105 ring-2 ring-white/80 dark:ring-white/40'
-          )}
-          style={{
-            background: 'linear-gradient(135deg,#20d6a4 0%,#3a86ff 38%,#8b5cf6 68%,#f04a85 100%)',
-          }}
-        >
-          <NavSolidIcon name="music" className="w-6 h-6 text-white" />
-        </span>
-      </span>
-    </Link>
-  );
-}
+
