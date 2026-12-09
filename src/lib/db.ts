@@ -75,6 +75,8 @@ export interface DownloadTaskEntry {
   savedToDisk?: boolean;
   finished: number;
   total: number;
+  /** finished/total 的单位：'byte' 表示按字节统计（服务器中转的整集下载），缺省按分片 */
+  unit?: 'byte' | 'segment';
   errorNum: number;
   createdAt: number;
   updatedAt: number;

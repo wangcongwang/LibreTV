@@ -16,6 +16,7 @@ import { attachVolumeBoost, type VolumeBoostHandle } from '@/lib/volume-boost';
 import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar';
 import { loadCacheSettings } from '@/lib/video-cache';
 import { clearNowPlaying, setNowPlaying, setPlaybackState, setPositionState } from '@/lib/media-session';
+import { installNativeMediaControl, registerNativeMediaHandler } from '@/lib/native-media';
 import { formatTime } from '@/lib/utils';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import {
@@ -631,6 +632,35 @@ export function PlayerShell({
     });
     artRef.current = art;
     art.video?.setAttribute('x-webkit-airplay', 'allow');
+    // 原生通知栏按钮：视频页接管，避免和背景音乐抢
+    installNativeMediaControl();
+    const unregisterNativeMedia = registerNativeMediaHandler((action) => {
+      if (!art.video) return false;
+      if (action === 'play') {
+        void art.play?.();
+        return true;
+      }
+      if (action === 'pause') {
+        art.pause?.();
+        return true;
+      }
+      if (action === 'stop') {
+        art.pause?.();
+        return true;
+      }
+      if (action.startsWith('seek:')) {
+        const ms = Number(action.slice(5));
+        if (Number.isFinite(ms) && ms >= 0 && Number.isFinite(art.duration)) {
+          try {
+            art.currentTime = Math.min(ms / 1000, art.duration);
+          } catch {
+            /* 忽略 */
+          }
+        }
+        return true;
+      }
+      return false;
+    });
     // 面板挂进播放器根节点：根节点进入系统全屏后，portal 内容才会一起显示
     setCastTarget((art.template?.$player as HTMLElement | undefined) ?? containerRef.current);
 
@@ -1022,6 +1052,7 @@ export function PlayerShell({
     document.addEventListener('visibilitychange', saveOnHide);
 
     return () => {
+      unregisterNativeMedia();
       // 卸载前刷一次最终进度，避免丢失最后几秒。
       // 已自然播完的集数不回写，避免覆盖 onEnded 里清除的「已看完」记录
       if (!endedRef.current) {

@@ -11,6 +11,7 @@ import android.app.Service;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -130,6 +131,28 @@ public class MainActivity extends Activity {
     private static final String castProxyToken = UUID.randomUUID().toString().replace("-", "");
     private static final ExecutorService castProxyExecutor = Executors.newCachedThreadPool();
 
+    // —— 系统「正在播放」（通知栏 / 控制中心 / 锁屏）：网页把曲目信息推过来，由原生 MediaSession 渲染 ——
+    private static final String NP_CHANNEL_ID = "libretv_nowplaying";
+    private static final int NP_NOTIFY_ID = 2001;
+    private MediaSession npSession;
+    private NotificationManager npNm;
+    private String npTitle = "";
+    private String npArtist = "";
+    private String npArtworkUrl = "";
+    private Bitmap npArtwork;
+    private boolean npPlaying = false;
+    private long npPosition = 0L;
+    private long npDuration = 0L;
+    private boolean npPermissionAsked = false;
+    private final android.content.BroadcastReceiver npActionReceiver = new android.content.BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            String action = intent.getStringExtra("action");
+            if (action != null) callWebMedia(action);
+        }
+    };
+
     private static class Device {
         String id;
         String name;
@@ -228,10 +251,224 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** 网页 → 原生：更新「正在播放」 */
+    private class LibreMediaBridge {
+        @JavascriptInterface
+        public void update(String title, String artist, String artwork, boolean playing, long positionMs, long durationMs) {
+            runOnUiThread(() -> applyNowPlaying(title, artist, artwork, playing, positionMs, durationMs));
+        }
+
+        @JavascriptInterface
+        public void clear() {
+            runOnUiThread(MainActivity.this::clearNowPlaying);
+        }
+    }
+
+    private void callWebMedia(String action) {
+        if (web == null || action == null) return;
+        web.evaluateJavascript("window.__libreMediaControl&&window.__libreMediaControl('" + action + "')", null);
+    }
+
+    private void ensureNowPlayingChannel() {
+        if (npNm == null) npNm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && npNm != null
+                && npNm.getNotificationChannel(NP_CHANNEL_ID) == null) {
+            NotificationChannel channel = new NotificationChannel(
+                    NP_CHANNEL_ID, "正在播放", NotificationManager.IMPORTANCE_LOW);
+            channel.setShowBadge(false);
+            channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+            npNm.createNotificationChannel(channel);
+        }
+    }
+
+    private void ensureNowPlayingSession() {
+        if (npSession != null) return;
+        npSession = new MediaSession(this, "LibreTV-NowPlaying");
+        npSession.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS | MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS);
+        npSession.setCallback(new MediaSession.Callback() {
+            @Override
+            public void onPlay() {
+                callWebMedia("play");
+            }
+
+            @Override
+            public void onPause() {
+                callWebMedia("pause");
+            }
+
+            @Override
+            public void onSkipToNext() {
+                callWebMedia("next");
+            }
+
+            @Override
+            public void onSkipToPrevious() {
+                callWebMedia("prev");
+            }
+
+            @Override
+            public void onStop() {
+                callWebMedia("stop");
+            }
+
+            @Override
+            public void onSeekTo(long pos) {
+                if (web != null) {
+                    web.evaluateJavascript("window.__libreMediaControl&&window.__libreMediaControl('seek:" + pos + "')", null);
+                }
+            }
+        });
+        npSession.setActive(true);
+    }
+
+    private void loadNowPlayingArtwork(String url) {
+        if (url == null || url.isEmpty()) return;
+        castProxyExecutor.submit(() -> {
+            try {
+                HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(6000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                InputStream in = conn.getInputStream();
+                Bitmap bmp = BitmapFactory.decodeStream(in);
+                in.close();
+                conn.disconnect();
+                if (bmp != null) {
+                    runOnUiThread(() -> {
+                        npArtwork = bmp;
+                        pushNowPlayingState();
+                    });
+                }
+            } catch (Throwable ignored) {
+            }
+        });
+    }
+
+    private void applyNowPlaying(String title, String artist, String artwork, boolean playing, long positionMs, long durationMs) {
+        if (title == null || title.trim().isEmpty()) {
+            clearNowPlaying();
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !npPermissionAsked
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED) {
+            npPermissionAsked = true;
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1002);
+        }
+        ensureNowPlayingChannel();
+        ensureNowPlayingSession();
+        npTitle = title;
+        npArtist = artist == null ? "" : artist;
+        npPlaying = playing;
+        npPosition = Math.max(0L, positionMs);
+        npDuration = Math.max(0L, durationMs);
+        if (artwork != null && !artwork.isEmpty() && !artwork.equals(npArtworkUrl)) {
+            npArtworkUrl = artwork;
+            npArtwork = null;
+            loadNowPlayingArtwork(artwork);
+        }
+        pushNowPlayingState();
+    }
+
+    private void pushNowPlayingState() {
+        if (npSession == null || npNm == null) return;
+        try {
+            MediaMetadata.Builder meta = new MediaMetadata.Builder()
+                    .putString(MediaMetadata.METADATA_KEY_TITLE, npTitle)
+                    .putString(MediaMetadata.METADATA_KEY_ARTIST, npArtist)
+                    .putString(MediaMetadata.METADATA_KEY_ALBUM, "影小集");
+            if (npDuration > 0) meta.putLong(MediaMetadata.METADATA_KEY_DURATION, npDuration);
+            if (npArtwork != null) meta.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, npArtwork);
+            npSession.setMetadata(meta.build());
+
+            long actions = PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE
+                    | PlaybackState.ACTION_PLAY_PAUSE | PlaybackState.ACTION_SKIP_TO_NEXT
+                    | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO
+                    | PlaybackState.ACTION_STOP;
+            PlaybackState.Builder state = new PlaybackState.Builder()
+                    .setActions(actions)
+                    .setState(npPlaying ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, npPosition, 1f);
+            npSession.setPlaybackState(state.build());
+
+            Intent open = new Intent(this, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            int piFlags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                    ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                    : PendingIntent.FLAG_UPDATE_CURRENT;
+            PendingIntent content = PendingIntent.getActivity(this, 0, open, piFlags);
+
+            Notification.Builder nb = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    ? new Notification.Builder(this, NP_CHANNEL_ID)
+                    : new Notification.Builder(this);
+            nb.setContentTitle(npTitle)
+                    .setContentText(npArtist)
+                    .setSmallIcon(npPlaying ? android.R.drawable.ic_media_play : android.R.drawable.ic_media_pause)
+                    .setContentIntent(content)
+                    .setOngoing(npPlaying)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setCategory(Notification.CATEGORY_TRANSPORT);
+            if (npArtwork != null) nb.setLargeIcon(npArtwork);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                nb.setStyle(new Notification.MediaStyle()
+                        .setMediaSession(npSession.getSessionToken())
+                        .setShowActionsInCompactView(0, 1, 2));
+            }
+            nb.addAction(mediaAction(android.R.drawable.ic_media_previous, "上一首", "prev", 11));
+            nb.addAction(npPlaying
+                    ? mediaAction(android.R.drawable.ic_media_pause, "暂停", "pause", 12)
+                    : mediaAction(android.R.drawable.ic_media_play, "播放", "play", 13));
+            nb.addAction(mediaAction(android.R.drawable.ic_media_next, "下一首", "next", 14));
+            npNm.notify(NP_NOTIFY_ID, nb.build());
+        } catch (Throwable e) {
+            Log.w(TAG, "更新通知栏失败: " + e.getMessage());
+        }
+    }
+
+    private Notification.Action mediaAction(int icon, String title, String action, int code) {
+        Intent intent = new Intent(getPackageName() + ".MEDIA_ACTION");
+        intent.setPackage(getPackageName());
+        intent.putExtra("action", action);
+        int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                : PendingIntent.FLAG_UPDATE_CURRENT;
+        PendingIntent pi = PendingIntent.getBroadcast(this, code, intent, flags);
+        return new Notification.Action.Builder(icon, title, pi).build();
+    }
+
+    private void clearNowPlaying() {
+        try {
+            if (npNm != null) npNm.cancel(NP_NOTIFY_ID);
+            if (npSession != null) {
+                npSession.setPlaybackState(new PlaybackState.Builder()
+                        .setState(PlaybackState.STATE_NONE, 0L, 1f).build());
+                npSession.setMetadata(null);
+                npSession.setActive(false);
+            }
+        } catch (Throwable ignored) {
+        }
+        npArtwork = null;
+        npArtworkUrl = "";
+        npTitle = "";
+        npArtist = "";
+        npPlaying = false;
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         isTvDevice = getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        try {
+            IntentFilter mediaFilter = new IntentFilter(getPackageName() + ".MEDIA_ACTION");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(npActionReceiver, mediaFilter, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(npActionReceiver, mediaFilter);
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "注册媒体按钮接收器失败: " + e.getMessage());
+        }
         if (!isTvDevice) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         }
@@ -264,6 +501,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(web);
         web.addJavascriptInterface(new LibreCastBridge(), "LibreCast");
+        web.addJavascriptInterface(new LibreMediaBridge(), "LibreMedia");
 
         // 启动过渡遮罩：与桌面图标同色系深海蓝渐变，与图标融为一体
         FrameLayout splash = new FrameLayout(this);
@@ -2006,6 +2244,16 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        try {
+            unregisterReceiver(npActionReceiver);
+        } catch (Throwable ignored) { }
+        try {
+            if (npSession != null) {
+                npSession.setActive(false);
+                npSession.release();
+                npSession = null;
+            }
+        } catch (Throwable ignored) { }
         if (web != null) {
             try {
                 if (root != null) root.removeView(web);

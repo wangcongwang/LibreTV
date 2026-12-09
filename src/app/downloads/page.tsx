@@ -13,7 +13,7 @@ import { CoverArt } from '@/components/music/cover-art';
 import { SmartImage } from '@/components/smart-image';
 import { TrackActionSheet } from '@/components/music/track-action-sheet';
 import { resolveSource, useAppStore } from '@/lib/store';
-import { buildWatchUrl, cn } from '@/lib/utils';
+import { buildWatchUrl, cn, formatBytes } from '@/lib/utils';
 
 type CategoryKey = 'all' | 'video' | 'music' | 'drama';
 
@@ -190,6 +190,8 @@ export default function DownloadsPage() {
           {shown.map((t) => {
             const cat = classifyTask(t);
             const pct = t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : 0;
+            const byBytes = t.unit === 'byte';
+            const sizeKnown = t.total > 0;
             const track = cat === 'music' ? resolveTrackForTask(t) : null;
             const matchedHistory =
               cat !== 'music'
@@ -293,7 +295,13 @@ export default function DownloadsPage() {
                   <p className="mt-0.5 truncate text-[11.5px] text-neutral-400">
                     {track
                       ? `${track.artist} · ${t.format.toUpperCase()}`
-                      : `${t.format.toUpperCase()} · ${t.total > 0 ? `${t.total} 分片` : '离线缓存'}`}
+                      : `${t.format.toUpperCase()} · ${
+                          t.total > 0
+                            ? t.unit === 'byte'
+                              ? formatBytes(t.total)
+                              : `${t.total} 分片`
+                            : '离线缓存'
+                        }`}
                   </p>
                   <div className="mt-1 flex items-center gap-1.5">
                     {t.status === 'completed' ? (
@@ -304,8 +312,10 @@ export default function DownloadsPage() {
                       <span className="text-[11px] font-medium text-rose-500">下载失败</span>
                     ) : (
                       <span className="text-[11px] font-medium text-[#6366f1] dark:text-[#a5b4fc]">
-                        {t.status === 'paused' ? '已暂停' : t.status === 'waiting' ? '排队中' : '正在下载'} {pct}%
-                        {t.total > 0 ? ` · ${t.finished}/${t.total}` : ''}
+                        {t.status === 'paused' ? '已暂停' : t.status === 'waiting' ? '排队中' : '正在下载'}
+                        {byBytes
+                          ? ` ${formatBytes(t.finished)}${sizeKnown ? ` / ${formatBytes(t.total)}（${pct}%）` : ''}`
+                          : ` ${pct}%${sizeKnown ? ` · ${t.finished}/${t.total}` : ''}`}
                       </span>
                     )}
                   </div>

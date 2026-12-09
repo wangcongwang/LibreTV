@@ -13,6 +13,47 @@ export interface NowPlayingMeta {
   artwork?: string;
 }
 
+interface NativeMediaBridge {
+  update(title: string, artist: string, artwork: string, playing: boolean, positionMs: number, durationMs: number): void;
+  clear(): void;
+}
+
+function nativeBridge(): NativeMediaBridge | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as unknown as { LibreMedia?: NativeMediaBridge }).LibreMedia;
+}
+
+/** 当前曲目与播放状态：原生通知栏需要 title/artist/封面/进度一整套，缺一项就出不来卡片 */
+let currentMeta: NowPlayingMeta | null = null;
+let currentPlaying = false;
+let currentPosition = 0;
+let currentDuration = 0;
+let lastNativePushAt = 0;
+
+/**
+ * 同步给 Android 壳的原生「正在播放」。
+ * 进度每秒都在变，但通知栏不需要这么勤：位置更新最多 1 秒推一次，标题/状态变化立即推。
+ */
+function pushNative(force: boolean): void {
+  const bridge = nativeBridge();
+  if (!bridge || !currentMeta) return;
+  const now = Date.now();
+  if (!force && now - lastNativePushAt < 1000) return;
+  lastNativePushAt = now;
+  try {
+    bridge.update(
+      currentMeta.title,
+      currentMeta.artist || '',
+      absolutize(currentMeta.artwork) || '',
+      currentPlaying,
+      Math.round(currentPosition * 1000),
+      Math.round((Number.isFinite(currentDuration) ? currentDuration : 0) * 1000)
+    );
+  } catch {
+    /* 桥接异常（老版本壳）直接忽略 */
+  }
+}
+
 function absolutize(src?: string): string | undefined {
   if (!src) return undefined;
   try {
@@ -27,6 +68,8 @@ export function mediaSessionAvailable(): boolean {
 }
 
 export function setNowPlaying(meta: NowPlayingMeta): void {
+  currentMeta = meta;
+  pushNative(true);
   if (!mediaSessionAvailable()) return;
   try {
     const art = absolutize(meta.artwork);
@@ -51,6 +94,13 @@ export function setNowPlaying(meta: NowPlayingMeta): void {
 }
 
 export function setPlaybackState(state: 'playing' | 'paused' | 'none'): void {
+  currentPlaying = state === 'playing';
+  if (state === 'none') {
+    currentMeta = null;
+    nativeBridge()?.clear();
+  } else {
+    pushNative(true);
+  }
   if (!mediaSessionAvailable()) return;
   try {
     navigator.mediaSession.playbackState = state;
@@ -61,6 +111,9 @@ export function setPlaybackState(state: 'playing' | 'paused' | 'none'): void {
 
 /** 同步进度：iOS 锁屏进度条与灵动岛的进度都来自这里 */
 export function setPositionState(duration: number, position: number, rate = 1): void {
+  currentDuration = duration;
+  currentPosition = position;
+  pushNative(false);
   if (!mediaSessionAvailable()) return;
   const ms = navigator.mediaSession;
   if (typeof ms.setPositionState !== 'function') return;
@@ -77,6 +130,9 @@ export function setPositionState(duration: number, position: number, rate = 1): 
 }
 
 export function clearNowPlaying(): void {
+  currentMeta = null;
+  currentPlaying = false;
+  nativeBridge()?.clear();
   if (!mediaSessionAvailable()) return;
   try {
     navigator.mediaSession.metadata = null;

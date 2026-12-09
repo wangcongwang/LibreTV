@@ -22,6 +22,7 @@ import {
   type SaveTarget,
 } from '@/lib/download-saver';
 import { buildServerDownloadUrl } from '@/lib/server-download';
+import { formatBytes } from '@/lib/utils';
 
 /**
  * 全局下载管理器（UI 采用本站 Drawer 模式）：
@@ -75,6 +76,11 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
    * 页面刷新后 Blob 随之丢失，此时「保存到设备」降级为「重新下载」。
    */
   const savedTargets = useRef(new Map<string, SaveTarget>());
+  /**
+   * 非安全上下文（http://IP:端口）下的整集下载：Cache Storage 与 FS Access 都不可用，
+   * 由服务端中转、前端自己读流统计字节，下完再交给浏览器保存。这里存暂停/取消句柄。
+   */
+  const relayJobs = useRef(new Map<string, { abort: AbortController; paused: boolean; resume: () => void }>());
 
   const refresh = useCallback(() => {
     void db.downloads.orderBy('createdAt').reverse().toArray().then((list) => {
@@ -92,6 +98,73 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   const releaseTarget = useCallback(async (taskId: string, active?: SaveTarget) => {
     await targets.current.discard(taskId, active);
   }, []);
+
+  // —— 无 Cache Storage 时的整集下载：走服务器中转，边读流边报进度 ——
+  const startRelayJob = useCallback(
+    async (entry: DownloadTaskEntry) => {
+      if (relayJobs.current.has(entry.id)) return;
+      const job = { abort: new AbortController(), paused: false, resume: () => {} };
+      relayJobs.current.set(entry.id, job);
+      await updateEntry(entry.id, { status: 'downloading', finished: 0, total: 0, unit: 'byte' });
+      try {
+        const link = buildServerDownloadUrl(entry.url, entry.title);
+        const res = await fetch(link, { signal: job.abort.signal });
+        if (!res.ok) throw new Error(`服务器返回 ${res.status}`);
+        const ctype = (res.headers.get('content-type') || '').toLowerCase();
+        if (ctype.includes('application/json')) throw new Error('源站解析失败，换个片源再试');
+        if (!res.body) throw new Error('浏览器不支持流式下载');
+        const totalHeader = Number(res.headers.get('content-length') || 0);
+        const reader = res.body.getReader();
+        const parts: BlobPart[] = [];
+        let received = 0;
+        let lastAt = 0;
+        for (;;) {
+          if (job.abort.signal.aborted) throw new DOMException('已取消', 'AbortError');
+          // 暂停：停在这里 await，读取器不再拉流，服务端随之被背压挂住
+          if (job.paused) await new Promise<void>((resolve) => { job.resume = resolve; });
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            parts.push(value);
+            received += value.byteLength;
+          }
+          const now = Date.now();
+          if (now - lastAt >= 500) {
+            lastAt = now;
+            setTasks((prev) => prev.map((t) => (t.id === entry.id ? { ...t, status: 'downloading', finished: received, total: totalHeader, unit: 'byte' } : t)));
+            void db.downloads.update(entry.id, { status: 'downloading', finished: received, total: totalHeader, unit: 'byte', updatedAt: now });
+          }
+        }
+        if (received === 0) throw new Error('没拿到任何数据');
+        // 中转整集先在内存里聚合，超过 900MB 有 OOM 风险，直接判失败提示换源
+        if (received > 900 * 1024 * 1024) throw new Error('文件超过 900MB，内存装不下，请改用其他方式保存');
+        const mime = entry.format === 'MP3' ? 'audio/mpeg' : entry.format === 'TS' ? 'video/mp2t' : 'video/mp4';
+        const blob = new Blob(parts, { type: mime });
+        const objectUrl = URL.createObjectURL(blob);
+        triggerBrowserDownload(objectUrl, `${entry.title}.${entry.format.toLowerCase()}`);
+        // 交给浏览器后立刻 revoke 会让部分内核拿不到数据，留一分钟
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+        await updateEntry(entry.id, {
+          status: 'completed',
+          savedToDisk: true,
+          finished: received,
+          total: totalHeader || received,
+          unit: 'byte',
+        });
+        toast(`《${entry.title}》下载完成，浏览器正在保存（${formatBytes(received)}）`, 'success');
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          // 取消由 onCancel 负责删记录，这里保持安静
+        } else {
+          await updateEntry(entry.id, { status: 'error' });
+          toast(`《${entry.title}》下载失败：${err instanceof Error ? err.message : '未知错误'}`, 'error');
+        }
+      } finally {
+        relayJobs.current.delete(entry.id);
+      }
+    },
+    [toast, updateEntry]
+  );
 
   // —— 任务启动：取回排队时选好的目标 → runDownloadJob ——
   const startTask = useCallback(
@@ -216,18 +289,19 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           format,
           pic: detail.pic,
           watchUrl: detail.watchUrl,
-          status: 'completed',
-          savedToDisk: true,
-          finished: 1,
-          total: 1,
+          // 先落一条「下载中」，真实进度由 startRelayJob 边读流边写，不再一上来就报完成
+          status: 'downloading',
+          savedToDisk: false,
+          finished: 0,
+          total: 0,
+          unit: 'byte',
           errorNum: 0,
           createdAt: now,
           updatedAt: now,
         };
         void db.downloads.put(entry).then(() => refresh());
-        const link = buildServerDownloadUrl(detail.url, detail.title);
-        triggerBrowserDownload(link, `${detail.title}.${format.toLowerCase()}`);
-        toast(`《${detail.title}》已加入下载列表并开始保存`, 'success');
+        toast(`《${detail.title}》开始下载，进度见下载列表`, 'info');
+        void startRelayJob(entry);
         return;
       }
       void (async () => {
@@ -268,7 +342,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     return () => {
       window.removeEventListener(ADD_TASK_EVENT, onAdd);
     };
-  }, [refresh, scheduleNext, toast]);
+  }, [refresh, scheduleNext, startRelayJob, toast]);
 
   // 抽屉打开时：刷新保存能力与任务列表，并启动排队中的任务
   useEffect(() => {
@@ -280,6 +354,18 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   }, [isOpen, refresh, scheduleNext]);
 
   const onPauseResume = async (entry: DownloadTaskEntry) => {
+    const relay = relayJobs.current.get(entry.id);
+    if (relay) {
+      if (relay.paused) {
+        relay.paused = false;
+        relay.resume();
+        await updateEntry(entry.id, { status: 'downloading' });
+      } else {
+        relay.paused = true;
+        await updateEntry(entry.id, { status: 'paused' });
+      }
+      return;
+    }
     const handle = running.current.get(entry.id);
     if (handle && entry.status === 'downloading') {
       handle.pause.pause();
@@ -321,10 +407,9 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   /** Blob 随页面刷新丢失（内存产物不入库）：在手势内重选保存位置后整集重下 */
   const onRedownload = async (entry: DownloadTaskEntry) => {
     if (!supportsChunkCache()) {
-      const link = buildServerDownloadUrl(entry.url, entry.title);
-      triggerBrowserDownload(link, `${entry.title}.${entry.format.toLowerCase()}`);
-      await updateEntry(entry.id, { status: 'completed', savedToDisk: true, finished: 1, total: 1 });
-      toast(`已再次发起《${entry.title}》保存`, 'info');
+      await updateEntry(entry.id, { status: 'downloading', savedToDisk: false, finished: 0, total: 0, unit: 'byte' });
+      void startRelayJob(entry);
+      toast(`《${entry.title}》重新开始下载`, 'info');
       return;
     }
     try {
@@ -342,6 +427,11 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   };
 
   const onCancel = async (entry: DownloadTaskEntry) => {
+    const relay = relayJobs.current.get(entry.id);
+    if (relay) {
+      relay.abort.abort();
+      relayJobs.current.delete(entry.id);
+    }
     const handle = running.current.get(entry.id);
     if (handle) {
       handle.abort.abort();
@@ -413,7 +503,13 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
                 <p className="text-sm text-content truncate">{t.title}</p>
                 <p className="text-xs text-faint">
                   {t.format.toUpperCase()} · {entryLabel(t)}
-                  {t.status === 'downloading' && t.total > 0 ? ` · ${t.finished}/${t.total} 分片` : ''}
+                  {t.status === 'downloading'
+                    ? t.unit === 'byte'
+                      ? ` · ${formatBytes(t.finished)}${t.total > 0 ? `/${formatBytes(t.total)}` : ''}`
+                      : t.total > 0
+                        ? ` · ${t.finished}/${t.total} 分片`
+                        : ''
+                    : ''}
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">

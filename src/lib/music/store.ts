@@ -12,6 +12,7 @@ import {
   setPlaybackState,
   setPositionState,
 } from '@/lib/media-session';
+import { installNativeMediaControl, registerNativeMediaHandler } from '@/lib/native-media';
 
 /**
  * 全站音乐播放器状态。
@@ -640,4 +641,42 @@ export const useMusicPlayer = create<MusicStore>()(
 export function hydrateMusicPlayer(): void {
   if (typeof window === 'undefined') return;
   void useMusicPlayer.persist.rehydrate();
+}
+
+/**
+ * 原生通知栏按钮（播放/暂停/上下首/进度）回到网页播放器。
+ * 只在有当前曲目时接管：视频页打开时会注册优先级更高的控制器。
+ */
+if (typeof window !== 'undefined') {
+  installNativeMediaControl();
+  registerNativeMediaHandler((action) => {
+    const state = useMusicPlayer.getState();
+    if (!state.current) return false;
+    if (action === 'play') {
+      if (!state.playing) state.toggle();
+      return true;
+    }
+    if (action === 'pause') {
+      if (state.playing) state.toggle();
+      return true;
+    }
+    if (action === 'next') {
+      state.next(false);
+      return true;
+    }
+    if (action === 'prev') {
+      state.prev();
+      return true;
+    }
+    if (action === 'stop') {
+      state.stop();
+      return true;
+    }
+    if (action.startsWith('seek:')) {
+      const ms = Number(action.slice(5));
+      if (Number.isFinite(ms) && ms >= 0) state.seek(ms / 1000);
+      return true;
+    }
+    return false;
+  });
 }
