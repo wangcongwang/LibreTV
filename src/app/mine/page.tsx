@@ -147,14 +147,10 @@ export default function MinePage() {
                 'flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-black/5',
                 i > 0 && 'border-t border-black/5 dark:border-line'
               );
-              return card.href ? (
+              return (
                 <Link key={card.id} href={card.href} className={cls}>
                   {inner}
                 </Link>
-              ) : (
-                <button key={card.id} type="button" onClick={card.action} className={cls}>
-                  {inner}
-                </button>
               );
             })}
           </div>

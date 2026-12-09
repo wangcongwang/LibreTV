@@ -925,6 +925,10 @@ function PosterTile({ item, onClick }: { item: DoubanItem; onClick: () => void }
           </span>
         )}
       </div>
+      {/* 片名单独一行：海报里的字太小，统一在卡片下方展示，避免看不清 */}
+      <span className="mt-1.5 block truncate px-0.5 text-left text-[12px] font-medium leading-tight text-neutral-800 dark:text-white/85">
+        {item.title}
+      </span>
     </button>
   );
 }
@@ -945,11 +949,9 @@ function LandscapeTile({ item, onClick }: { item: DoubanItem; onClick: () => voi
             className="h-full w-full object-cover"
           />
         )}
-        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_45%,rgba(0,0,0,0.45)_100%)]" />
-        <span className="absolute bottom-2 left-2 right-2 flex justify-center">
-          <span className="max-w-full truncate rounded-md bg-white/92 px-2 py-0.5 text-[11px] font-semibold text-neutral-900 shadow-sm backdrop-blur-sm dark:bg-black/75 dark:text-white">
-            {item.title}
-          </span>
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_42%,rgba(0,0,0,0.62)_100%)]" />
+        <span className="absolute bottom-2 left-2.5 right-2.5 truncate text-[12px] font-medium leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.5)]">
+          {item.title}
         </span>
       </div>
     </button>
@@ -966,12 +968,11 @@ function PosterRail({ items, onPick, expanded }: { items: DoubanItem[]; onPick: 
       </div>
     );
   }
+  // 默认两行：手机 3 列×2 行 = 6 个，sm 5 列×2 行 = 10 个，lg 6 列×2 行 = 12 个
   return (
-    <div className="-mx-3 flex gap-2.5 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:px-0">
+    <div className="grid grid-cols-3 gap-x-2.5 gap-y-3 sm:grid-cols-5 lg:grid-cols-6 [&>*:nth-child(n+7)]:hidden sm:[&>*:nth-child(n+11)]:hidden lg:[&>*:nth-child(n+13)]:hidden">
       {items.map((item) => (
-        <div key={item.id} className="w-[104px] shrink-0 sm:w-[126px]">
-          <PosterTile item={item} onClick={() => onPick(item.title)} />
-        </div>
+        <PosterTile key={item.id} item={item} onClick={() => onPick(item.title)} />
       ))}
     </div>
   );
@@ -996,12 +997,11 @@ function LandscapeRail({ items, onPick, expanded }: { items: DoubanItem[]; onPic
       </div>
     );
   }
+  // 默认两行：手机 2 列×2 行 = 4 个，sm 3 列×2 行 = 6 个
   return (
-    <div className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:px-0">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 [&>*:nth-child(n+5)]:hidden sm:[&>*:nth-child(n+7)]:hidden">
       {items.map((item) => (
-        <div key={item.id} className="w-[144px] shrink-0 sm:w-[176px]">
-          <LandscapeTile item={item} onClick={() => onPick(item.title)} />
-        </div>
+        <LandscapeTile key={item.id} item={item} onClick={() => onPick(item.title)} />
       ))}
     </div>
   );

@@ -58,7 +58,8 @@ export default function DramaPage() {
   const [remoteError, setRemoteError] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  // 三个列表默认全部展开，用户仍可点「收起」切回横滑
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ hot: true, rising: true, sweet: true });
 
   useEffect(() => {
     const onScroll = () => {

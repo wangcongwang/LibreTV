@@ -170,7 +170,7 @@ export interface DownloadJobOptions {
   taskId: string;
   url: string;
   title: string;
-  format: 'TS' | 'MP4';
+  format: 'TS' | 'MP4' | 'MP3';
   concurrency?: number;
   signal: AbortSignal;
   pause: PauseResumeController;
@@ -263,6 +263,17 @@ export async function runDownloadJob(opts: DownloadJobOptions): Promise<void> {
       message,
     });
   };
+
+  // —— 音频单文件（MP3）：无播放列表，直接取整段写入 ——
+  if (format === 'MP3') {
+    report(0, 1, 'downloading');
+    const res = await fetch(url, { signal: jobSignal });
+    if (!res.ok) throw new Error(`音频下载失败：HTTP ${res.status}`);
+    await target.write(new Uint8Array(await res.arrayBuffer()));
+    await target.close();
+    if (!jobSignal.aborted) report(1, 1, 'done');
+    return;
+  }
 
   // —— 解析（重试 2 次） ——
   // 代理模式：m3u8 经 /api/proxy 拉取，代理会把内容里的分片/key 一并重写为代理
