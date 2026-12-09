@@ -233,12 +233,15 @@ export async function GET(req: Request) {
       const ext = /\.(mp4|m4v|ts|flv|mkv|webm)$/i.exec(target.split(/[?#]/, 1)[0])?.[1]?.toLowerCase() ?? 'mp4';
       const body = head.body;
       if (!body) return NextResponse.json({ error: '源站无响应体' }, { status: 502 });
+      // 源站给了长度就透传：前端据此显示百分比，否则只能报已下载体积
+      const length = head.headers.get('content-length');
       return new Response(body, {
         headers: {
           'content-type': type || 'application/octet-stream',
           'content-disposition': contentDisposition(`${title}.${ext}`),
           'cache-control': 'no-store',
           'x-accel-buffering': 'no',
+          ...(length ? { 'content-length': length } : {}),
         },
       });
     }
