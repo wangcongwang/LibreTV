@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '@/components/header';
+import { setNowPlaying, setPlaybackState, setPositionState } from '@/lib/media-session';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
 import { findLyricIndex, mergeTranslation, parseLrc, type LyricLine } from '@/lib/music/lrc';
@@ -262,18 +263,13 @@ export default function MusicPage() {
   }, []);
 
   const updateMediaSession = useCallback((track: Track, cover?: string) => {
-    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
-    try {
-      const art = proxiedCover(cover);
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: track.name,
-        artist: track.artist,
-        album: track.album,
-        artwork: art ? [{ src: new URL(art, window.location.origin).toString(), sizes: '500x500' }] : [],
-      });
-    } catch {
-      /* 忽略 */
-    }
+    // 曲名/歌手/封面写入系统媒体会话：iOS 锁屏与灵动岛的「正在播放」都读这一份
+    setNowPlaying({
+      title: track.name,
+      artist: track.artist,
+      album: track.album,
+      artwork: proxiedCover(cover),
+    });
   }, []);
 
   const startPlay = useCallback(
@@ -393,6 +389,7 @@ export default function MusicPage() {
     if (!audio || !Number.isFinite(sec)) return;
     audio.currentTime = sec;
     setProgress(sec);
+    setPositionState(audio.duration || 0, sec);
   }, []);
 
   useEffect(() => {
@@ -1012,10 +1009,24 @@ export default function MusicPage() {
       <audio
         ref={audioRef}
         preload="metadata"
-        onTimeUpdate={(e) => setProgress(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration || 0)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => {
+          const audio = e.currentTarget;
+          setProgress(audio.currentTime);
+          setPositionState(audio.duration || 0, audio.currentTime);
+        }}
+        onLoadedMetadata={(e) => {
+          const audio = e.currentTarget;
+          setDuration(audio.duration || 0);
+          setPositionState(audio.duration || 0, audio.currentTime);
+        }}
+        onPlay={() => {
+          setPlaying(true);
+          setPlaybackState('playing');
+        }}
+        onPause={() => {
+          setPlaying(false);
+          setPlaybackState('paused');
+        }}
         onEnded={handleEnded}
         onError={() => {
           if (current && !loadingTrack) toast('播放中断，试试下一首', 'warning');
