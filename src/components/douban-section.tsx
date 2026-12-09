@@ -624,22 +624,7 @@ function CategoryCarousel({
                 className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.68)_0%,rgba(0,0,0,0.24)_46%,rgba(0,0,0,0)_74%)]"
               />
               <div className="absolute inset-x-0 bottom-0 p-4 pr-16">
-                <p className="text-[15px] font-bold leading-[1.25] text-white drop-shadow">
-                  {categoryLabel === '综合热播' ? (
-                    <>
-                      热门院线
-                      <br />
-                      独家首播
-                    </>
-                  ) : (
-                    <>
-                      {categoryLabel}热播
-                      <br />
-                      精选推荐
-                    </>
-                  )}
-                </p>
-                <div className="mt-1.5 flex items-baseline gap-2">
+                <div className="flex items-baseline gap-2">
                   <h3 className="line-clamp-1 text-[21px] font-bold leading-tight text-white drop-shadow">
                     {item.title}
                   </h3>

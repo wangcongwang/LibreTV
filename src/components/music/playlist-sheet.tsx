@@ -8,10 +8,11 @@ import { favoriteKey, formatDuration, trackKey } from '@/lib/music/types';
 import { SmartImage } from '@/components/smart-image';
 import { CoverArt } from './cover-art';
 import { cn } from '@/lib/utils';
+import { useTrackDownload } from './use-track-download';
 import {
   ChevronDownIcon,
+  DownloadIcon,
   HeartIcon,
-  MoreIcon,
   PauseIcon,
   PlayIcon,
   ShuffleIcon,
@@ -30,6 +31,7 @@ export function PlaylistSheet() {
   const toggle = useMusicPlayer((s) => s.toggle);
   const favorites = useMusicPlayer((s) => s.favorites);
   const toggleFavorite = useMusicPlayer((s) => s.toggleFavorite);
+  const { download, isDownloading } = useTrackDownload();
 
   const [order, setOrder] = useState<string[] | null>(null);
   const userPlaylists = useUserPlaylists((s) => s.playlists);
@@ -63,7 +65,7 @@ export function PlaylistSheet() {
   const isCurrentList = current ? playlist.tracks.some((t) => trackKey(t) === trackKey(current)) : false;
 
   return (
-    <div className="fixed inset-0 z-[60] overflow-y-auto bg-[linear-gradient(180deg,#ffffff_0%,#fdf6fa_34%,#f6f4ff_100%)] dark:bg-[#0b101a] animate-fade-in">
+    <div className="fixed inset-0 z-[60] overflow-y-auto bg-[linear-gradient(180deg,#ffffff_0%,#fdf6fa_34%,#f6f4ff_100%)] dark:bg-none dark:bg-[#0b101a] animate-fade-in">
       <div className="mx-auto w-full max-w-lg pb-32">
         {/* 顶部栏 */}
         <div className="sticky top-0 z-10 flex items-center justify-between bg-white/80 px-4 pb-2 pt-[max(10px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/85">
@@ -187,13 +189,21 @@ export function PlaylistSheet() {
                   <span className="shrink-0 text-[10px] tabular-nums text-neutral-400">{formatDuration(track.duration)}</span>
                   <button
                     type="button"
+                    aria-label={isDownloading(track) ? '下载中' : '下载'}
+                    disabled={isDownloading(track)}
+                    onClick={() => void download(track)}
+                    className="shrink-0 p-1.5 text-neutral-300 transition-colors hover:text-neutral-500 disabled:opacity-40 dark:text-white/25"
+                  >
+                    <DownloadIcon className={cn('h-4 w-4', isDownloading(track) && 'animate-pulse')} />
+                  </button>
+                  <button
+                    type="button"
                     aria-label={fav ? '取消收藏' : '收藏'}
                     onClick={() => toggleFavorite(track)}
                     className={cn('shrink-0 p-1.5', fav ? 'text-[#ff5f8f]' : 'text-neutral-300 dark:text-white/30')}
                   >
                     <HeartIcon className="h-4 w-4" filled={fav} />
                   </button>
-                  <MoreIcon className="h-4 w-4 shrink-0 text-neutral-300 dark:text-white/25" />
                 </div>
               </li>
             );

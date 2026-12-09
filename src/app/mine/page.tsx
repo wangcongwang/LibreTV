@@ -2,32 +2,37 @@
 
 import { useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Header } from '@/components/header';
-import { Icon } from '@/components/icon';
 import { CoverArt } from '@/components/music/cover-art';
 import { ChevronRightIcon, HeartIcon } from '@/components/music/player-icons';
 import { SmartImage } from '@/components/smart-image';
 import { useMusicPlayer } from '@/lib/music/store';
 import { PLAYLISTS } from '@/lib/music/catalog';
+import { trackKey } from '@/lib/music/types';
 import { MAX_USER_PLAYLISTS, useUserPlaylists, type UserPlaylist } from '@/lib/music/user-playlists';
-import { db } from '@/lib/db';
+import { db, type HistoryEntry } from '@/lib/db';
 import { buildWatchUrl, cn } from '@/lib/utils';
 
+function classifyHistoryKind(entry: HistoryEntry): 'video' | 'drama' {
+  if (entry.totalEpisodes >= 20 || /短剧|赘婿|神医|千金|霸总|逆袭|重生|战神/.test(entry.title)) {
+    return 'drama';
+  }
+  return 'video';
+}
+
 /**
- * 个人中心：顶部「我的」与设置齿轮，2×2 彩色图标四宫格，
- * 我创建的歌单列表，以及统一的「最近观看/听过」三列封面网格。
+ * 个人中心：顶部「我的」与设置齿轮，双列快捷卡片（本地下载 / 我的收藏），
+ * 我创建的歌单列表，以及带分类角标、进度条与标题的「最近观看/听过」三列封面网格。
  */
 export default function MinePage() {
-  const router = useRouter();
-
   const history = useLiveQuery(() => db.history.orderBy('timestamp').reverse().limit(6).toArray(), []);
-  const downloads = useLiveQuery(() => db.downloads.toArray(), []);
-  const finishedDownloads = (downloads ?? []).filter((d) => d.status === 'completed').length;
-
   const favorites = useMusicPlayer((s) => s.favorites);
+  const favoriteTracks = useMusicPlayer((s) => s.favoriteTracks);
   const recent = useMusicPlayer((s) => s.recent);
+  const currentMusic = useMusicPlayer((s) => s.current);
+  const musicProgress = useMusicPlayer((s) => s.progress);
+  const musicDuration = useMusicPlayer((s) => s.duration);
   const openPlaylist = useMusicPlayer((s) => s.openPlaylist);
   const play = useMusicPlayer((s) => s.play);
   const imageMode = 'direct' as const;
@@ -59,54 +64,55 @@ export default function MinePage() {
     if (res.id) openPlaylist(res.id);
   };
 
-  const quickCards = [
-    {
-      id: 'downloads',
-      name: '本地下载',
-      value: `${finishedDownloads} 部`,
-      href: '/downloads',
-      iconCls: 'bg-[#8b5cf6]/10 text-[#8b5cf6] dark:bg-[#8b5cf6]/15',
-    },
-    {
-      id: 'favorites',
-      name: '我的收藏',
-      value: `${favorites.length} 首`,
-      href: '/favorites',
-      iconCls: 'bg-[#ec4899]/10 text-[#ec4899] dark:bg-[#ec4899]/15',
-    },
-  ];
-
-  // 合并最近观看（影视）与最近听过（音乐）为统一的 3 列封面展示
+  // 合并最近观看（影视/短剧）与最近听过（音乐）为统一的 3 列封面展示
   const combinedRecent = [
-    ...(history ?? []).slice(0, 2).map((item) => ({
-      kind: 'video' as const,
-      key: `v-${item.id}`,
-      title: item.title,
-      pic: item.pic,
-      href: buildWatchUrl({
-        sourceKey: item.sourceKey,
-        sourceUrl: item.sourceUrl,
-        vodId: item.vodId,
-        index: item.episodeIndex,
+    ...(history ?? []).slice(0, 2).map((item) => {
+      const kind = classifyHistoryKind(item);
+      const percent =
+        item.duration > 0
+          ? Math.min(100, Math.max(6, Math.round((item.playbackPosition / item.duration) * 100)))
+          : item.totalEpisodes > 0
+            ? Math.min(100, Math.max(8, Math.round(((item.episodeIndex + 1) / item.totalEpisodes) * 100)))
+            : 0;
+      return {
+        kind,
+        key: `v-${item.id}`,
         title: item.title,
-        position: item.playbackPosition,
-      }),
-    })),
-    ...recent.slice(0, 3).map((track, idx) => ({
-      kind: 'music' as const,
-      key: `m-${track.name}-${idx}`,
-      title: track.name,
-      coverSeed: track.album || track.name,
-      pic: track.cover,
-      onClick: () => play(track, recent),
-    })),
+        pic: item.pic,
+        percent,
+        href: buildWatchUrl({
+          sourceKey: item.sourceKey,
+          sourceUrl: item.sourceUrl,
+          vodId: item.vodId,
+          index: item.episodeIndex,
+          title: item.title,
+          position: item.playbackPosition,
+        }),
+      };
+    }),
+    ...recent.slice(0, 3).map((track, idx) => {
+      const isCurrent = Boolean(currentMusic && trackKey(currentMusic) === trackKey(track));
+      const percent =
+        isCurrent && musicDuration > 0
+          ? Math.min(100, Math.max(6, Math.round((musicProgress / musicDuration) * 100)))
+          : 0;
+      return {
+        kind: 'music' as const,
+        key: `m-${track.name}-${idx}`,
+        title: track.name,
+        coverSeed: track.album || track.name,
+        pic: track.cover,
+        percent,
+        onClick: () => play(track, recent),
+      };
+    }),
   ].slice(0, 3);
 
   return (
     <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] pb-44 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef3ff]/96 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:border-0 sm:pt-6 dark:border-white/10 dark:bg-[#0b101a]/88">
+      <header className="sticky top-0 z-30 bg-[#eef3ff]/96 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-6 dark:bg-[#0b101a]/88">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
           <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
           <Link
@@ -123,37 +129,43 @@ export default function MinePage() {
       </header>
 
       <main className="mx-auto w-full max-w-3xl space-y-6 px-4">
-        {/* 快捷入口：与下方歌单卡片一致的纵向列表样式 */}
+        {/* 我的收藏通栏入口卡片 */}
         <section className="pt-1">
-          <div className="overflow-hidden rounded-2xl bg-white shadow-[0_4px_16px_rgba(60,40,110,0.06)] dark:bg-surface">
-            {quickCards.map((card, i) => {
-              const inner = (
-                <>
-                  <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', card.iconCls)}>
-                    {card.id === 'downloads' ? (
-                      <Icon name="download" className="h-5 w-5" />
+          <Link
+            href="/favorites"
+            className="flex items-center gap-3.5 rounded-2xl border border-black/[0.05] bg-white px-4 py-3.5 shadow-[0_4px_16px_rgba(60,40,110,0.05)] transition-transform active:scale-[0.99] dark:border-line dark:bg-surface dark:shadow-none"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#ec4899] text-white shadow-[0_4px_12px_rgba(236,72,153,0.28)]">
+              <HeartIcon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] font-semibold text-neutral-900 dark:text-content">
+                我的收藏
+              </span>
+              <span className="mt-0.5 block truncate text-[12px] text-neutral-400 dark:text-muted">
+                {favorites.length > 0 ? `${favorites.length} 首已收藏歌曲` : '暂无收藏歌曲'}
+              </span>
+            </span>
+            {favoriteTracks.length > 0 ? (
+              <span className="flex shrink-0 items-center -space-x-2">
+                {favoriteTracks.slice(0, 3).map((t, idx) => (
+                  <span
+                    key={`${t.name}-${idx}`}
+                    className="h-7 w-7 overflow-hidden rounded-lg border border-white bg-[#1a1230] shadow-sm dark:border-[#141c29]"
+                  >
+                    {t.cover ? (
+                      <SmartImage url={t.cover} mode={imageMode} alt={t.name} className="h-full w-full object-cover" />
                     ) : (
-                      <HeartIcon className="h-5 w-5" />
+                      <CoverArt seed={t.album || t.name} className="h-full w-full" />
                     )}
                   </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-medium text-neutral-900 dark:text-content">{card.name}</span>
-                    <span className="mt-0.5 block truncate text-[11px] text-neutral-400">{card.value}</span>
-                  </span>
-                  <ChevronRightIcon className="h-4 w-4 shrink-0 text-neutral-300" />
-                </>
-              );
-              const cls = cn(
-                'flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-black/5',
-                i > 0 && 'border-t border-black/5 dark:border-line'
-              );
-              return (
-                <Link key={card.id} href={card.href} className={cls}>
-                  {inner}
-                </Link>
-              );
-            })}
-          </div>
+                ))}
+              </span>
+            ) : (
+              <span className="shrink-0 text-[12px] text-neutral-400 dark:text-muted">查看全部</span>
+            )}
+            <ChevronRightIcon className="h-4 w-4 shrink-0 text-neutral-300 dark:text-muted" />
+          </Link>
         </section>
 
         {/* 我创建的歌单：右上角创建入口，长按条目可删除 */}
@@ -163,7 +175,7 @@ export default function MinePage() {
             <button
               type="button"
               onClick={openCreate}
-              className="flex items-center gap-1 text-[11px] font-medium text-[#7c3aed] active:opacity-60 dark:text-[#c7b5ff]"
+              className="flex items-center gap-1 text-[12px] font-medium text-[#7c3aed] active:opacity-60 dark:text-[#c7b5ff]"
             >
               <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
                 <path strokeLinecap="round" d="M12 5v14M5 12h14" />
@@ -173,7 +185,7 @@ export default function MinePage() {
           </div>
 
           {playlists.length > 0 ? (
-            <div className="overflow-hidden rounded-2xl bg-white shadow-[0_4px_16px_rgba(60,40,110,0.06)] dark:bg-surface">
+            <div className="overflow-hidden rounded-2xl border border-black/[0.05] bg-white shadow-[0_4px_16px_rgba(60,40,110,0.05)] dark:border-line dark:bg-surface dark:shadow-none">
               {playlists.map((p, i) => (
                 <UserPlaylistRow
                   key={p.id}
@@ -188,14 +200,14 @@ export default function MinePage() {
             <button
               type="button"
               onClick={openCreate}
-              className="flex w-full flex-col items-center gap-1 rounded-2xl border border-dashed border-black/10 bg-white/60 px-4 py-6 text-center active:scale-[0.99] dark:border-line dark:bg-surface/60"
+              className="flex w-full flex-col items-center gap-1 rounded-2xl border border-dashed border-black/10 bg-white/70 px-4 py-6 text-center active:scale-[0.99] dark:border-line dark:bg-surface/60"
             >
               <span className="text-[13px] font-medium text-neutral-700 dark:text-content">还没有创建歌单</span>
-              <span className="text-[11px] text-neutral-400">点这里新建，最多 {MAX_USER_PLAYLISTS} 个</span>
+              <span className="text-[11px] text-neutral-400 dark:text-muted">点这里新建，最多 {MAX_USER_PLAYLISTS} 个</span>
             </button>
           )}
 
-          <p className="mt-2 px-1 text-[10.5px] text-neutral-400">
+          <p className="mt-2 px-1 text-[11px] text-neutral-400 dark:text-faint">
             长按歌单可删除 · 已创建 {playlists.length}/{MAX_USER_PLAYLISTS}
           </p>
         </section>
@@ -204,38 +216,73 @@ export default function MinePage() {
         <section>
           <div className="mb-2.5 flex items-center justify-between">
             <h2 className="text-[16px] font-bold tracking-tight">最近观看/听过</h2>
-            <Link href="/history" className="flex items-center text-[11px] text-neutral-400">
+            <Link href="/history" className="flex items-center text-[12px] text-neutral-400 dark:text-muted">
               查看更多
-              <ChevronRightIcon className="h-3 w-3" />
+              <ChevronRightIcon className="h-3.5 w-3.5" />
             </Link>
           </div>
           {combinedRecent.length > 0 ? (
             <div className="grid grid-cols-3 gap-2.5">
-              {combinedRecent.map((item) =>
-                item.kind === 'video' ? (
-                  <Link key={item.key} href={item.href} aria-label={item.title} className="active:scale-[0.97]">
-                    <span className="relative block aspect-[3/4] overflow-hidden rounded-xl bg-[linear-gradient(150deg,#efe8ff,#ffe3ee)] shadow-[0_6px_16px_rgba(60,40,110,0.10)]">
+              {combinedRecent.map((item) => {
+                const badgeCls =
+                  item.kind === 'music'
+                    ? 'bg-[linear-gradient(90deg,#7c5cff,#ec4899)]'
+                    : item.kind === 'drama'
+                      ? 'bg-[#f59e0b]'
+                      : 'bg-[#3b82f6]';
+                const badgeLabel = item.kind === 'music' ? '音乐' : item.kind === 'drama' ? '短剧' : '视频';
+
+                const cardInner = (
+                  <>
+                    <span className="relative block aspect-[3/4] overflow-hidden rounded-xl border border-black/[0.05] bg-[linear-gradient(150deg,#efe8ff,#ffe3ee)] shadow-[0_6px_16px_rgba(60,40,110,0.08)] dark:border-line dark:bg-surface dark:shadow-none">
                       {item.pic ? (
                         <SmartImage url={item.pic} mode={imageMode} alt={item.title} className="h-full w-full object-cover" />
+                      ) : item.kind === 'music' ? (
+                        <CoverArt seed={item.coverSeed} className="h-full w-full" />
                       ) : (
-                        <span className="flex h-full w-full items-center justify-center p-2 text-center text-[14px] font-semibold text-[#8b6bff]">
+                        <span className="flex h-full w-full items-center justify-center p-2 text-center text-[13px] font-semibold text-[#8b6bff] dark:text-[#c7b5ff]">
                           {item.title}
                         </span>
                       )}
-                    </span>
-                  </Link>
-                ) : (
-                  <button key={item.key} type="button" onClick={item.onClick} aria-label={item.title} className="text-left active:scale-[0.97]">
-                    <span className="relative block aspect-[3/4] overflow-hidden rounded-xl shadow-[0_6px_16px_rgba(60,40,110,0.10)]">
-                      {item.pic ? (
-                        <SmartImage url={item.pic} mode={imageMode} alt={item.title} className="h-full w-full object-cover" />
-                      ) : (
-                        <CoverArt seed={item.coverSeed} className="h-full w-full" />
+                      <span className={cn('absolute left-1.5 top-1.5 rounded px-1.5 py-[2px] text-[10px] font-medium leading-tight text-white shadow-sm', badgeCls)}>
+                        {badgeLabel}
+                      </span>
+                      {item.percent > 0 && (
+                        <span className="absolute inset-x-2 bottom-2 h-[3px] overflow-hidden rounded-full bg-black/35">
+                          <span
+                            className="block h-full rounded-full bg-gradient-to-r from-[#5b6cf9] to-[#ff6ba8]"
+                            style={{ width: `${item.percent}%` }}
+                          />
+                        </span>
                       )}
                     </span>
+                    <span className="mt-1.5 block truncate px-0.5 text-[12px] font-medium text-neutral-800 dark:text-content">
+                      {item.title}
+                    </span>
+                  </>
+                );
+
+                return item.kind === 'music' ? (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={item.onClick}
+                    aria-label={item.title}
+                    className="min-w-0 text-left transition-transform active:scale-[0.97]"
+                  >
+                    {cardInner}
                   </button>
-                )
-              )}
+                ) : (
+                  <Link
+                    key={item.key}
+                    href={item.href}
+                    aria-label={item.title}
+                    className="min-w-0 transition-transform active:scale-[0.97]"
+                  >
+                    {cardInner}
+                  </Link>
+                );
+              })}
             </div>
           ) : (
             <div className="grid grid-cols-3 gap-2.5">
@@ -245,17 +292,22 @@ export default function MinePage() {
                   type="button"
                   onClick={() => openPlaylist(p.id)}
                   aria-label={p.name}
-                  className="text-left active:scale-[0.97]"
+                  className="min-w-0 text-left transition-transform active:scale-[0.97]"
                 >
-                  <span className="relative block aspect-[3/4] overflow-hidden rounded-xl shadow-[0_6px_16px_rgba(60,40,110,0.10)]">
+                  <span className="relative block aspect-[3/4] overflow-hidden rounded-xl border border-black/[0.05] shadow-[0_6px_16px_rgba(60,40,110,0.08)] dark:border-line dark:shadow-none">
                     <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                    <span className="absolute left-1.5 top-1.5 rounded bg-[linear-gradient(90deg,#7c5cff,#ec4899)] px-1.5 py-[2px] text-[10px] font-medium leading-tight text-white shadow-sm">
+                      歌单
+                    </span>
+                  </span>
+                  <span className="mt-1.5 block truncate px-0.5 text-[12px] font-medium text-neutral-800 dark:text-content">
+                    {p.name}
                   </span>
                 </button>
               ))}
             </div>
           )}
         </section>
-
       </main>
 
       {/* 新建歌单弹层 */}
@@ -272,7 +324,7 @@ export default function MinePage() {
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-[16px] font-semibold">创建歌单</h3>
-            <p className="mt-1 text-[11px] text-neutral-400">
+            <p className="mt-1 text-[11px] text-neutral-400 dark:text-muted">
               最多创建 {MAX_USER_PLAYLISTS} 个 · 当前 {playlists.length}/{MAX_USER_PLAYLISTS}
             </p>
 
@@ -408,7 +460,7 @@ function UserPlaylistRow({
       onPointerCancel={clear}
       onContextMenu={(e) => e.preventDefault()}
       className={cn(
-        'flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-black/5',
+        'flex w-full items-center gap-3 px-3.5 py-3 text-left active:bg-black/5 dark:active:bg-white/5',
         !first && 'border-t border-black/5 dark:border-line'
       )}
     >
@@ -429,12 +481,12 @@ function UserPlaylistRow({
         )}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium">{playlist.name}</span>
-        <span className="mt-0.5 block truncate text-[11px] text-neutral-400">
+        <span className="block truncate text-[14px] font-medium text-neutral-900 dark:text-content">{playlist.name}</span>
+        <span className="mt-0.5 block truncate text-[11.5px] text-neutral-400 dark:text-muted">
           {playlist.tracks.length}首{playlist.desc ? ` · ${playlist.desc}` : ''}
         </span>
       </span>
-      <ChevronRightIcon className="h-4 w-4 shrink-0 text-neutral-300" />
+      <ChevronRightIcon className="h-4 w-4 shrink-0 text-neutral-300 dark:text-muted" />
     </button>
   );
 }

@@ -17,11 +17,12 @@ import { useMusicPlayer } from '@/lib/music/store';
 import { useUserPlaylists } from '@/lib/music/user-playlists';
 import { favoriteKey, formatDuration, trackKey, type Track } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
+import { useTrackDownload } from './use-track-download';
 import { SmartImage } from '@/components/smart-image';
 import {
   ChevronRightIcon,
+  DownloadIcon,
   HeartIcon,
-  MoreIcon,
   PlayIcon,
   SearchIcon,
   ShuffleIcon,
@@ -708,6 +709,8 @@ function TrackRow({
   onPlay: () => void;
   onToggleFavorite: () => void;
 }) {
+  const { download, isDownloading } = useTrackDownload();
+  const downloading = isDownloading(track);
   return (
     <li className={cn('flex items-center gap-3 rounded-xl px-1.5 py-2', active && 'bg-[#8b6bff]/8')}>
       <button type="button" onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-left">
@@ -733,6 +736,15 @@ function TrackRow({
       <span className="shrink-0 text-[11px] tabular-nums text-neutral-400">{formatDuration(track.duration)}</span>
       <button
         type="button"
+        aria-label={downloading ? '下载中' : '下载'}
+        disabled={downloading}
+        onClick={() => void download(track)}
+        className="shrink-0 rounded-full p-1 text-neutral-300 transition-colors hover:text-neutral-500 disabled:opacity-40 dark:text-white/25"
+      >
+        <DownloadIcon className={cn('h-4 w-4', downloading && 'animate-pulse')} />
+      </button>
+      <button
+        type="button"
         aria-label={favorite ? '取消收藏' : '收藏'}
         onClick={onToggleFavorite}
         className={cn(
@@ -740,7 +752,7 @@ function TrackRow({
           favorite ? 'text-[#ff5f8f]' : 'text-neutral-300 hover:text-neutral-500 dark:text-white/25'
         )}
       >
-        {favorite ? <HeartIcon className="h-4 w-4" filled /> : <MoreIcon className="h-4 w-4" />}
+        <HeartIcon className="h-4 w-4" filled={favorite} />
       </button>
     </li>
   );

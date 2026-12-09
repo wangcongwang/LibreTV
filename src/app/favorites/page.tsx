@@ -41,8 +41,8 @@ export default function FavoritesPage() {
   const isCurrent = (t: Track) => Boolean(current && trackKey(current) === trackKey(t));
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] pb-44 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
-      <Header desktopOnly showSearch={false} showFilter={false} />
+    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] pb-24 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+      <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
       <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef3ff]/96 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:border-0 sm:pt-6 dark:border-white/10 dark:bg-[#0b101a]/88">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2">

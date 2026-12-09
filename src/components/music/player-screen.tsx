@@ -7,8 +7,10 @@ import { favoriteKey, formatDuration, trackKey } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
 import { SmartImage } from '@/components/smart-image';
 import { cn } from '@/lib/utils';
+import { useTrackDownload } from './use-track-download';
 import {
   ChevronDownIcon,
+  DownloadIcon,
   HeartIcon,
   ListIcon,
   LyricIcon,
@@ -52,6 +54,7 @@ export function PlayerScreen() {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const favorited = current ? favorites.includes(favoriteKey(current)) : false;
+  const { download, isDownloading } = useTrackDownload();
 
   // 锁背景滚动 + Esc 关闭
   useEffect(() => {
@@ -105,14 +108,18 @@ export function PlayerScreen() {
 
   const activeIndex = useMemo(() => activeLyricIndex(lines, progress), [lines, progress]);
 
+  // 歌词随播放进度滚动：当前行始终居中；刚打开或歌词刚加载完也先定位一次
   useEffect(() => {
-    if (!lyricOpen || activeIndex < 0) return;
+    if (!lyricOpen) return;
     const container = scrollRef.current;
-    const node = container?.querySelector<HTMLElement>(`[data-lyric-index="${activeIndex}"]`);
-    if (container && node) {
-      container.scrollTo({ top: node.offsetTop - container.clientHeight / 2 + node.clientHeight / 2, behavior: 'smooth' });
+    if (!container) return;
+    if (activeIndex < 0) {
+      container.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
     }
-  }, [activeIndex, lyricOpen]);
+    const node = container.querySelector<HTMLElement>(`[data-lyric-index="${activeIndex}"]`);
+    node?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [activeIndex, lyricOpen, lines.length]);
 
   if (!open || !current) return null;
 
@@ -145,14 +152,14 @@ export function PlayerScreen() {
           </div>
           <button
             type="button"
-            aria-label="歌词"
-            onClick={() => setLyricOpen((v) => !v)}
+            aria-label={favorited ? '取消收藏' : '收藏'}
+            onClick={() => toggleFavorite()}
             className={cn(
               'flex h-10 w-10 items-center justify-center rounded-full active:scale-95',
-              lyricOpen ? 'text-[#c4a7ff]' : 'text-white/90'
+              favorited ? 'text-[#ff6ba8]' : 'text-white/80'
             )}
           >
-            <LyricIcon className="h-5 w-5" />
+            <HeartIcon className="h-5 w-5" filled={favorited} />
           </button>
         </div>
 
@@ -178,6 +185,10 @@ export function PlayerScreen() {
           <div className={cn('w-full text-center', lyricOpen ? 'mt-1' : 'mt-7')}>
             <h2 className="truncate text-[21px] font-semibold tracking-tight">{current.name}</h2>
             <p className="mt-1 truncate text-[13px] text-white/60">{current.artist}</p>
+            <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-white/15 px-2 py-[3px] text-[10px] text-white/55">
+              <span className="h-1 w-1 rounded-full bg-[#c4a7ff]" />
+              空间音效
+            </span>
           </div>
 
           {/* 歌词（收起态只显示一句） */}
@@ -278,19 +289,17 @@ export function PlayerScreen() {
           </button>
           <button
             type="button"
-            aria-label="收藏"
-            onClick={() => toggleFavorite()}
-            className={cn('flex h-10 w-10 items-center justify-center rounded-full', favorited ? 'text-[#ff6ba8]' : 'text-white/60')}
+            aria-label={current && isDownloading(current) ? '下载中' : '下载'}
+            disabled={!current || (current ? isDownloading(current) : true)}
+            onClick={() => current && void download(current)}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-white/60 active:scale-95 disabled:opacity-40"
           >
-            <HeartIcon className="h-5 w-5" filled={favorited} />
+            <DownloadIcon className="h-5 w-5" />
           </button>
         </div>
 
         {/* 底栏 */}
-        <div className="mt-4 flex items-center justify-between">
-          <span className="rounded-md border border-white/15 px-2 py-1 text-[10px] tracking-wide text-white/60">
-            {current.preview ? '试听片段' : 'Hi-Res'}
-          </span>
+        <div className="mt-4 flex items-center justify-center">
           <button
             type="button"
             onClick={() => setQueueOpen(true)}
@@ -299,10 +308,6 @@ export function PlayerScreen() {
             <ListIcon className="h-4 w-4" />
             播放队列 {queue.length}
           </button>
-          <span className="flex items-center gap-1 rounded-md border border-white/15 px-2 py-1 text-[10px] text-white/60">
-            <span className="h-1 w-1 rounded-full bg-[#c4a7ff]" />
-            空间音效
-          </span>
         </div>
       </div>
 

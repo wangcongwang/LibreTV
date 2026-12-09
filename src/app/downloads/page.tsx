@@ -1,19 +1,28 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Header } from '@/components/header';
-import { Icon } from '@/components/icon';
 import { DOWNLOADS_UPDATED_EVENT } from '@/components/download-manager';
 import { db, type DownloadTaskEntry } from '@/lib/db';
+import { TRACKS } from '@/lib/music/catalog';
+import { useMusicPlayer } from '@/lib/music/store';
+import { trackKey, type Track } from '@/lib/music/types';
+import { CoverArt } from '@/components/music/cover-art';
+import { SmartImage } from '@/components/smart-image';
+import { TrackActionSheet } from '@/components/music/track-action-sheet';
+import { cn } from '@/lib/utils';
 
-const statusLabel: Record<DownloadTaskEntry['status'], string> = {
-  waiting: '排队中',
-  downloading: '下载中',
-  paused: '已暂停',
-  completed: '已完成',
-  error: '失败',
-};
+type CategoryKey = 'all' | 'video' | 'music' | 'drama';
+
+function classifyTask(t: DownloadTaskEntry): Exclude<CategoryKey, 'all'> {
+  if (t.format === 'MP3' || t.id.startsWith('music_')) return 'music';
+  if (/短剧|赘婿|神医|战神|重生|逆袭|霸总|闪婚|甜宠|第\d+[-~～]\d+集/.test(t.title)) {
+    return 'drama';
+  }
+  return 'video';
+}
 
 function dispatchDownloadAction(
   action: 'pauseResume' | 'cancel' | 'resave' | 'redownload',
@@ -22,10 +31,33 @@ function dispatchDownloadAction(
   window.dispatchEvent(new CustomEvent('libretv:dl-action', { detail: { action, entry } }));
 }
 
+function parseMusicTitle(rawTitle: string): { name: string; artist: string } {
+  const idx = rawTitle.lastIndexOf(' - ');
+  if (idx > 0) {
+    return {
+      name: rawTitle.slice(0, idx).trim(),
+      artist: rawTitle.slice(idx + 3).trim(),
+    };
+  }
+  return { name: rawTitle, artist: '本地音乐' };
+}
+
 export default function DownloadsPage() {
+  const router = useRouter();
   const liveTasks = useLiveQuery(() => db.downloads.orderBy('createdAt').reverse().toArray(), []);
   const [tasks, setTasks] = useState<DownloadTaskEntry[]>([]);
+  const [category, setCategory] = useState<CategoryKey>('all');
+  const [managing, setManaging] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [scrolled, setScrolled] = useState(false);
+
+  const playMusic = useMusicPlayer((s) => s.play);
+  const toggleMusic = useMusicPlayer((s) => s.toggle);
+  const currentMusic = useMusicPlayer((s) => s.current);
+  const musicPlaying = useMusicPlayer((s) => s.playing);
+  const favoriteTracks = useMusicPlayer((s) => s.favoriteTracks);
+  const recentTracks = useMusicPlayer((s) => s.recent);
 
   useEffect(() => {
     if (liveTasks) setTasks(liveTasks);
@@ -47,95 +79,422 @@ export default function DownloadsPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const entryLabel = (t: DownloadTaskEntry) =>
-    t.status === 'completed' && t.savedToDisk === false ? '已生成，待保存' : statusLabel[t.status];
+  const grouped = useMemo(() => {
+    const video: DownloadTaskEntry[] = [];
+    const music: DownloadTaskEntry[] = [];
+    const drama: DownloadTaskEntry[] = [];
+    for (const t of tasks) {
+      const cat = classifyTask(t);
+      if (cat === 'music') music.push(t);
+      else if (cat === 'drama') drama.push(t);
+      else video.push(t);
+    }
+    return { video, music, drama };
+  }, [tasks]);
 
-  return (
-    <div className="relative min-h-screen flex flex-col bg-page text-content">
-      {/* 顶部磨砂渐变背景：浅色为柔和天蓝白渐变，深色为深蓝黑渐变 */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[210px] sm:h-[250px] z-0 bg-gradient-to-b from-sky-100/80 via-indigo-50/40 to-transparent dark:from-[#0d1526]/95 dark:via-[#13203c]/60 dark:to-transparent"
-      />
+  const resolveTrackForTask = (t: DownloadTaskEntry): Track => {
+    const { name, artist } = parseMusicTitle(t.title);
+    const pool = [...favoriteTracks, ...recentTracks, ...TRACKS];
+    const matched = pool.find(
+      (item) => item.name === name && (!artist || artist === '本地音乐' || item.artist === artist)
+    );
+    if (matched) return matched;
+    return {
+      source: 'netease',
+      id: t.id,
+      name,
+      artist,
+      album: '',
+      duration: 0,
+      previewUrl: t.url || undefined,
+    };
+  };
 
-      <Header showSearch transparentHome scrolled={scrolled} />
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
 
-      <main className="relative z-10 flex-1 w-full max-w-4xl mx-auto px-3 sm:px-4 pt-3 pb-24 sm:py-6">
-        <div className="flex items-center justify-between mb-4">
-          <h1 className="text-xl font-bold text-neutral-900 dark:text-white">下载管理</h1>
-          {tasks.length > 0 && (
-            <span className="text-xs text-muted dark:text-white/80">{tasks.length} 个任务</span>
+  const visibleTasks = useMemo(() => {
+    if (category === 'video') return grouped.video;
+    if (category === 'music') return grouped.music;
+    if (category === 'drama') return grouped.drama;
+    return tasks;
+  }, [category, grouped, tasks]);
+
+  const handleBatchDelete = async () => {
+    if (selectedIds.length === 0) return;
+    const toDelete = tasks.filter((t) => selectedIds.includes(t.id));
+    for (const item of toDelete) {
+      dispatchDownloadAction('cancel', item);
+      await db.downloads.delete(item.id);
+    }
+    setSelectedIds([]);
+    setManaging(false);
+  };
+
+  const pills: { id: CategoryKey; label: string; count: number; icon?: 'video' | 'music' | 'drama' }[] = [
+    { id: 'all', label: '全部', count: tasks.length },
+    { id: 'video', label: '视频', count: grouped.video.length, icon: 'video' },
+    { id: 'music', label: '音乐', count: grouped.music.length, icon: 'music' },
+    { id: 'drama', label: '短剧', count: grouped.drama.length, icon: 'drama' },
+  ];
+
+  const renderSection = (
+    title: string,
+    catKey: Exclude<CategoryKey, 'all'>,
+    items: DownloadTaskEntry[],
+    limit?: number
+  ) => {
+    if (items.length === 0) return null;
+    const shown = limit ? items.slice(0, limit) : items;
+    return (
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="text-[15px] font-bold tracking-tight text-neutral-900 dark:text-content">
+            {title} ({items.length})
+          </h2>
+          {limit && items.length > limit && (
+            <button
+              type="button"
+              onClick={() => setCategory(catKey)}
+              className="flex items-center gap-0.5 text-[12px] text-neutral-400 active:opacity-60"
+            >
+              <span>查看全部</span>
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
           )}
         </div>
+        <div className="space-y-2.5">
+          {shown.map((t) => {
+            const cat = classifyTask(t);
+            const pct = t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : 0;
+            const track = cat === 'music' ? resolveTrackForTask(t) : null;
+            const selected = selectedIds.includes(t.id);
 
-        {tasks.length === 0 ? (
-          <div className="rounded-2xl bg-card border border-line shadow-sm py-14 text-center">
-            <p className="text-sm text-muted">暂无下载任务</p>
-            <p className="text-xs text-faint mt-1">在播放页点击「下载本集」即可开始下载</p>
-          </div>
-        ) : (
-          <div className="rounded-2xl bg-card border border-line shadow-sm divide-y divide-line overflow-hidden">
-            {tasks.map((t) => {
-              const pct = t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : 0;
-              return (
-                <div key={t.id} className="p-3.5 space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-content truncate">{t.title}</p>
-                      <p className="text-xs text-muted mt-0.5">
-                        {t.format.toUpperCase()} · {entryLabel(t)}
-                        {t.status === 'downloading' && t.total > 0 ? ` · ${t.finished}/${t.total} 分片` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {t.status === 'downloading' && (
-                        <button
-                          type="button"
-                          className="px-2.5 py-1 rounded-full bg-chip hover:bg-hover text-xs font-medium text-content transition-colors"
-                          onClick={() => dispatchDownloadAction('pauseResume', t)}
-                        >
-                          暂停
-                        </button>
-                      )}
-                      {(t.status === 'paused' || t.status === 'waiting' || t.status === 'error') && (
-                        <button
-                          type="button"
-                          className="px-2.5 py-1 rounded-full bg-accent/15 hover:bg-accent/25 text-xs font-medium text-accent transition-colors"
-                          onClick={() => dispatchDownloadAction('pauseResume', t)}
-                        >
-                          继续
-                        </button>
-                      )}
-                      {t.status === 'completed' && t.savedToDisk === false && (
-                        <button
-                          type="button"
-                          className="px-2.5 py-1 rounded-full bg-accent/15 hover:bg-accent/25 text-xs font-medium text-accent transition-colors"
-                          onClick={() => dispatchDownloadAction('redownload', t)}
-                        >
-                          重新下载
-                        </button>
-                      )}
+            return (
+              <div
+                key={t.id}
+                onClick={managing ? () => toggleSelect(t.id) : undefined}
+                className={cn(
+                  'flex items-center gap-3 rounded-2xl bg-white/95 p-2.5 shadow-[0_2px_12px_rgba(40,30,80,0.04)] transition-colors dark:bg-surface',
+                  managing && 'cursor-pointer active:scale-[0.99]',
+                  managing && selected && 'ring-1 ring-[#8b5cf6]'
+                )}
+              >
+                {managing && (
+                  <span
+                    className={cn(
+                      'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
+                      selected
+                        ? 'border-[#8b5cf6] bg-[#8b5cf6] text-white'
+                        : 'border-neutral-300 bg-white dark:border-white/25 dark:bg-transparent'
+                    )}
+                  >
+                    {selected && (
+                      <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} aria-hidden>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                    )}
+                  </span>
+                )}
+
+                {/* 封面图 + 左上角类型角标 */}
+                <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-neutral-100 dark:bg-white/10">
+                  {track?.cover ? (
+                    <SmartImage url={track.cover} mode="direct" alt={t.title} className="h-full w-full object-cover" />
+                  ) : (
+                    <CoverArt
+                      seed={track ? track.album || track.name : t.title}
+                      className="h-full w-full"
+                    />
+                  )}
+                  <span
+                    className={cn(
+                      'absolute left-0 top-0 rounded-br-lg px-1.5 py-[1px] text-[9px] font-medium text-white',
+                      cat === 'music'
+                        ? 'bg-[#6366f1]'
+                        : cat === 'drama'
+                          ? 'bg-[#f97316]'
+                          : 'bg-[#8b5cf6]'
+                    )}
+                  >
+                    {cat === 'music' ? '音乐' : cat === 'drama' ? '短剧' : '视频'}
+                  </span>
+                </div>
+
+                {/* 中间信息 */}
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[14px] font-semibold text-neutral-900 dark:text-content">
+                    {track ? track.name : t.title}
+                  </p>
+                  <p className="mt-0.5 truncate text-[11.5px] text-neutral-400">
+                    {track
+                      ? `${track.artist} · ${t.format.toUpperCase()}`
+                      : `${t.format.toUpperCase()} · ${t.total > 0 ? `${t.total} 分片` : '离线缓存'}`}
+                  </p>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    {t.status === 'completed' ? (
+                      <span className="rounded bg-black/[0.05] px-1.5 py-[1px] text-[10px] text-neutral-500 dark:bg-white/10 dark:text-muted">
+                        {t.savedToDisk === false ? '待保存' : '已下载'}
+                      </span>
+                    ) : t.status === 'error' ? (
+                      <span className="text-[11px] font-medium text-rose-500">下载失败</span>
+                    ) : (
+                      <span className="text-[11px] font-medium text-[#6366f1] dark:text-[#a5b4fc]">
+                        {t.status === 'paused' ? '已暂停' : t.status === 'waiting' ? '排队中' : '正在下载'} {pct}%
+                        {t.total > 0 ? ` · ${t.finished}/${t.total}` : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 右侧操作按钮 */}
+                {!managing && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {t.status === 'downloading' ? (
                       <button
                         type="button"
-                        aria-label="删除下载任务"
-                        className="p-1.5 rounded-full text-faint hover:text-danger hover:bg-hover transition-colors"
-                        onClick={() => dispatchDownloadAction('cancel', t)}
+                        aria-label="暂停下载"
+                        onClick={() => dispatchDownloadAction('pauseResume', t)}
+                        className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-[#6366f1]/40 text-[#6366f1] active:scale-95"
                       >
-                        <Icon name="close" className="w-4 h-4" />
+                        <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                          <rect x="7" y="6" width="3.5" height="12" rx="1" />
+                          <rect x="13.5" y="6" width="3.5" height="12" rx="1" />
+                        </svg>
                       </button>
-                    </div>
+                    ) : t.status === 'paused' || t.status === 'waiting' || t.status === 'error' ? (
+                      <button
+                        type="button"
+                        aria-label="继续下载"
+                        onClick={() => dispatchDownloadAction('pauseResume', t)}
+                        className="flex h-8 w-8 items-center justify-center rounded-full bg-[#6366f1]/12 text-[#6366f1] active:scale-95"
+                      >
+                        <svg className="ml-0.5 h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                          <path d="M8 5.5v13l11-6.5-11-6.5z" />
+                        </svg>
+                      </button>
+                    ) : (
+                      <>
+                        {track ? (
+                          (() => {
+                            const isThisPlaying = Boolean(
+                              currentMusic && trackKey(currentMusic) === trackKey(track) && musicPlaying
+                            );
+                            const isThisCurrent = Boolean(
+                              currentMusic && trackKey(currentMusic) === trackKey(track)
+                            );
+                            return (
+                              <button
+                                type="button"
+                                aria-label={isThisPlaying ? '暂停音乐' : '播放音乐'}
+                                onClick={() => (isThisCurrent ? toggleMusic() : playMusic(track))}
+                                className={cn(
+                                  'flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-95',
+                                  isThisPlaying
+                                    ? 'bg-[#8b5cf6] text-white shadow-sm'
+                                    : 'bg-black/[0.04] text-neutral-700 dark:bg-white/10 dark:text-content'
+                                )}
+                              >
+                                {isThisPlaying ? (
+                                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                                    <rect x="7" y="6" width="3.5" height="12" rx="1" />
+                                    <rect x="13.5" y="6" width="3.5" height="12" rx="1" />
+                                  </svg>
+                                ) : (
+                                  <svg className="ml-0.5 h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                                    <path d="M8 5.5v13l11-6.5-11-6.5z" />
+                                  </svg>
+                                )}
+                              </button>
+                            );
+                          })()
+                        ) : t.savedToDisk === false ? (
+                          <button
+                            type="button"
+                            onClick={() => dispatchDownloadAction('redownload', t)}
+                            className="rounded-full bg-[#8b5cf6]/12 px-2.5 py-1 text-[11px] font-medium text-[#7c3aed] active:scale-95"
+                          >
+                            保存
+                          </button>
+                        ) : (
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.04] text-neutral-600 dark:bg-white/10 dark:text-content">
+                            <svg className="ml-0.5 h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                              <path d="M8 5.5v13l11-6.5-11-6.5z" />
+                            </svg>
+                          </span>
+                        )}
+
+                        {track ? (
+                          <button
+                            type="button"
+                            aria-label="更多操作"
+                            onClick={() => setActionTrack(track)}
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 active:bg-black/5"
+                          >
+                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                              <circle cx="5" cy="12" r="1.8" />
+                              <circle cx="12" cy="12" r="1.8" />
+                              <circle cx="19" cy="12" r="1.8" />
+                            </svg>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            aria-label="删除任务"
+                            onClick={() => dispatchDownloadAction('cancel', t)}
+                            className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 hover:text-rose-500 active:bg-black/5"
+                          >
+                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+                              <path strokeLinecap="round" d="M6 7h12M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-7 0v11a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V7" />
+                            </svg>
+                          </button>
+                        )}
+                      </>
+                    )}
                   </div>
-                  {(t.status === 'downloading' || t.status === 'paused' || t.status === 'completed') && t.total > 0 && (
-                    <div className="h-1.5 rounded-full bg-chip overflow-hidden">
-                      <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[linear-gradient(180deg,#f1edff_0%,#f7f5fc_26%,#ffffff_100%)] pb-28 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+      <Header desktopOnly showSearch={false} showFilter={false} transparentHome scrolled={scrolled} />
+
+      {/* 吸顶顶栏：< 本地下载 + 管理 */}
+      <header className="sticky top-0 z-30 bg-[#f3f0ff]/85 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:bg-transparent sm:pt-5 dark:bg-[#0b101a]/85">
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => router.back()}
+              aria-label="返回"
+              className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-full text-neutral-800 active:scale-95 dark:text-white"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <h1 className="text-[19px] font-bold tracking-tight text-neutral-900 dark:text-white">本地下载</h1>
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setManaging((v) => !v);
+              setSelectedIds([]);
+            }}
+            className={cn(
+              'rounded-full border px-3.5 py-1 text-[12px] font-medium transition-colors active:scale-95',
+              managing
+                ? 'border-[#8b5cf6] bg-[#8b5cf6] text-white'
+                : 'border-black/10 bg-white/85 text-neutral-700 dark:border-line dark:bg-surface dark:text-content'
+            )}
+          >
+            {managing ? '完成' : '管理'}
+          </button>
+        </div>
+
+        {/* 4 个分类筛选胶囊 */}
+        <div className="mx-auto mt-3 flex w-full max-w-3xl gap-2 overflow-x-auto no-scrollbar">
+          {pills.map((p) => {
+            const active = category === p.id;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setCategory(p.id)}
+                className={cn(
+                  'flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] transition-all active:scale-95',
+                  active
+                    ? 'bg-gradient-to-r from-[#8b5cf6] to-[#7c3aed] font-medium text-white shadow-[0_6px_16px_rgba(124,58,237,0.28)]'
+                    : 'bg-black/[0.045] text-neutral-700 dark:bg-white/10 dark:text-content'
+                )}
+              >
+                {p.icon === 'video' && (
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                    <rect x="3" y="6" width="13" height="12" rx="2.5" />
+                    <path d="M17 10l4-2.5v9L17 14v-4z" />
+                  </svg>
+                )}
+                {p.icon === 'music' && (
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                    <path d="M12 3v10.55A4 4 0 1 0 14 17V7h5V3h-7z" />
+                  </svg>
+                )}
+                {p.icon === 'drama' && (
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                    <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                    <path d="M10 9.5v5l5-2.5-5-2.5z" fill={active ? '#7c3aed' : '#ffffff'} />
+                  </svg>
+                )}
+                <span>
+                  {p.label} ({p.count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      <main className="mx-auto w-full max-w-3xl space-y-5 px-4 pt-3">
+        {visibleTasks.length === 0 ? (
+          <div className="rounded-3xl border border-dashed border-black/10 bg-white/80 px-6 py-16 text-center dark:border-line dark:bg-surface/70">
+            <p className="text-[14px] font-medium text-neutral-700 dark:text-content">暂无下载内容</p>
+            <p className="mt-1.5 text-[12px] text-neutral-400">
+              在听歌或播放页点击下载，内容会按视频、短剧、音乐分类显示在这里
+            </p>
+          </div>
+        ) : category === 'all' ? (
+          <>
+            {renderSection('视频', 'video', grouped.video, 3)}
+            {renderSection('短剧', 'drama', grouped.drama, 3)}
+            {renderSection('音乐', 'music', grouped.music, 5)}
+          </>
+        ) : category === 'video' ? (
+          renderSection('视频', 'video', grouped.video)
+        ) : category === 'drama' ? (
+          renderSection('短剧', 'drama', grouped.drama)
+        ) : (
+          renderSection('音乐', 'music', grouped.music)
         )}
       </main>
+
+      {/* 管理模式底部操作栏 */}
+      {managing && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/5 bg-white/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] backdrop-blur-xl dark:border-line dark:bg-surface/95">
+          <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedIds((prev) =>
+                  prev.length === visibleTasks.length ? [] : visibleTasks.map((t) => t.id)
+                )
+              }
+              className="text-[13px] font-medium text-neutral-700 dark:text-content"
+            >
+              {selectedIds.length === visibleTasks.length && visibleTasks.length > 0 ? '取消全选' : '全选'}
+            </button>
+            <button
+              type="button"
+              disabled={selectedIds.length === 0}
+              onClick={() => void handleBatchDelete()}
+              className="rounded-full bg-rose-500 px-5 py-2 text-[13px] font-medium text-white shadow-sm disabled:opacity-40"
+            >
+              删除所选 ({selectedIds.length})
+            </button>
+          </div>
+        </div>
+      )}
+
+      <TrackActionSheet track={actionTrack} onClose={() => setActionTrack(null)} />
     </div>
   );
 }

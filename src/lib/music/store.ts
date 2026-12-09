@@ -179,13 +179,16 @@ async function loadAndPlay(track: Track) {
   } catch (err) {
     if (seq !== resolveSeq) return;
     const raw = err instanceof Error ? err.message : '';
-    const message = /interact|NotAllowedError/i.test(raw)
-      ? '点击播放按钮继续播放'
-      : /supported source|not supported|no supported/i.test(raw)
-        ? '当前音频格式不受支持'
-        : /音源|暂无可用|不可用/.test(raw)
-          ? raw
-          : '音频加载失败，换一首试试';
+    // 浏览器自动播放拦截属于常见行为，直接在暂停态等用户点播放，不弹提示
+    if (/interact|NotAllowedError/i.test(raw)) {
+      useMusicPlayer.setState({ loading: false, playing: false, error: '' });
+      return;
+    }
+    const message = /supported source|not supported|no supported/i.test(raw)
+      ? '当前音频格式不受支持'
+      : /音源|暂无可用|不可用/.test(raw)
+        ? raw
+        : '音频加载失败，换一首试试';
     useMusicPlayer.setState({ loading: false, playing: false, error: message });
   }
 }

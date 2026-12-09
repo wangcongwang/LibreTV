@@ -9,7 +9,7 @@ import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState, LoadingState } from '@/components/states';
 import { SmartImage } from '@/components/smart-image';
 import { CoverArt } from '@/components/music/cover-art';
-import { HeartIcon, PlayIcon, SearchIcon } from '@/components/music/player-icons';
+import { HeartIcon, PauseIcon, PlayIcon, SearchIcon } from '@/components/music/player-icons';
 import {
   db,
   clearAllHistory,
@@ -43,7 +43,6 @@ type UnifiedItem =
     };
 
 const VISIBLE_LIMIT = 80;
-const BAR_HEIGHTS = [42, 68, 92, 54, 78, 36, 62, 86, 48, 72, 95, 64];
 
 function classifyHistoryKind(entry: HistoryEntry): 'video' | 'drama' {
   if (entry.totalEpisodes >= 20 || /短剧|赘婿|神医|千金|霸总|逆袭|重生|战神/.test(entry.title)) {
@@ -69,7 +68,10 @@ export default function HistoryPage() {
   );
   const recentMusic = useMusicPlayer((s) => s.recent);
   const favorites = useMusicPlayer((s) => s.favorites);
+  const currentMusic = useMusicPlayer((s) => s.current);
+  const musicPlaying = useMusicPlayer((s) => s.playing);
   const playMusic = useMusicPlayer((s) => s.play);
+  const toggleMusic = useMusicPlayer((s) => s.toggle);
   const removeRecentMusic = useMusicPlayer((s) => s.removeRecent);
   const clearRecentMusic = useMusicPlayer((s) => s.clearRecent);
 
@@ -205,8 +207,8 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_26%,#fcfbfd_54%,#ffffff_100%)] pb-32 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
-      <Header desktopOnly showSearch={false} showFilter={false} />
+    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_26%,#fcfbfd_54%,#ffffff_100%)] pb-10 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+      <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
       {/* 吸顶顶栏：返回 + 观看历史 + 搜索 / 清空 / 管理 */}
       <header className="sticky top-0 z-30 bg-[#eef2ff]/90 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:pt-5 dark:bg-[#0b101a]/90">
@@ -340,52 +342,6 @@ export default function HistoryPage() {
       </header>
 
       <main className="mx-auto w-full max-w-3xl space-y-5 px-4 pt-2">
-        {/* 今日播放统计卡片 + 迷你柱状图 + 查看数据报告 */}
-        <section className="flex items-center justify-between gap-3 rounded-2xl border border-white/80 bg-white/90 px-4 py-3 shadow-[0_6px_22px_rgba(70,50,130,0.06)] backdrop-blur-md dark:border-line dark:bg-surface">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-neutral-800 dark:text-content">
-              <svg className="h-4 w-4 shrink-0 text-neutral-500" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1 10.4 3.2 1.9a1 1 0 1 1-1 1.7l-3.7-2.2A1 1 0 0 1 11 13V7.5a1 1 0 0 1 2 0v4.9Z" />
-              </svg>
-              <span className="truncate">
-                今日播放 {stats.todayMinutes} 分钟 · 累计记录 {counts.all} 条
-              </span>
-            </div>
-            <div className="relative mt-2.5 h-1.5 w-full rounded-full bg-black/[0.06] dark:bg-white/10">
-              <div
-                className="relative h-full rounded-full bg-[linear-gradient(90deg,#5b6cf9_0%,#a43cf4_100%)] transition-all duration-500"
-                style={{ width: `${stats.progressPercent}%` }}
-              >
-                {stats.progressPercent > 0 && (
-                  <span className="absolute -right-1.5 top-1/2 h-3 w-3 -translate-y-1/2 rounded-full border-2 border-white bg-[#a43cf4] shadow-[0_0_8px_rgba(164,60,244,0.65)]" />
-                )}
-              </div>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setReportOpen(true)}
-            className="flex shrink-0 flex-col items-end gap-1 active:opacity-70"
-          >
-            <span className="flex h-6 items-end gap-[2.5px]" aria-hidden>
-              {BAR_HEIGHTS.map((h, idx) => (
-                <span
-                  key={idx}
-                  className="w-[3px] rounded-full bg-[linear-gradient(180deg,#7c5cff_0%,#c4b5fd_100%)]"
-                  style={{ height: `${Math.max(25, Math.round((h / 100) * 22))}px` }}
-                />
-              ))}
-            </span>
-            <span className="flex items-center gap-0.5 text-[10.5px] font-medium text-neutral-500 dark:text-muted">
-              查看数据报告
-              <svg className="h-2.5 w-2.5" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24" aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
-            </span>
-          </button>
-        </section>
-
         {!history ? (
           <LoadingState />
         ) : grouped.length === 0 ? (
@@ -407,8 +363,16 @@ export default function HistoryPage() {
                       manageMode={manageMode}
                       checked={Boolean(selected[item.uid])}
                       isFav={item.kind === 'music' ? favorites.includes(favoriteKey(item.track)) : false}
+                      isPlaying={
+                        item.kind === 'music' &&
+                        Boolean(currentMusic && trackKey(currentMusic) === trackKey(item.track) && musicPlaying)
+                      }
                       onToggleCheck={() => toggleSelect(item.uid)}
-                      onPlayMusic={(track) => playMusic(track, recentMusic)}
+                      onPlayMusic={(track) =>
+                        currentMusic && trackKey(currentMusic) === trackKey(track)
+                          ? toggleMusic()
+                          : playMusic(track, recentMusic)
+                      }
                     />
                   ))}
                 </div>
@@ -511,6 +475,7 @@ function UnifiedHistoryRow({
   manageMode,
   checked,
   isFav,
+  isPlaying = false,
   onToggleCheck,
   onPlayMusic,
 }: {
@@ -518,6 +483,7 @@ function UnifiedHistoryRow({
   manageMode: boolean;
   checked: boolean;
   isFav: boolean;
+  isPlaying?: boolean;
   onToggleCheck: () => void;
   onPlayMusic: (track: Track) => void;
 }) {
@@ -597,11 +563,20 @@ function UnifiedHistoryRow({
           {!manageMode && (
             <button
               type="button"
-              aria-label={`播放 ${track.name}`}
+              aria-label={isPlaying ? `暂停 ${track.name}` : `播放 ${track.name}`}
               onClick={() => onPlayMusic(track)}
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-black/[0.06] text-neutral-800 active:scale-95 dark:bg-white/10 dark:text-white"
+              className={cn(
+                'flex h-7 w-7 items-center justify-center rounded-full active:scale-95',
+                isPlaying
+                  ? 'bg-[#7c5cff] text-white'
+                  : 'bg-black/[0.06] text-neutral-800 dark:bg-white/10 dark:text-white'
+              )}
             >
-              <PlayIcon className="ml-0.5 h-3.5 w-3.5" />
+              {isPlaying ? (
+                <PauseIcon className="h-3.5 w-3.5" />
+              ) : (
+                <PlayIcon className="ml-0.5 h-3.5 w-3.5" />
+              )}
             </button>
           )}
         </div>
