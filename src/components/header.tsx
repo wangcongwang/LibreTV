@@ -137,9 +137,9 @@ export function Header({
           desktopOnly && 'hidden sm:block',
           transparentHome
             ? scrolled
-              ? 'bg-white/95 dark:bg-[#0d1526]/95 backdrop-blur-md border-b-0'
+              ? 'bg-white dark:bg-[#0d1526]/95 backdrop-blur-md border-b-0'
               : 'bg-transparent border-b-0'
-            : 'bg-surface/90 backdrop-blur border-b border-line'
+            : 'bg-white dark:bg-surface/90 dark:backdrop-blur border-b border-line'
         )}
       >
         <div
@@ -415,8 +415,8 @@ export function Header({
         <nav
           aria-label="底部导航"
           className={cn(
-            'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t border-black/[0.05] bg-white/82 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl shadow-[0_-6px_24px_rgba(70,45,120,0.06)]',
-            'dark:border-white/10 dark:bg-[#0d1526]/85'
+            'sm:hidden fixed inset-x-0 bottom-0 z-40 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(70,45,120,0.06)]',
+            'dark:border-t dark:border-white/10 dark:bg-[#0d1526]/85 dark:backdrop-blur-xl'
           )}
         >
           <div className="relative mx-auto grid h-[60px] grid-cols-5 items-center">

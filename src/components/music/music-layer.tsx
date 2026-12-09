@@ -176,7 +176,7 @@ export function MusicLayer() {
       {current && !showMini ? (
         <>
           {dragging && (
-            <div className="pointer-events-none fixed inset-x-0 bottom-[calc(24px+env(safe-area-inset-bottom))] z-40 flex flex-col items-center justify-center gap-1.5 sm:bottom-8">
+            <div className="pointer-events-none fixed inset-x-0 bottom-[calc(24px+env(safe-area-inset-bottom))] z-[95] flex flex-col items-center justify-center gap-1.5 sm:bottom-8">
               <div
                 ref={closeRef}
                 className={cn(
@@ -223,7 +223,7 @@ export function MusicLayer() {
             title={`${current.name} · ${current.artist}`}
             style={pos ? { left: pos.x, top: pos.y } : undefined}
             className={cn(
-              'fixed z-50 h-14 w-14 touch-none select-none overflow-hidden rounded-2xl border border-white/60 bg-[#1a1230] shadow-[0_10px_28px_rgba(38,24,78,0.28)]',
+              'fixed z-[94] h-14 w-14 touch-none select-none overflow-hidden rounded-2xl border border-white/60 bg-[#1a1230] shadow-[0_10px_28px_rgba(38,24,78,0.28)]',
               !pos && 'right-4 bottom-[calc(82px+env(safe-area-inset-bottom))] sm:bottom-6',
               dragging
                 ? overClose

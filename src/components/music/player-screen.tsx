@@ -6,6 +6,7 @@ import { activeLyricIndex, parseLrc, type LyricLine } from '@/lib/music/lrc';
 import { favoriteKey, formatDuration, trackKey } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
 import { SmartImage } from '@/components/smart-image';
+import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
 import { useTrackDownload } from './use-track-download';
 import {
@@ -19,11 +20,15 @@ import {
   PlayIcon,
   PrevIcon,
   RepeatIcon,
+  ShareIcon,
+  ShuffleIcon,
 } from './player-icons';
+
+const SLEEP_OPTIONS = [0, 15, 30, 60] as const;
 
 /**
  * 沉浸式播放页（全屏浮层）：
- * 深色星空底 + 旋转唱片 + 逐行歌词 + 进度与播放控制 + 播放队列抽屉。
+ * 深色星空底 + 两侧声波大封面 + 双行渐变歌词预览 + 四键功能行 + 紫青进度条 + 底部 Hi-Res / 空间音效。
  */
 export function PlayerScreen() {
   const open = useMusicPlayer((s) => s.fullOpen);
@@ -51,10 +56,25 @@ export function PlayerScreen() {
   const [lyricOpen, setLyricOpen] = useState(false);
   const [lines, setLines] = useState<LyricLine[]>([]);
   const [lyricLoading, setLyricLoading] = useState(false);
+  const [spatialAudio, setSpatialAudio] = useState(true);
+  const [sleepMinutes, setSleepMinutes] = useState<number>(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const favorited = current ? favorites.includes(favoriteKey(current)) : false;
   const { download, isDownloading } = useTrackDownload();
+  const { toast } = useToast();
+
+  // 定时关闭
+  useEffect(() => {
+    if (!sleepMinutes) return;
+    const timer = setTimeout(() => {
+      if (useMusicPlayer.getState().playing) {
+        useMusicPlayer.getState().toggle();
+      }
+      setSleepMinutes(0);
+    }, sleepMinutes * 60_000);
+    return () => clearTimeout(timer);
+  }, [sleepMinutes]);
 
   // 锁背景滚动 + Esc 关闭
   useEffect(() => {
@@ -108,7 +128,7 @@ export function PlayerScreen() {
 
   const activeIndex = useMemo(() => activeLyricIndex(lines, progress), [lines, progress]);
 
-  // 歌词随播放进度滚动：当前行始终居中；刚打开或歌词刚加载完也先定位一次
+  // 歌词随播放进度滚动：当前行始终居中
   useEffect(() => {
     if (!lyricOpen) return;
     const container = scrollRef.current;
@@ -124,19 +144,47 @@ export function PlayerScreen() {
   if (!open || !current) return null;
 
   const percent = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
+  const activeIdx = Math.max(0, activeIndex);
+  const prevLine = lines.length > 0 && activeIdx > 0 ? lines[activeIdx - 1]?.text : '';
+  const currentLine =
+    lines.length > 0
+      ? lines[activeIdx]?.text
+      : lyricLoading
+        ? '歌词加载中…'
+        : '暂无歌词 · 请享受音乐';
+
+  const handleShare = async () => {
+    const text = `正在听：${current.name} - ${current.artist}`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: current.name, text });
+        return;
+      }
+      await navigator.clipboard.writeText(text);
+      toast('已复制歌曲信息', 'success');
+    } catch {
+      /* 忽略取消 */
+    }
+  };
+
+  const handleCycleSleep = () => {
+    const idx = SLEEP_OPTIONS.indexOf(sleepMinutes as (typeof SLEEP_OPTIONS)[number]);
+    const nextMin = SLEEP_OPTIONS[(idx + 1) % SLEEP_OPTIONS.length];
+    setSleepMinutes(nextMin);
+    toast(nextMin === 0 ? '已关闭定时停止' : `将在 ${nextMin} 分钟后停止播放`, 'info');
+  };
 
   return (
-    <div className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#0c0a1a] text-white animate-fade-in">
-      {/* 背景：随曲目封面变化的柔光 */}
+    <div className="fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#0c0e1d] text-white animate-fade-in">
+      {/* 背景：深蓝紫柔光 */}
       <div className="pointer-events-none absolute inset-0 overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_20%_0%,#2b1c4d_0%,#150f2b_45%,#0a0817_100%)]" />
-        <div className="absolute -left-24 top-10 h-72 w-72 rounded-full bg-[#7c5cff]/30 blur-[90px]" />
-        <div className="absolute -right-16 top-40 h-64 w-64 rounded-full bg-[#ff5fa2]/25 blur-[90px]" />
-        <div className="absolute left-1/2 top-1/2 h-[540px] w-[540px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/5" />
+        <div className="absolute inset-0 bg-[radial-gradient(120%_80%_at_50%_10%,#252248_0%,#14162c_48%,#0a0c18_100%)]" />
+        <div className="absolute -left-24 top-12 h-72 w-72 rounded-full bg-[#6d5cff]/25 blur-[95px]" />
+        <div className="absolute -right-16 top-44 h-64 w-64 rounded-full bg-[#38bdf8]/20 blur-[95px]" />
       </div>
 
       <div className="relative z-10 mx-auto flex h-full w-full max-w-lg flex-col px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]">
-        {/* 顶栏 */}
+        {/* 顶栏：< 正在播放 分享 */}
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -144,76 +192,79 @@ export function PlayerScreen() {
             onClick={closeFull}
             className="-ml-1 flex h-10 w-10 items-center justify-center rounded-full text-white/90 active:scale-95"
           >
-            <ChevronDownIcon className="h-6 w-6" />
+            <ChevronDownIcon className="h-6 w-6 rotate-90" />
           </button>
-          <div className="text-center">
-            <p className="text-[13px] font-medium tracking-wide text-white/90">正在播放</p>
-            <p className="mt-0.5 text-[10px] text-white/45">{trial ? '在线试听 · 30s' : current.album || '影小集音乐'}</p>
-          </div>
+          <p className="text-[15px] font-medium tracking-wide text-white/95">正在播放</p>
           <button
             type="button"
-            aria-label={favorited ? '取消收藏' : '收藏'}
-            onClick={() => toggleFavorite()}
-            className={cn(
-              'flex h-10 w-10 items-center justify-center rounded-full active:scale-95',
-              favorited ? 'text-[#ff6ba8]' : 'text-white/80'
-            )}
+            aria-label="分享歌曲"
+            onClick={() => void handleShare()}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-white/85 active:scale-95"
           >
-            <HeartIcon className="h-5 w-5" filled={favorited} />
+            <ShareIcon className="h-5 w-5" />
           </button>
         </div>
 
-        {/* 封面：圆角方块 + 柔光，播放时轻微呼吸 */}
-        <div className={cn('mt-6 flex flex-col items-center justify-center', lyricOpen ? 'flex-none' : 'flex-1')}>
-          <div className={cn('relative', lyricOpen && 'hidden')}>
-            <div className="absolute inset-0 -z-10 rounded-[34px] bg-[#7c5cff]/30 blur-3xl" />
-            <div
-              className={cn(
-                'relative h-[min(66vw,280px)] w-[min(66vw,280px)] overflow-hidden rounded-[28px] border border-white/15 shadow-[0_30px_80px_rgba(0,0,0,0.55)] transition-transform duration-500',
-                playing ? 'scale-[1.01]' : 'scale-100'
-              )}
-            >
-              {current.cover ? (
-                <SmartImage url={current.cover} mode="direct" alt={current.name} className="h-full w-full object-cover" />
-              ) : (
-                <CoverArt seed={current.album || current.name} className="h-full w-full" />
-              )}
-              <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,rgba(255,255,255,0.16),rgba(255,255,255,0)_38%,rgba(8,6,20,0.28)_100%)]" />
+        {/* 封面 + 两侧对称频谱声波 + 歌名/歌词 */}
+        <div className={cn('flex flex-col items-center justify-center', lyricOpen ? 'mt-3 flex-none' : 'mt-4 flex-1')}>
+          {!lyricOpen && (
+            <div className="relative flex w-full items-center justify-center">
+              {/* 左侧发光频谱 */}
+              <SideWaveSpectrum side="left" playing={playing} />
+
+              <div className="relative z-10">
+                <div className="absolute inset-0 -z-10 rounded-[28px] bg-[#7c5cff]/25 blur-3xl" />
+                <div
+                  className={cn(
+                    'relative h-[min(62vw,256px)] w-[min(62vw,256px)] overflow-hidden rounded-[22px] border border-white/15 shadow-[0_28px_72px_rgba(0,0,0,0.58)] transition-transform duration-500',
+                    playing ? 'scale-[1.01]' : 'scale-100'
+                  )}
+                >
+                  {current.cover ? (
+                    <SmartImage url={current.cover} mode="direct" alt={current.name} className="h-full w-full object-cover" />
+                  ) : (
+                    <CoverArt seed={current.album || current.name} className="h-full w-full" />
+                  )}
+                  <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,rgba(255,255,255,0.14),rgba(255,255,255,0)_38%,rgba(8,6,20,0.25)_100%)]" />
+                </div>
+              </div>
+
+              {/* 右侧发光频谱 */}
+              <SideWaveSpectrum side="right" playing={playing} />
             </div>
+          )}
+
+          <div className={cn('w-full text-center', lyricOpen ? 'mt-1' : 'mt-6')}>
+            <h2 className="truncate text-[22px] font-semibold tracking-tight">{current.name}</h2>
+            <p className="mt-1 truncate text-[13px] text-white/60">
+              {current.artist}
+              {current.album ? ` · ${current.album}` : trial ? ' · 在线试听' : ''}
+            </p>
           </div>
 
-          <div className={cn('w-full text-center', lyricOpen ? 'mt-1' : 'mt-7')}>
-            <h2 className="truncate text-[21px] font-semibold tracking-tight">{current.name}</h2>
-            <p className="mt-1 truncate text-[13px] text-white/60">{current.artist}</p>
-            <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-white/15 px-2 py-[3px] text-[10px] text-white/55">
-              <span className="h-1 w-1 rounded-full bg-[#c4a7ff]" />
-              空间音效
-            </span>
-          </div>
-
-          {/* 歌词（收起态只显示一句） */}
+          {/* 双行歌词预览（点击展开完整歌词） */}
           {!lyricOpen && (
             <button
               type="button"
               onClick={() => setLyricOpen(true)}
               aria-label="查看完整歌词"
-              className="mt-3 flex h-6 max-w-[320px] items-center justify-center gap-1 text-[13px] text-[#c4a7ff]/90 active:opacity-70"
+              className="mt-4 flex w-full max-w-[320px] flex-col items-center gap-1 text-center active:opacity-75"
             >
-              <span className="truncate">
-                {lines.length > 0
-                  ? lines[Math.max(0, activeIndex)]?.text
-                  : lyricLoading
-                    ? '歌词加载中…'
-                    : '暂无歌词 · 请享受音乐'}
+              {prevLine && (
+                <span className="w-full truncate text-[12.5px] text-white/40">
+                  {prevLine}
+                </span>
+              )}
+              <span className="w-full truncate bg-gradient-to-r from-[#a78bfa] via-[#818cf8] to-[#38bdf8] bg-clip-text text-[14.5px] font-medium text-transparent">
+                {currentLine}
               </span>
-              {lines.length > 0 && <LyricIcon className="h-3 w-3 shrink-0 opacity-60" />}
             </button>
           )}
         </div>
 
-        {/* 歌词抽屉 */}
+        {/* 展开态完整歌词抽屉 */}
         {lyricOpen && (
-          <div ref={scrollRef} className="relative mb-2 mt-2 min-h-0 flex-1 overflow-y-auto no-scrollbar">
+          <div ref={scrollRef} className="relative mb-2 mt-3 min-h-0 flex-1 overflow-y-auto no-scrollbar">
             {lines.length === 0 ? (
               <p className="py-16 text-center text-sm text-white/45">{lyricLoading ? '歌词加载中…' : '暂无歌词'}</p>
             ) : (
@@ -222,9 +273,12 @@ export function PlayerScreen() {
                   <p
                     key={`${line.time}-${i}`}
                     data-lyric-index={i}
+                    onClick={() => seek(line.time)}
                     className={cn(
-                      'text-center text-[14px] transition-all duration-300',
-                      i === activeIndex ? 'scale-[1.04] font-semibold text-white' : 'text-white/35'
+                      'cursor-pointer text-center text-[14px] transition-all duration-300',
+                      i === activeIndex
+                        ? 'scale-[1.04] bg-gradient-to-r from-[#a78bfa] to-[#38bdf8] bg-clip-text font-semibold text-transparent'
+                        : 'text-white/35'
                     )}
                   >
                     {line.text}
@@ -235,8 +289,57 @@ export function PlayerScreen() {
           </div>
         )}
 
-        {/* 进度 */}
-        <div className="mt-2">
+        {/* 4 图标快捷行：喜欢 + 下载 | 词 + 定时关闭 */}
+        <div className="mt-3 flex items-center justify-between px-1">
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              aria-label={favorited ? '取消收藏' : '收藏'}
+              onClick={() => toggleFavorite()}
+              className={cn('flex h-8 w-8 items-center justify-center rounded-full active:scale-95', favorited ? 'text-[#ff5f8f]' : 'text-white/75')}
+            >
+              <HeartIcon className="h-5 w-5" filled={favorited} />
+            </button>
+            <button
+              type="button"
+              aria-label={current && isDownloading(current) ? '下载中' : '下载'}
+              disabled={!current || isDownloading(current)}
+              onClick={() => current && void download(current)}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white/75 active:scale-95 disabled:opacity-40"
+            >
+              <DownloadIcon className={cn('h-5 w-5', isDownloading(current) && 'animate-pulse')} />
+            </button>
+          </div>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              aria-label={lyricOpen ? '收起歌词' : '展开歌词'}
+              onClick={() => setLyricOpen((v) => !v)}
+              className={cn('flex h-8 w-8 items-center justify-center rounded-full active:scale-95', lyricOpen ? 'text-[#38bdf8]' : 'text-white/75')}
+            >
+              <LyricIcon className="h-5 w-5" />
+            </button>
+            <button
+              type="button"
+              aria-label="定时关闭"
+              onClick={handleCycleSleep}
+              className={cn('relative flex h-8 w-8 items-center justify-center rounded-full active:scale-95', sleepMinutes > 0 ? 'text-[#a78bfa]' : 'text-white/75')}
+            >
+              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+                <circle cx="12" cy="13" r="7.5" />
+                <path strokeLinecap="round" d="M12 9.5v3.5l2.2 1.5M9.5 3.5h5" />
+              </svg>
+              {sleepMinutes > 0 && (
+                <span className="absolute -right-1 -top-0.5 rounded-full bg-[#8b6bff] px-1 text-[8px] font-bold leading-tight text-white">
+                  {sleepMinutes}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* 进度条 */}
+        <div className="mt-2.5">
           <input
             type="range"
             min={0}
@@ -247,25 +350,25 @@ export function PlayerScreen() {
             aria-label="播放进度"
             className="music-range w-full"
             style={{
-              background: `linear-gradient(to right, #b18cff 0%, #ff7ab8 ${percent}%, rgba(255,255,255,0.18) ${percent}%, rgba(255,255,255,0.18) 100%)`,
+              background: `linear-gradient(to right, #8b5cf6 0%, #38bdf8 ${percent}%, rgba(255,255,255,0.18) ${percent}%, rgba(255,255,255,0.18) 100%)`,
             }}
           />
-          <div className="mt-1.5 flex justify-between text-[10px] tabular-nums text-white/45">
+          <div className="mt-1.5 flex justify-between text-[11px] tabular-nums text-white/50">
             <span>{formatDuration(progress)}</span>
             <span>{formatDuration(duration || current.duration)}</span>
           </div>
           {error && <p className="mt-1 text-center text-[11px] text-[#ff9db4]">{error}</p>}
         </div>
 
-        {/* 控制 */}
+        {/* 5 键控制区：循环/随机 | 上一首 | 大圆播放/暂停 | 下一首 | 队列 */}
         <div className="mt-3 flex items-center justify-between">
           <button
             type="button"
-            aria-label="循环模式"
+            aria-label="切换循环模式"
             onClick={cycleRepeat}
-            className={cn('flex h-10 w-10 items-center justify-center rounded-full', repeat === 'off' ? 'text-white/45' : 'text-[#c4a7ff]')}
+            className={cn('flex h-10 w-10 items-center justify-center rounded-full', repeat === 'off' ? 'text-white/60' : 'text-[#a78bfa]')}
           >
-            <RepeatIcon className="h-5 w-5" one={repeat === 'one'} />
+            {repeat === 'off' ? <ShuffleIcon className="h-5 w-5" /> : <RepeatIcon className="h-5 w-5" one={repeat === 'one'} />}
           </button>
           <button type="button" aria-label="上一首" onClick={prev} className="flex h-11 w-11 items-center justify-center text-white active:scale-95">
             <PrevIcon className="h-6 w-6" />
@@ -274,7 +377,7 @@ export function PlayerScreen() {
             type="button"
             aria-label={playing ? '暂停' : '播放'}
             onClick={toggle}
-            className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-[#b18cff] via-[#9a6bff] to-[#ff6ba8] text-white shadow-[0_12px_36px_rgba(154,107,255,0.5)] active:scale-95"
+            className="flex h-16 w-16 items-center justify-center rounded-full bg-[linear-gradient(135deg,#a855f7_0%,#ec4899_48%,#38bdf8_100%)] text-white shadow-[0_10px_32px_rgba(168,85,247,0.5)] active:scale-95"
           >
             {loading ? (
               <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -289,24 +392,39 @@ export function PlayerScreen() {
           </button>
           <button
             type="button"
-            aria-label={current && isDownloading(current) ? '下载中' : '下载'}
-            disabled={!current || (current ? isDownloading(current) : true)}
-            onClick={() => current && void download(current)}
-            className="flex h-10 w-10 items-center justify-center rounded-full text-white/60 active:scale-95 disabled:opacity-40"
+            aria-label="播放队列"
+            onClick={() => setQueueOpen(true)}
+            className="flex h-10 w-10 items-center justify-center rounded-full text-white/75 active:scale-95"
           >
-            <DownloadIcon className="h-5 w-5" />
+            <ListIcon className="h-5 w-5" />
           </button>
         </div>
 
-        {/* 底栏 */}
-        <div className="mt-4 flex items-center justify-center">
+        {/* 底部栏：Hi-Res + 空间音效 */}
+        <div className="mt-4 flex items-center justify-between px-1">
+          <span className="inline-flex items-center gap-1 rounded-md border border-[#d4a017]/55 bg-[#d4a017]/10 px-2 py-0.5 text-[10.5px] font-medium text-[#f3c64f]">
+            <svg className="h-3 w-3" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+              <rect x="2" y="6" width="1.8" height="4" rx="0.9" />
+              <rect x="5.5" y="3" width="1.8" height="10" rx="0.9" />
+              <rect x="9" y="5" width="1.8" height="6" rx="0.9" />
+              <rect x="12.5" y="4" width="1.8" height="8" rx="0.9" />
+            </svg>
+            Hi-Res
+          </span>
+
           <button
             type="button"
-            onClick={() => setQueueOpen(true)}
-            className="flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[12px] text-white/80 active:scale-95"
+            onClick={() => setSpatialAudio((v) => !v)}
+            className={cn(
+              'inline-flex items-center gap-1.5 text-[11.5px] transition-colors active:scale-95',
+              spatialAudio ? 'text-white/85' : 'text-white/40'
+            )}
           >
-            <ListIcon className="h-4 w-4" />
-            播放队列 {queue.length}
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden>
+              <circle cx="12" cy="11" r="2.2" />
+              <path strokeLinecap="round" d="M8.5 19a4.5 4.5 0 0 1 7 0M6 11a6 6 0 0 1 12 0M3.5 11a8.5 8.5 0 0 1 17 0" />
+            </svg>
+            空间音效
           </button>
         </div>
       </div>
@@ -359,6 +477,34 @@ export function PlayerScreen() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 封面左右两侧对称的发光频谱装饰 */
+function SideWaveSpectrum({ side, playing }: { side: 'left' | 'right'; playing: boolean }) {
+  const heights = side === 'left' ? [12, 24, 38, 52, 66, 44, 28, 16] : [16, 28, 44, 66, 52, 38, 24, 12];
+  return (
+    <div
+      className={cn(
+        'pointer-events-none flex items-center gap-[3px] opacity-65 transition-opacity',
+        side === 'left' ? 'mr-2.5' : 'ml-2.5',
+        playing && 'animate-pulse opacity-90'
+      )}
+      aria-hidden
+    >
+      {heights.map((h, i) => (
+        <span
+          key={i}
+          style={{ height: `${h}px` }}
+          className={cn(
+            'w-[2.5px] rounded-full',
+            side === 'left'
+              ? 'bg-gradient-to-b from-[#38bdf8]/20 via-[#38bdf8] to-[#818cf8]/20'
+              : 'bg-gradient-to-b from-[#a855f7]/20 via-[#a855f7] to-[#ec4899]/20'
+          )}
+        />
+      ))}
     </div>
   );
 }

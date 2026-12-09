@@ -1,18 +1,16 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Header } from '@/components/header';
-import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmptyState, LoadingState } from '@/components/states';
 import { SmartImage } from '@/components/smart-image';
 import { CoverArt } from '@/components/music/cover-art';
-import { HeartIcon, PauseIcon, PlayIcon, SearchIcon } from '@/components/music/player-icons';
+import { HeartIcon, PauseIcon, PlayIcon } from '@/components/music/player-icons';
 import {
   db,
-  clearAllHistory,
   removeHistory,
   upsertHistory,
   MAX_HISTORY,
@@ -73,22 +71,12 @@ export default function HistoryPage() {
   const playMusic = useMusicPlayer((s) => s.play);
   const toggleMusic = useMusicPlayer((s) => s.toggle);
   const removeRecentMusic = useMusicPlayer((s) => s.removeRecent);
-  const clearRecentMusic = useMusicPlayer((s) => s.clearRecent);
 
   const { toast } = useToast();
   const [tab, setTab] = useState<HistoryCategory>('all');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState('');
   const [manageMode, setManageMode] = useState(false);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
-  const [confirmClear, setConfirmClear] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const searchRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (searchOpen) requestAnimationFrame(() => searchRef.current?.focus());
-  }, [searchOpen]);
-
   // 合并影视/短剧与最近播放音乐为统一历史列表
   const allItems = useMemo<UnifiedItem[]>(() => {
     const now = Date.now();
@@ -122,22 +110,13 @@ export default function HistoryPage() {
     return { all: allItems.length, video, music, drama };
   }, [allItems]);
 
-  const filteredItems = useMemo(() => {
-    const kw = query.trim().toLowerCase();
-    return allItems
-      .filter((item) => (tab === 'all' ? true : item.kind === tab))
-      .filter((item) => {
-        if (!kw) return true;
-        if (item.kind === 'music') {
-          return (
-            item.title.toLowerCase().includes(kw) ||
-            item.track.artist.toLowerCase().includes(kw)
-          );
-        }
-        return item.title.toLowerCase().includes(kw);
-      })
-      .slice(0, VISIBLE_LIMIT);
-  }, [allItems, tab, query]);
+  const filteredItems = useMemo(
+    () =>
+      allItems
+        .filter((item) => (tab === 'all' ? true : item.kind === tab))
+        .slice(0, VISIBLE_LIMIT),
+    [allItems, tab]
+  );
 
   const grouped = useMemo(() => {
     const groups: Record<'今天' | '昨天' | '更早', UnifiedItem[]> = {
@@ -197,103 +176,58 @@ export default function HistoryPage() {
     toast(`已删除 ${toDelete.length} 条记录`, 'success');
   };
 
-  const handleClearAll = async () => {
-    await clearAllHistory();
-    clearRecentMusic();
-    setSelected({});
-    setManageMode(false);
-    toast('播放历史已清空', 'success');
-    setConfirmClear(false);
-  };
-
   return (
     <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_26%,#fcfbfd_54%,#ffffff_100%)] pb-10 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
-      {/* 吸顶顶栏：返回 + 观看历史 + 搜索 / 清空 / 管理 */}
+      {/* 吸顶顶栏：返回 + 观看历史 + 管理 */}
       <header className="sticky top-0 z-30 bg-[#eef2ff]/90 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:pt-5 dark:bg-[#0b101a]/90">
         <div className="mx-auto w-full max-w-3xl">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => router.back()}
-                aria-label="返回"
-                className="-ml-1.5 flex h-8 w-8 items-center justify-center rounded-full text-neutral-800 active:scale-95 dark:text-white"
-              >
-                <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                </svg>
-              </button>
-              <h1 className="text-[20px] font-bold tracking-tight">观看历史</h1>
-            </div>
+          <div className="grid grid-cols-[40px_1fr_40px] items-center">
+            <button
+              type="button"
+              onClick={() => router.back()}
+              aria-label="返回"
+              className="-ml-1.5 flex h-8 w-8 items-center justify-center rounded-full text-neutral-800 active:scale-95 dark:text-white"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <h1 className="text-center text-[18px] font-bold tracking-tight">观看历史</h1>
 
-            <div className="flex items-center gap-3 text-[13px] text-neutral-700 dark:text-neutral-200">
-              <button
-                type="button"
-                aria-label="搜索历史"
-                onClick={() => setSearchOpen((v) => !v)}
-                className={cn(
-                  'flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-95',
-                  searchOpen && 'bg-[#7c5cff]/12 text-[#7c5cff]'
-                )}
-              >
-                <SearchIcon className="h-[18px] w-[18px]" />
-              </button>
-              {counts.all > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClear(true)}
-                    className="flex items-center gap-1 text-[13px] font-medium active:opacity-60"
-                  >
-                    <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24" aria-hidden>
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v3" />
+            <div className="flex justify-end">
+              {counts.all > 0 ? (
+                <button
+                  type="button"
+                  aria-label={manageMode ? '完成管理' : '管理观看历史'}
+                  onClick={() => {
+                    setManageMode((v) => !v);
+                    setSelected({});
+                  }}
+                  className={cn(
+                    'flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-95',
+                    manageMode
+                      ? 'bg-[#7c5cff]/12 text-[#7c5cff] dark:bg-[#a48bff]/15 dark:text-[#a48bff]'
+                      : 'text-neutral-700 dark:text-neutral-200'
+                  )}
+                >
+                  {manageMode ? (
+                    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                     </svg>
-                    清空
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setManageMode((v) => !v);
-                      setSelected({});
-                    }}
-                    className={cn(
-                      'text-[13px] font-medium active:opacity-60',
-                      manageMode && 'text-[#7c5cff]'
-                    )}
-                  >
-                    {manageMode ? '完成' : '管理'}
-                  </button>
-                </>
+                  ) : (
+                    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 20h4l10-10a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6.5L17.5 10.5" />
+                    </svg>
+                  )}
+                </button>
+              ) : (
+                <span className="h-8 w-8" aria-hidden />
               )}
             </div>
           </div>
-
-          {searchOpen && (
-            <div className="mt-2.5 flex h-9 items-center gap-2 rounded-full border border-black/5 bg-white px-3 shadow-sm dark:border-line dark:bg-surface">
-              <SearchIcon className="h-3.5 w-3.5 shrink-0 text-neutral-400" />
-              <input
-                ref={searchRef}
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="搜索观看或听歌记录..."
-                aria-label="搜索观看或听歌记录"
-                className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-neutral-400 [&::-webkit-search-cancel-button]:appearance-none"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  aria-label="清空搜索"
-                  className="text-xs text-neutral-400"
-                >
-                  清除
-                </button>
-              )}
-            </div>
-          )}
 
           {/* 分类筛选胶囊：全部 / 视频 / 音乐 / 短剧 */}
           <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 no-scrollbar">
@@ -346,7 +280,7 @@ export default function HistoryPage() {
           <LoadingState />
         ) : grouped.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-black/10 bg-white/70 py-14 dark:border-line dark:bg-surface/60">
-            <EmptyState variant="plain" title={query ? `没有找到「${query}」` : '暂无观看/播放记录'} />
+            <EmptyState variant="plain" title="暂无观看/播放记录" />
           </div>
         ) : (
           <div className="space-y-5">
@@ -413,17 +347,6 @@ export default function HistoryPage() {
           </div>
         </div>
       )}
-
-      {/* 清空确认弹层 */}
-      <ConfirmDialog
-        open={confirmClear}
-        danger
-        title="清空全部观看历史？"
-        message={`将删除 ${counts.all} 条观看与听歌记录，此操作不可撤销。`}
-        confirmLabel="清空"
-        onCancel={() => setConfirmClear(false)}
-        onConfirm={() => void handleClearAll()}
-      />
 
       {/* 数据报告弹层 */}
       {reportOpen && (

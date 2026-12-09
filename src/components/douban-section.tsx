@@ -364,7 +364,7 @@ function DoubanView({
         <div
           className={cn(
             'sticky z-30 transition-colors duration-200',
-            scrolled ? 'bg-white/80 dark:bg-[#0d1526]/90 backdrop-blur-md' : 'bg-transparent',
+            scrolled ? 'bg-white dark:bg-[#0d1526]/90 dark:backdrop-blur-md' : 'bg-transparent',
             isTv
               ? 'top-[63px] -mx-8 px-8 py-2 mb-3'
               : 'top-[52px] sm:top-[55px] pt-[1px] -mx-3 px-3 sm:-mx-4 sm:px-4 pb-1.5 mb-2'

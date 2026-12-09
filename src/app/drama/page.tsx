@@ -42,7 +42,7 @@ interface DramaSearchItem {
 }
 
 /**
- * 短剧独立页：标题 + 独立搜索框（上滑缩放 + 页内实时搜索 + 历史/热搜）+ 淡紫胶囊筛选 + 爆款短剧 / 今日热门 / 全网热播爽剧。
+ * 短剧独立页：标题 + 常驻搜索框（页内实时搜索 + 历史/热搜）+ 淡紫胶囊筛选 + 爆款短剧 / 今日热门 / 全网热播爽剧。
  */
 export default function DramaPage() {
   const router = useRouter();
@@ -62,16 +62,6 @@ export default function DramaPage() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ hot: true, rising: true, sweet: true });
 
   useEffect(() => {
-    const onScroll = () => {
-      const y = window.scrollY;
-      setScrolled((prev) => (y > 40 ? true : y < 16 ? false : prev));
-    };
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
-
-  useEffect(() => {
     try {
       const raw = localStorage.getItem(HISTORY_KEY);
       if (raw) {
@@ -81,6 +71,13 @@ export default function DramaPage() {
     } catch {
       /* 忽略本地存储异常 */
     }
+  }, []);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 72);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
   const commitSearch = (term: string) => {
@@ -257,7 +254,7 @@ export default function DramaPage() {
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] pb-44 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] pb-44 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
       <header className="sticky top-0 z-30 bg-[#f4f2fc]/85 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/85">
@@ -282,10 +279,8 @@ export default function DramaPage() {
 
           <div
             className={cn(
-              'origin-top-right transition-all duration-300 ease-out',
-              showFullSearch
-                ? 'mt-2.5 max-h-12 scale-100 opacity-100'
-                : 'pointer-events-none mt-0 max-h-0 -translate-y-2 scale-90 overflow-hidden opacity-0'
+              'origin-top transition-all duration-200 ease-out',
+              showFullSearch ? 'max-h-12 opacity-100' : 'pointer-events-none max-h-0 overflow-hidden opacity-0'
             )}
           >
             <form
@@ -429,7 +424,7 @@ export default function DramaPage() {
               <div className="rounded-2xl border border-dashed border-black/10 bg-white/60 p-8 text-center dark:border-line dark:bg-surface/60">
                 <p className="text-sm font-medium">还没有可展示的短剧</p>
                 <p className="mt-1.5 text-[12px] leading-relaxed text-neutral-500 dark:text-muted">
-                  在「设置 → 点播源」里添加并勾选一个 Apple CMS 采集站，短剧会按题材自动聚合；未配置时会回退到豆瓣短剧推荐。
+                  在「设置 → 数据源」里添加并勾选一个带短剧资源的采集站，短剧会按题材自动聚合；没勾选采集源时这里不会再用电视剧填充。
                 </p>
               </div>
             )}

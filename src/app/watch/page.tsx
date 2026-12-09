@@ -292,21 +292,23 @@ function WatchContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <header className="sticky top-0 z-30 bg-surface/90 backdrop-blur border-b border-line">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 flex items-center gap-1.5 sm:gap-3">
-          <BackButton />
-          <HomeButton />
-          <div className="min-w-0">
-            <h1 className="text-sm font-medium text-content truncate">{videoTitle}</h1>
-            <p className="text-xs text-faint truncate">
+    <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+      <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef3ff]/90 backdrop-blur-xl dark:border-white/10 dark:bg-[#0b101a]/88">
+        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 grid grid-cols-[1fr_minmax(0,2fr)_1fr] items-center gap-2">
+          <div className="flex items-center gap-1">
+            <BackButton />
+            <HomeButton />
+          </div>
+          <div className="min-w-0 text-center">
+            <h1 className="text-[15px] font-semibold text-neutral-900 dark:text-content truncate">{videoTitle}</h1>
+            <p className="text-[11px] text-neutral-500 dark:text-faint truncate">
               {source.name}
               {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} 集`}
             </p>
           </div>
-          <div className="ml-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
             <button
-              className="btn-ghost btn-sm"
+              className="flex h-8 items-center gap-1 rounded-full border border-black/8 bg-white/90 px-2.5 sm:px-3 text-[12px] font-medium text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
               onClick={() => {
                 if (!currentUrl) return;
                 enqueueDownload({
@@ -315,26 +317,26 @@ function WatchContent() {
                   title: `${videoTitle}${episodes.length > 1 ? ` 第${currentIndex + 1}集` : ''}`,
                   format: 'MP4',
                 });
-                // 「已加入下载队列」由 DownloadManager 在真正入队后提示：
-                // 这里先提示的话，用户随后取消保存位置会出现「已加入→已取消」的矛盾
               }}
             >
-              {/* 手机上顶栏放不下完整按钮：只留图标，aria-label 保证可访问性 */}
               <Icon name="download" className="w-4 h-4 sm:hidden" />
               <span className="hidden sm:inline">下载本集</span>
               <span className="sr-only sm:hidden">下载本集</span>
             </button>
-            <button className="btn-ghost btn-sm" onClick={() => setSwitchOpen(true)}>
+            <button
+              className="flex h-8 items-center rounded-full border border-black/8 bg-white/90 px-3 text-[12px] font-medium text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
+              onClick={() => setSwitchOpen(true)}
+            >
               切换资源
             </button>
           </div>
         </div>
       </header>
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 pt-0 pb-20 sm:py-4">
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 pt-0 pb-20 sm:py-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_308px] gap-4">
           <div>
-            <div ref={playerFrameRef} className="sticky top-14 z-40 lg:static -mx-4 sm:mx-0 aspect-video bg-black sm:rounded-lg overflow-hidden">
+            <div ref={playerFrameRef} className="sticky top-14 z-40 lg:static -mx-4 sm:mx-0 aspect-video bg-black sm:rounded-2xl sm:shadow-[0_14px_36px_rgba(36,24,80,0.16)] overflow-hidden">
               {currentUrl ? (
                 <PlayerShell
                   url={currentUrl}
@@ -390,23 +392,28 @@ function WatchContent() {
             </div>
 
             {/* 操作栏 */}
-            <div className="flex flex-wrap items-center gap-2 mt-3">
+            <div className="flex flex-wrap items-center gap-2 mt-3.5">
               <button
-                className="btn-ghost btn-sm"
+                className="flex h-8 items-center rounded-full border border-black/8 bg-white px-3.5 text-[12px] font-medium text-neutral-700 shadow-sm transition-transform active:scale-95 disabled:opacity-40 dark:border-line dark:bg-surface dark:text-content"
                 disabled={currentIndex <= 0}
                 onClick={() => goEpisode(currentIndex - 1)}
               >
                 上一集
               </button>
               <button
-                className="btn-ghost btn-sm"
+                className="flex h-8 items-center rounded-full border border-black/8 bg-white px-3.5 text-[12px] font-medium text-neutral-700 shadow-sm transition-transform active:scale-95 disabled:opacity-40 dark:border-line dark:bg-surface dark:text-content"
                 disabled={episodes.length === 0 || currentIndex >= episodes.length - 1}
                 onClick={() => goEpisode(currentIndex + 1)}
               >
                 下一集
               </button>
               <button
-                className={cn('btn-ghost btn-sm', skipPanelOpen && 'bg-chip text-content')}
+                className={cn(
+                  'flex h-8 items-center rounded-full border px-3.5 text-[12px] font-medium shadow-sm transition-colors active:scale-95',
+                  skipPanelOpen
+                    ? 'border-[#d8ccff] bg-[#efeaff] text-[#7c3aed] dark:border-[#8b6bff]/40 dark:bg-[#8b6bff]/20 dark:text-[#c7b5ff]'
+                    : 'border-black/8 bg-white text-neutral-700 dark:border-line dark:bg-surface dark:text-content'
+                )}
                 aria-expanded={skipPanelOpen}
                 aria-haspopup="dialog"
                 onClick={() => setSkipPanelOpen((v) => !v)}
@@ -421,10 +428,10 @@ function WatchContent() {
                   <span className="ml-1 inline-block size-1.5 rounded-full bg-faint" aria-label="本剧跳过已关闭" />
                 )}
               </button>
-              <label className="flex items-center gap-1.5 text-xs text-muted ml-auto cursor-pointer">
+              <label className="ml-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-black/5 bg-white/80 px-3 py-1 text-[12px] text-neutral-600 shadow-sm dark:border-line dark:bg-surface dark:text-muted">
                 <input
                   type="checkbox"
-                  className="h-3.5 w-3.5 accent-[#2563eb]"
+                  className="h-3.5 w-3.5 accent-[#8b6bff]"
                   checked={store.autoplayNext}
                   onChange={(e) => store.updateSettings({ autoplayNext: e.target.checked })}
                 />
@@ -454,24 +461,23 @@ function WatchContent() {
           </div>
 
           {/* 剧集侧栏 */}
-          <aside className="bg-surface-raised rounded-lg p-3 h-fit">
-            <div className="flex items-center justify-between gap-2 mb-2.5">
-              <h2 className="text-sm font-semibold text-content">
+          <aside className="h-fit rounded-2xl border border-black/[0.04] bg-white/95 p-3.5 shadow-[0_6px_20px_rgba(60,40,110,0.06)] dark:border-line dark:bg-surface dark:shadow-none">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-[15px] font-bold tracking-tight text-neutral-900 dark:text-content">
                 剧集列表{episodes.length > 0 && `（${episodes.length}）`}
               </h2>
-              {/* 排列开关紧贴它所作用的列表：放在这里才看得出它管的是这一栏的顺序 */}
               {episodes.length > 1 && (
                 <button
-                  className="btn-ghost btn-sm shrink-0"
+                  className="flex h-7 shrink-0 items-center gap-1 rounded-full border border-black/8 bg-white px-2.5 text-[11px] font-medium text-neutral-600 shadow-sm active:scale-95 dark:border-line dark:bg-white/5 dark:text-muted"
                   onClick={() => setReversed((v) => !v)}
                   aria-label={reversed ? '切换为正序排列' : '切换为倒序排列'}
                   title="调整剧集列表的排列顺序"
                 >
                   <Icon
                     name="arrowDown"
-                    className={cn('w-3.5 h-3.5 transition-transform', reversed && 'rotate-180')}
+                    className={cn('w-3 h-3 transition-transform', reversed && 'rotate-180')}
                   />
-                  {reversed ? '正序排列' : '倒序排列'}
+                  {reversed ? '正序' : '倒序'}
                 </button>
               )}
             </div>
@@ -524,7 +530,12 @@ function EpisodeButton({ index, active, onClick }: { index: number; active: bool
   return (
     <button
       ref={ref}
-      className={cn('btn btn-sm !px-1', active ? 'episode-active' : 'btn-ghost')}
+      className={cn(
+        'h-9 rounded-xl px-1 text-[12.5px] font-medium tabular-nums transition-all active:scale-95',
+        active
+          ? 'bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] font-semibold text-white shadow-[0_4px_12px_rgba(139,107,255,0.32)]'
+          : 'border border-black/[0.05] bg-black/[0.025] text-neutral-700 hover:bg-[#efeaff] hover:text-[#7c3aed] dark:border-line dark:bg-white/5 dark:text-content'
+      )}
       onClick={onClick}
     >
       {index + 1}

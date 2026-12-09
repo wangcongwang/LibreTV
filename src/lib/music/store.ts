@@ -4,6 +4,13 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Track } from './types';
 import { favoriteKey, trackKey } from './types';
+import {
+  clearNowPlaying,
+  mediaSessionAvailable,
+  setNowPlaying,
+  setPlaybackState,
+  setPositionState,
+} from '@/lib/media-session';
 
 /**
  * 全站音乐播放器状态。
@@ -55,6 +62,79 @@ interface MusicStore {
 
 let audio: HTMLAudioElement | null = null;
 let resolveSeq = 0;
+let lastPositionSync = 0;
+
+function syncMusicMetadata(track: Track | null) {
+  if (!track) {
+    clearNowPlaying();
+    return;
+  }
+  setNowPlaying({
+    title: track.name,
+    artist: track.artist || '未知歌手',
+    album: track.album || '影小集音乐',
+    artwork: track.cover || '/icons/icon-512.png',
+  });
+}
+
+const MEDIA_ACTIONS: MediaSessionAction[] = [
+  'play',
+  'pause',
+  'previoustrack',
+  'nexttrack',
+  'seekto',
+  'seekbackward',
+  'seekforward',
+  'stop',
+];
+
+function registerMusicMediaHandlers() {
+  if (!mediaSessionAvailable()) return;
+  const ms = navigator.mediaSession;
+  const setHandler = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+    try {
+      ms.setActionHandler(action, handler);
+    } catch {
+      /* 部分浏览器/iOS WebKit 不支持特定 action，忽略 */
+    }
+  };
+
+  setHandler('play', () => {
+    const state = useMusicPlayer.getState();
+    if (!state.playing) state.toggle();
+  });
+  setHandler('pause', () => {
+    const state = useMusicPlayer.getState();
+    if (state.playing) state.toggle();
+  });
+  setHandler('previoustrack', () => useMusicPlayer.getState().prev());
+  setHandler('nexttrack', () => useMusicPlayer.getState().next(false));
+  setHandler('seekto', (details) => {
+    if (typeof details.seekTime === 'number') {
+      useMusicPlayer.getState().seek(details.seekTime);
+    }
+  });
+  setHandler('seekbackward', (details) => {
+    const state = useMusicPlayer.getState();
+    state.seek(Math.max(0, state.progress - (details.seekOffset || 10)));
+  });
+  setHandler('seekforward', (details) => {
+    const state = useMusicPlayer.getState();
+    state.seek(state.progress + (details.seekOffset || 10));
+  });
+  setHandler('stop', () => useMusicPlayer.getState().stop());
+}
+
+function clearMusicMediaHandlers() {
+  if (!mediaSessionAvailable()) return;
+  for (const action of MEDIA_ACTIONS) {
+    try {
+      navigator.mediaSession.setActionHandler(action, null);
+    } catch {
+      /* 忽略 */
+    }
+  }
+}
 
 function ensureAudio(): HTMLAudioElement | null {
   if (typeof window === 'undefined') return null;
@@ -63,18 +143,41 @@ function ensureAudio(): HTMLAudioElement | null {
   el.preload = 'metadata';
   el.volume = useMusicPlayer.getState().volume;
   el.addEventListener('timeupdate', () => {
-    useMusicPlayer.setState({ progress: el.currentTime });
+    const currentTime = el.currentTime;
+    useMusicPlayer.setState({ progress: currentTime });
+    if (Math.abs(currentTime - lastPositionSync) >= 1) {
+      lastPositionSync = currentTime;
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
+      setPositionState(dur, currentTime, el.playbackRate || 1);
+    }
   });
   el.addEventListener('durationchange', () => {
     if (Number.isFinite(el.duration) && el.duration > 0) {
       useMusicPlayer.setState({ duration: el.duration });
+      setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
     }
+  });
+  el.addEventListener('seeked', () => {
+    lastPositionSync = el.currentTime;
+    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
+    setPositionState(dur, el.currentTime, el.playbackRate || 1);
   });
   el.addEventListener('playing', () => {
     useMusicPlayer.setState({ playing: true, loading: false, error: null });
+    registerMusicMediaHandlers();
+    syncMusicMetadata(useMusicPlayer.getState().current);
+    setPlaybackState('playing');
+    lastPositionSync = el.currentTime;
+    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
+    setPositionState(dur, el.currentTime, el.playbackRate || 1);
   });
   el.addEventListener('pause', () => {
     useMusicPlayer.setState({ playing: false });
+    if (useMusicPlayer.getState().current) {
+      setPlaybackState('paused');
+      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
+      setPositionState(dur, el.currentTime, el.playbackRate || 1);
+    }
   });
   el.addEventListener('waiting', () => {
     useMusicPlayer.setState({ loading: true });
@@ -82,6 +185,7 @@ function ensureAudio(): HTMLAudioElement | null {
   el.addEventListener('error', () => {
     if (!el.src) return;
     useMusicPlayer.setState({ playing: false, loading: false, error: '音频加载失败，换一首试试' });
+    setPlaybackState('paused');
   });
   el.addEventListener('ended', () => useMusicPlayer.getState().onEnded());
   audio = el;
@@ -156,6 +260,8 @@ async function loadAndPlay(track: Track) {
       trial: resolved.trial,
       duration: resolved.track.duration ?? 0,
     }));
+    registerMusicMediaHandlers();
+    syncMusicMetadata(resolved.track);
 
     el.src = resolved.url;
     el.volume = useMusicPlayer.getState().volume;
@@ -346,6 +452,9 @@ export const useMusicPlayer = create<MusicStore>()(
 
       stop: () => {
         resolveSeq += 1;
+        lastPositionSync = 0;
+        clearMusicMediaHandlers();
+        clearNowPlaying();
         if (audio) {
           audio.pause();
           try {

@@ -14,15 +14,17 @@ import {
   playlistById,
 } from '@/lib/music/catalog';
 import { useMusicPlayer } from '@/lib/music/store';
-import { useUserPlaylists } from '@/lib/music/user-playlists';
+import { MAX_USER_PLAYLISTS, useUserPlaylists } from '@/lib/music/user-playlists';
 import { favoriteKey, formatDuration, trackKey, type Track } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
+import { TrackActionSheet } from './track-action-sheet';
 import { useTrackDownload } from './use-track-download';
 import { SmartImage } from '@/components/smart-image';
 import {
   ChevronRightIcon,
   DownloadIcon,
   HeartIcon,
+  PauseIcon,
   PlayIcon,
   SearchIcon,
   ShuffleIcon,
@@ -47,6 +49,19 @@ const SCOPES = [
 
 type ScopeId = (typeof SCOPES)[number]['id'];
 
+const ARTIST_GROUPS = [
+  { id: 'all', label: '全部' },
+  { id: 'male', label: '华语男声' },
+  { id: 'female', label: '华语女声' },
+  { id: 'band', label: '乐队组合' },
+] as const;
+
+type ArtistGroupId = (typeof ARTIST_GROUPS)[number]['id'];
+
+const MALE_ARTISTS = new Set(['周杰伦', '陈奕迅', '朴树', '赵雷', '颜人中', '薛之谦', '毛不易', '卢冠廷', '柳爽', '许嵩']);
+const FEMALE_ARTISTS = new Set(['买辣椒也用券', '刘若英', 'G.E.M. 邓紫棋', '王菲', '莫文蔚', '张靓颖', '一支榴莲', '杨丞琳']);
+const BAND_ARTISTS = new Set(['Beyond', '逃跑计划', '五月天', '房东的猫']);
+
 const HOT_KEYWORDS = ['起风了', '晴天', '孤勇者', '周杰伦', '陈奕迅', '深夜', '影视原声'];
 const HISTORY_KEY = 'libretv-music-search-history';
 
@@ -70,15 +85,18 @@ export function MusicHome() {
   const [remoteError, setRemoteError] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [category, setCategory] = useState(MUSIC_CATEGORIES[0].id);
+  const [artistGroup, setArtistGroup] = useState<ArtistGroupId>('all');
   const [scrolled, setScrolled] = useState(false);
   const [searchExpanded, setSearchExpanded] = useState(false);
+  const [actionTrack, setActionTrack] = useState<Track | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newPlName, setNewPlName] = useState('');
+  const [newPlDesc, setNewPlDesc] = useState('');
+  const [newPlError, setNewPlError] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const onScroll = () => {
-      const y = window.scrollY;
-      setScrolled((prev) => (y > 40 ? true : y < 16 ? false : prev));
-    };
+    const onScroll = () => setScrolled(window.scrollY > 72);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -92,6 +110,7 @@ export function MusicHome() {
   const favorites = useMusicPlayer((s) => s.favorites);
   const toggleFavorite = useMusicPlayer((s) => s.toggleFavorite);
   const myPlaylists = useUserPlaylists((s) => s.playlists);
+  const createPlaylist = useUserPlaylists((s) => s.create);
 
   const q = query.trim();
   const searching = q.length > 0;
@@ -248,36 +267,51 @@ export function MusicHome() {
   const isCurrent = (track: Track) => Boolean(current && trackKey(current) === trackKey(track));
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#fdf4ec_0%,#fbf5fa_24%,#f9f7fd_56%,#ffffff_100%)] pb-52 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-[linear-gradient(180deg,#fdf4ec_0%,#fbf5fa_24%,#f9f7fd_56%,#ffffff_100%)] pb-52 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      {/* 顶部：标题 + 可缩放搜索框（上滑缩放到右上角图标）+ 分区 Tab / 搜索结果范围 */}
+      {/* 顶部：标题 + 常驻搜索框 + 分区 Tab / 搜索结果范围 */}
       <header className="sticky top-0 z-30 bg-[#fdf5ef]/85 px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/85">
         <div className="mx-auto w-full max-w-3xl">
           <div className="flex items-center justify-between gap-3">
-            <h1 className="text-[22px] font-bold tracking-tight">听歌</h1>
-            <button
-              type="button"
-              aria-label="展开搜索"
-              onClick={() => {
-                setSearchExpanded(true);
-                requestAnimationFrame(() => searchRef.current?.focus());
-              }}
-              className={cn(
-                'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/5 bg-white/90 text-neutral-600 shadow-[0_2px_10px_rgba(60,40,110,0.08)] transition-all duration-300 ease-out active:scale-95 dark:border-line dark:bg-surface dark:text-content',
-                showFullSearch ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'
-              )}
-            >
-              <SearchIcon className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2">
+              <h1 className="text-[22px] font-bold tracking-tight">听歌</h1>
+              <svg className="h-5 w-6 shrink-0" viewBox="0 0 24 20" fill="none" aria-hidden>
+                <defs>
+                  <linearGradient id="music-title-wave" x1="0" y1="0" x2="24" y2="0" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stopColor="#8b6bff" />
+                    <stop offset="100%" stopColor="#ff6ba8" />
+                  </linearGradient>
+                </defs>
+                <rect x="1" y="7" width="2.6" height="6" rx="1.3" fill="url(#music-title-wave)" />
+                <rect x="6" y="3" width="2.6" height="14" rx="1.3" fill="url(#music-title-wave)" />
+                <rect x="11" y="1" width="2.6" height="18" rx="1.3" fill="url(#music-title-wave)" />
+                <rect x="16" y="5" width="2.6" height="10" rx="1.3" fill="url(#music-title-wave)" />
+                <rect x="21" y="8" width="2.6" height="4" rx="1.3" fill="url(#music-title-wave)" />
+              </svg>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="展开搜索"
+                onClick={() => {
+                  setSearchExpanded(true);
+                  requestAnimationFrame(() => searchRef.current?.focus());
+                }}
+                className={cn(
+                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/5 bg-white/90 text-neutral-600 shadow-[0_2px_10px_rgba(60,40,110,0.08)] transition-all duration-300 ease-out active:scale-95 dark:border-line dark:bg-surface dark:text-content',
+                  showFullSearch ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'
+                )}
+              >
+                <SearchIcon className="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
           <div
             className={cn(
-              'origin-top-right transition-all duration-300 ease-out',
-              showFullSearch
-                ? 'mt-2.5 max-h-12 scale-100 opacity-100'
-                : 'pointer-events-none mt-0 max-h-0 -translate-y-2 scale-90 overflow-hidden opacity-0'
+              'origin-top transition-all duration-200 ease-out',
+              showFullSearch ? 'max-h-12 opacity-100' : 'pointer-events-none max-h-0 overflow-hidden opacity-0'
             )}
           >
             <form
@@ -297,7 +331,6 @@ export function MusicHome() {
                 onFocus={() => setFocused(true)}
                 onBlur={() => {
                   setFocused(false);
-                  if (!query.trim()) setSearchExpanded(false);
                 }}
                 placeholder="搜索歌曲、歌手、歌单..."
                 aria-label="搜索歌曲、歌手、歌单"
@@ -406,7 +439,11 @@ export function MusicHome() {
             {/* 音乐特辑 */}
             <section className="relative overflow-hidden rounded-2xl bg-[linear-gradient(125deg,#181c3a_0%,#291c48_60%,#3b1f4f_100%)] p-4 text-white shadow-[0_14px_32px_rgba(36,24,80,0.24)]">
               <WaveArt className="pointer-events-none absolute -right-4 bottom-0 h-full w-[60%] opacity-90" />
-              <div className="relative z-10 max-w-[66%]">
+              <div className="relative z-10 max-w-[68%]">
+                <span className="mb-2 inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[10.5px] font-medium text-white/90 backdrop-blur">
+                  <span className="text-[#c4b5fd]">✦</span>
+                  今日特别推荐
+                </span>
                 <h2 className="text-[16px] font-bold leading-snug">音乐特辑 · 发现好声音</h2>
                 <p className="mt-1 text-[11px] leading-relaxed text-white/75">根据你的状态，推荐适合此时的旋律</p>
                 <button
@@ -456,6 +493,10 @@ export function MusicHome() {
                   <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="w-[108px] shrink-0 text-left active:scale-[0.98]">
                     <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
                       <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                      <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/45 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur-sm">
+                        <HeadphoneMiniIcon className="h-2.5 w-2.5 shrink-0" />
+                        {p.plays}
+                      </span>
                       <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-neutral-900 shadow backdrop-blur">
                         <PlayIcon className="ml-0.5 h-3 w-3" />
                       </span>
@@ -474,17 +515,27 @@ export function MusicHome() {
             <Section
               title="热门歌曲"
               action={
-                <button
-                  type="button"
-                  onClick={() => {
-                    const shuffled = [...TRACKS].sort(() => Math.random() - 0.5);
-                    play(shuffled[0], shuffled);
-                  }}
-                  className="flex items-center gap-1 rounded-full border border-black/5 bg-white px-2.5 py-1 text-[11px] text-neutral-700 shadow-sm dark:border-line dark:bg-surface dark:text-muted"
-                >
-                  <ShuffleIcon className="h-3 w-3" />
-                  随机播放
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const shuffled = [...TRACKS].sort(() => Math.random() - 0.5);
+                      play(shuffled[0], shuffled);
+                    }}
+                    className="flex items-center gap-1 rounded-full border border-black/5 bg-white px-2.5 py-1 text-[11px] text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-muted"
+                  >
+                    <ShuffleIcon className="h-3 w-3" />
+                    随机播放
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => TRACKS[0] && play(TRACKS[0], TRACKS)}
+                    className="flex items-center gap-1 rounded-full border border-black/5 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-800 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
+                  >
+                    <PlayIcon className="h-3 w-3" />
+                    播放全部
+                  </button>
+                </div>
               }
             >
               <ul className="space-y-0.5">
@@ -494,11 +545,14 @@ export function MusicHome() {
                     index={i + 1}
                     track={t}
                     queue={TRACKS}
+                    showCover
+                    goldFirst
                     active={isCurrent(t)}
                     playing={playing}
                     favorite={favorites.includes(favoriteKey(t))}
                     onPlay={() => (isCurrent(t) ? toggle() : play(t, TRACKS))}
                     onToggleFavorite={() => toggleFavorite(t)}
+                    onMore={() => setActionTrack(t)}
                   />
                 ))}
               </ul>
@@ -506,106 +560,308 @@ export function MusicHome() {
           </div>
         ) : tab === 'playlist' ? (
           <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-[16px] font-bold tracking-tight">我创建的歌单</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewPlName('');
+                  setNewPlDesc('');
+                  setNewPlError(
+                    myPlaylists.length >= MAX_USER_PLAYLISTS
+                      ? `最多创建 ${MAX_USER_PLAYLISTS} 个歌单，请先删除一个`
+                      : ''
+                  );
+                  setCreateOpen(true);
+                }}
+                className="flex items-center gap-1 rounded-full border border-black/8 bg-white px-3 py-1 text-[11.5px] font-medium text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
+              >
+                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden>
+                  <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+                </svg>
+                新建
+              </button>
+            </div>
+
             {myPlaylists.length > 0 && (
-              <Section title="我创建的歌单">
-                <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
-                  {myPlaylists.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => openPlaylist(p.id)}
-                      className="w-[108px] shrink-0 text-left active:scale-[0.98]"
-                    >
-                      <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
-                        <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
-                      </div>
-                      <p className="mt-1.5 truncate text-[12.5px] font-medium">{p.name}</p>
-                      <p className="mt-0.5 text-[10px] text-neutral-400">{p.tracks.length} 首 · 我创建</p>
-                    </button>
-                  ))}
-                </div>
-              </Section>
+              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
+                {myPlaylists.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => openPlaylist(p.id)}
+                    className="w-[108px] shrink-0 text-left active:scale-[0.98]"
+                  >
+                    <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
+                      {p.tracks[0]?.cover ? (
+                        <SmartImage
+                          url={p.tracks[0].cover}
+                          mode="direct"
+                          alt={p.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <CoverArt
+                          seed={p.tracks[0] ? p.tracks[0].album || p.tracks[0].name : p.id}
+                          motif={p.tracks[0] ? undefined : p.motif}
+                          className="h-full w-full"
+                        />
+                      )}
+                      <span className="absolute left-2 top-2 rounded-full bg-black/40 px-2 py-0.5 text-[10px] text-white backdrop-blur">
+                        {p.tracks.length} 首
+                      </span>
+                    </div>
+                    <p className="mt-1.5 truncate text-[12.5px] font-semibold">{p.name}</p>
+                    <p className="mt-0.5 truncate text-[10.5px] text-neutral-400">
+                      {p.desc || `${p.tracks.length} 首 · 我创建`}
+                    </p>
+                  </button>
+                ))}
+              </div>
             )}
+
             <div className="grid grid-cols-2 gap-3">
               {PLAYLISTS.map((p) => (
                 <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="text-left active:scale-[0.98]">
                   <div className="relative aspect-square overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
                     <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
-                    <span className="absolute left-2 top-2 rounded-full bg-black/35 px-2 py-0.5 text-[10px] text-white backdrop-blur">
+                    <span className="absolute left-2 top-2 rounded-full bg-black/40 px-2 py-0.5 text-[10px] font-medium text-white backdrop-blur">
                       {p.tracks.length} 首
                     </span>
                   </div>
-                  <p className="mt-1.5 truncate text-[13px] font-medium">{p.name}</p>
-                  <p className="truncate text-[10px] text-neutral-400">{p.desc}</p>
+                  <p className="mt-2 truncate text-[13.5px] font-semibold">{p.name}</p>
+                  <p className="mt-0.5 truncate text-[11px] text-neutral-400">{p.desc}</p>
                 </button>
               ))}
             </div>
           </div>
         ) : tab === 'rank' ? (
-          <div className="space-y-5">
-            <div className="grid grid-cols-3 gap-2.5">
-              {RANK_BOARDS.map((board) => (
+          <div className="space-y-6">
+            {/* 顶部三张榜单卡：热歌榜 / 新歌榜 / 飙升榜 */}
+            <div className="grid grid-cols-3 gap-2.5 pt-1">
+              {RANK_BOARDS.map((board, boardIdx) => {
+                const boardTracks = board.trackNames
+                  .map((name) => TRACKS.find((t) => t.name === name))
+                  .filter((t): t is Track => Boolean(t));
+
+                const headerGradient =
+                  board.id === 'hot'
+                    ? 'bg-[linear-gradient(135deg,#9b8aff_0%,#f573a8_100%)]'
+                    : board.id === 'new'
+                      ? 'bg-[linear-gradient(135deg,#9f6bff_0%,#4ea8f8_100%)]'
+                      : 'bg-[linear-gradient(135deg,#ff8787_0%,#f45d9b_100%)]';
+
+                const playColor =
+                  board.id === 'hot'
+                    ? 'text-[#f45d9b]'
+                    : board.id === 'new'
+                      ? 'text-[#4ea8f8]'
+                      : 'text-[#ff7597]';
+
+                const numColors =
+                  board.id === 'hot'
+                    ? ['text-[#f43f5e]', 'text-[#ec4899]', 'text-[#f59e0b]']
+                    : board.id === 'new'
+                      ? ['text-[#6366f1]', 'text-[#8b5cf6]', 'text-[#f59e0b]']
+                      : ['text-[#ef4444]', 'text-[#f43f5e]', 'text-[#f59e0b]'];
+
+                return (
+                  <button
+                    key={board.id}
+                    type="button"
+                    onClick={() => {
+                      if (boardTracks[0]) play(boardTracks[0], boardTracks);
+                    }}
+                    className="group relative flex flex-col overflow-visible rounded-2xl border border-black/[0.04] bg-white text-left shadow-[0_6px_18px_rgba(60,40,110,0.08)] transition-transform active:scale-[0.98] dark:border-line dark:bg-surface dark:shadow-none"
+                  >
+                    {/* 热歌榜右上角火焰角标 */}
+                    {boardIdx === 0 && (
+                      <span className="pointer-events-none absolute -right-1.5 -top-2.5 z-20 drop-shadow-[0_4px_8px_rgba(249,115,22,0.45)]" aria-hidden>
+                        <svg className="h-7 w-7" viewBox="0 0 32 32" fill="none">
+                          <path
+                            d="M17.5 3c.5 4.2-2.2 6.8-4.5 9.2-2 2.1-3.5 4.4-3.5 7.3A8.5 8.5 0 0 0 18 28a8.5 8.5 0 0 0 8.5-8.5c0-4.6-2.9-8.3-5.8-10.7-.4 2-1.5 3.1-2.7 3.6.9-2.8.8-6.4-.5-9.4Z"
+                            fill="url(#hot-flame-grad)"
+                          />
+                          <path
+                            d="M17.2 15.5c-.2 2-1.5 3.2-2.6 4.4-.9 1-1.6 2-1.6 3.3a4 4 0 0 0 8 0c0-2.4-1.8-4.8-3.8-7.7Z"
+                            fill="#fde047"
+                          />
+                          <defs>
+                            <linearGradient id="hot-flame-grad" x1="16" y1="3" x2="18" y2="28" gradientUnits="userSpaceOnUse">
+                              <stop stopColor="#fb923c" />
+                              <stop offset="1" stopColor="#ef4444" />
+                            </linearGradient>
+                          </defs>
+                        </svg>
+                      </span>
+                    )}
+
+                    {/* 顶部渐变头 */}
+                    <div className={cn('relative h-[78px] overflow-hidden rounded-t-2xl p-2.5', headerGradient)}>
+                      <p className="relative z-10 text-[13px] font-bold leading-tight text-white">{board.name}</p>
+                      <p className="relative z-10 mt-0.5 text-[10px] text-white/80">{board.hint}</p>
+
+                      {/* 右侧装饰图形 */}
+                      {board.id === 'hot' ? (
+                        <svg className="pointer-events-none absolute -bottom-1 right-1 h-14 w-14 text-white/25" viewBox="0 0 48 48" fill="currentColor" aria-hidden>
+                          <path d="M26 6c.6 5.5-3 9-6 12-2.7 2.8-4.5 5.8-4.5 9.5a11.5 11.5 0 0 0 23 0c0-6.2-3.8-11-7.6-14.2-.6 2.6-2 4-3.6 4.7 1.2-3.7 1.1-8.4-1.3-12Z" />
+                        </svg>
+                      ) : board.id === 'new' ? (
+                        <svg className="pointer-events-none absolute right-2 top-2.5 h-12 w-14 text-white/30" viewBox="0 0 56 44" fill="currentColor" aria-hidden>
+                          <rect x="4" y="16" width="4" height="12" rx="2" />
+                          <rect x="12" y="10" width="4" height="24" rx="2" />
+                          <rect x="20" y="4" width="4" height="36" rx="2" />
+                          <rect x="28" y="12" width="4" height="20" rx="2" />
+                          <rect x="36" y="7" width="4" height="30" rx="2" />
+                          <rect x="44" y="14" width="4" height="16" rx="2" />
+                        </svg>
+                      ) : (
+                        <svg className="pointer-events-none absolute right-1.5 top-3 h-12 w-14 text-white/30" viewBox="0 0 56 44" fill="none" stroke="currentColor" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                          <path d="M6 34 21 21l10 7L49 10" />
+                          <path d="M38 10h11v11" />
+                        </svg>
+                      )}
+
+                      {/* 热歌榜左下角叠层小封面 */}
+                      {board.id === 'hot' && (
+                        <div className="relative z-10 mt-2 flex items-center -space-x-1.5">
+                          {boardTracks.slice(0, 3).map((bt) => (
+                            <span
+                              key={bt.name}
+                              className="h-5 w-5 overflow-hidden rounded border border-white/70 bg-[#1a1230] shadow-sm"
+                            >
+                              <CoverArt seed={bt.album || bt.name} className="h-full w-full" />
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {/* 右下角播放圆钮 */}
+                      <span
+                        className={cn(
+                          'absolute bottom-1.5 right-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-white/95 shadow-sm',
+                          playColor
+                        )}
+                      >
+                        <PlayIcon className="ml-0.5 h-3 w-3" />
+                      </span>
+                    </div>
+
+                    {/* 底部前三曲目预览 */}
+                    <div className="space-y-1 p-2">
+                      {boardTracks.slice(0, 3).map((bt, idx) => (
+                        <p key={bt.name} className="truncate text-[10.5px] leading-snug text-neutral-700 dark:text-content">
+                          <span className={cn('mr-1 font-bold tabular-nums', numColors[idx] ?? 'text-[#8b6bff]')}>
+                            {idx + 1}
+                          </span>
+                          <span className="font-medium">{bt.name}</span>
+                          <span className="text-neutral-400"> · {bt.artist}</span>
+                        </p>
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 流行音乐榜 */}
+            <section>
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[18px] font-bold tracking-tight text-neutral-900 dark:text-content">流行音乐榜</h2>
+                  <p className="mt-0.5 text-[11px] text-neutral-400">
+                    今日更新 · {TRACKS.slice(4, 16).length}首
+                  </p>
+                </div>
                 <button
-                  key={board.id}
                   type="button"
                   onClick={() => {
-                    const tracks = board.trackNames
-                      .map((name) => TRACKS.find((t) => t.name === name))
-                      .filter((t): t is Track => Boolean(t));
-                    if (tracks[0]) play(tracks[0], tracks);
+                    const list = TRACKS.slice(4, 16);
+                    if (list[0]) play(list[0], list);
                   }}
-                  className="overflow-hidden rounded-2xl bg-white text-left shadow-[0_4px_16px_rgba(60,40,110,0.08)] active:scale-[0.98] dark:bg-surface"
+                  className="flex shrink-0 items-center gap-1.5 rounded-full border border-black/8 bg-white px-3.5 py-1.5 text-[12px] font-medium text-neutral-800 shadow-[0_2px_8px_rgba(40,30,80,0.06)] active:scale-95 dark:border-line dark:bg-surface dark:text-content"
                 >
-                  <div className="h-16 bg-[linear-gradient(120deg,#b18cff,#ff6ba8)] p-2">
-                    <p className="text-[12px] font-semibold text-white">{board.name}</p>
-                    <p className="text-[9px] text-white/70">{board.hint}</p>
-                  </div>
-                  <div className="space-y-0.5 p-2">
-                    {board.trackNames.map((name, i) => (
-                      <p key={name} className="truncate text-[10px] text-neutral-600 dark:text-muted">
-                        <span className="mr-1 font-semibold text-[#8b6bff]">{i + 1}</span>
-                        {name}
-                      </p>
-                    ))}
-                  </div>
+                  <PlayIcon className="h-3 w-3" />
+                  播放全部
+                </button>
+              </div>
+
+              <ul className="space-y-2">
+                {TRACKS.slice(4, 16).map((t, i) => {
+                  const rankQueue = TRACKS.slice(4, 16);
+                  const trend = i === 0 || i === 3 ? 'up' : 'flat';
+                  return (
+                    <RankTrackRow
+                      key={`${t.name}-rank-${i}`}
+                      index={i + 1}
+                      trend={trend}
+                      track={t}
+                      active={isCurrent(t)}
+                      playing={playing}
+                      favorite={favorites.includes(favoriteKey(t))}
+                      onPlay={() => (isCurrent(t) ? toggle() : play(t, rankQueue))}
+                      onToggleFavorite={() => toggleFavorite(t)}
+                      onMore={() => setActionTrack(t)}
+                    />
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
+        ) : tab === 'artist' ? (
+          <div className="space-y-4">
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 no-scrollbar">
+              {ARTIST_GROUPS.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => setArtistGroup(g.id)}
+                  className={cn(
+                    'shrink-0 rounded-full px-3.5 py-1.5 text-[12px] transition-colors',
+                    g.id === artistGroup
+                      ? 'bg-[linear-gradient(90deg,#8b6bff,#ec4899)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
+                      : 'border border-black/5 bg-white text-neutral-600 shadow-sm dark:border-line dark:bg-surface dark:text-muted'
+                  )}
+                >
+                  {g.label}
                 </button>
               ))}
             </div>
 
-            <Section title="流行音乐榜">
-              <ul className="space-y-0.5">
-                {TRACKS.slice(4, 12).map((t, i) => (
-                  <TrackRow
-                    key={`${t.name}-rank-${i}`}
-                    index={i + 1}
-                    track={t}
-                    queue={TRACKS.slice(4, 12)}
-                    active={isCurrent(t)}
-                    playing={playing}
-                    favorite={favorites.includes(favoriteKey(t))}
-                    onPlay={() => (isCurrent(t) ? toggle() : play(t, TRACKS.slice(4, 12)))}
-                    onToggleFavorite={() => toggleFavorite(t)}
-                  />
-                ))}
-              </ul>
-            </Section>
-          </div>
-        ) : tab === 'artist' ? (
-          <div className="grid grid-cols-3 gap-x-3 gap-y-5 pt-1 sm:grid-cols-5">
-            {ARTISTS.map((artist) => (
-              <button
-                key={artist.name}
-                type="button"
-                onClick={() => play(artist.tracks[0], artist.tracks)}
-                className="flex flex-col items-center gap-1.5 active:scale-95"
-              >
-                <span className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[linear-gradient(140deg,#efe8ff,#ffe3ee)] text-[18px] font-semibold text-[#8b6bff] shadow-[0_6px_18px_rgba(60,40,110,0.12)] dark:bg-surface">
-                  {artist.name.slice(0, 1)}
-                </span>
-                <span className="max-w-full truncate text-[11px] text-neutral-700 dark:text-content">{artist.name}</span>
-                <span className="text-[9px] text-neutral-400">{artist.tracks.length} 首</span>
-              </button>
-            ))}
+            <div className="grid grid-cols-3 gap-x-3 gap-y-5 pt-1 sm:grid-cols-4">
+              {ARTISTS.filter((artist) => {
+                if (artistGroup === 'male') return MALE_ARTISTS.has(artist.name);
+                if (artistGroup === 'female') return FEMALE_ARTISTS.has(artist.name);
+                if (artistGroup === 'band') return BAND_ARTISTS.has(artist.name);
+                return true;
+              }).map((artist) => (
+                <button
+                  key={artist.name}
+                  type="button"
+                  onClick={() => play(artist.tracks[0], artist.tracks)}
+                  className="flex flex-col items-center gap-1.5 active:scale-95"
+                >
+                  <span className="rounded-full bg-[linear-gradient(135deg,#c4b5fd,#f9a8d4)] p-[2.5px] shadow-[0_6px_18px_rgba(60,40,110,0.12)]">
+                    <span className="flex h-[74px] w-[74px] items-center justify-center overflow-hidden rounded-full bg-[linear-gradient(140deg,#efe8ff,#ffe3ee)] text-[22px] font-bold text-[#8b6bff] dark:bg-[#141c29]">
+                      {artist.tracks[0]?.cover ? (
+                        <SmartImage
+                          url={artist.tracks[0].cover}
+                          mode="direct"
+                          alt={artist.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        artist.name.slice(0, 1)
+                      )}
+                    </span>
+                  </span>
+                  <span className="max-w-full truncate text-[12.5px] font-semibold text-neutral-800 dark:text-content">
+                    {artist.name}
+                  </span>
+                  <span className="text-[10.5px] text-neutral-400">{artist.tracks.length}首</span>
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
@@ -618,8 +874,8 @@ export function MusicHome() {
                   className={cn(
                     'shrink-0 rounded-full px-3.5 py-1.5 text-[12px] transition-colors',
                     c.id === category
-                      ? 'bg-[linear-gradient(90deg,#8b6bff,#ff6ba8)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
-                      : 'bg-white text-neutral-600 shadow-sm dark:bg-surface dark:text-muted'
+                      ? 'bg-[linear-gradient(90deg,#8b6bff,#ec4899)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
+                      : 'border border-black/5 bg-white text-neutral-600 shadow-sm dark:border-line dark:bg-surface dark:text-muted'
                   )}
                 >
                   {c.name}
@@ -632,8 +888,8 @@ export function MusicHome() {
                   <div className="aspect-square overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
                     <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
                   </div>
-                  <p className="mt-1.5 truncate text-[13px] font-medium">{p.name}</p>
-                  <p className="text-[10px] text-neutral-400">{p.tracks.length} 首 · {p.plays}</p>
+                  <p className="mt-2 truncate text-[13.5px] font-semibold">{p.name}</p>
+                  <p className="mt-0.5 text-[11px] text-neutral-400">{p.plays}播放</p>
                 </button>
               ))}
             </div>
@@ -645,8 +901,9 @@ export function MusicHome() {
                   <button
                     type="button"
                     onClick={() => categoryTracks[0] && play(categoryTracks[0], categoryTracks)}
-                    className="text-[11px] text-neutral-400"
+                    className="flex items-center gap-1 rounded-full border border-black/8 bg-white px-3 py-1 text-[11.5px] font-medium text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
                   >
+                    <PlayIcon className="h-3 w-3" />
                     播放全部
                   </button>
                 }
@@ -671,6 +928,74 @@ export function MusicHome() {
           </div>
         )}
       </main>
+      <TrackActionSheet track={actionTrack} onClose={() => setActionTrack(null)} />
+
+      {/* 新建歌单弹层 */}
+      {createOpen && (
+        <div
+          className="fixed inset-0 z-[85] flex items-start justify-center overflow-y-auto bg-black/40 px-3 pb-6 pt-[max(56px,12dvh)] sm:items-center sm:py-6"
+          onClick={() => setCreateOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="创建歌单"
+            className="max-h-[82dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 shadow-[0_20px_50px_rgba(30,20,60,0.28)] dark:bg-surface"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[16px] font-semibold">创建歌单</h3>
+            <p className="mt-1 text-[11px] text-neutral-400 dark:text-muted">
+              最多创建 {MAX_USER_PLAYLISTS} 个 · 当前 {myPlaylists.length}/{MAX_USER_PLAYLISTS}
+            </p>
+            <input
+              autoFocus
+              value={newPlName}
+              maxLength={20}
+              onChange={(e) => {
+                setNewPlName(e.target.value);
+                setNewPlError('');
+              }}
+              placeholder="歌单名称（必填，20 字以内）"
+              aria-label="歌单名称"
+              className="mt-3 h-10 w-full rounded-xl border border-black/8 bg-black/[0.02] px-3 text-[13px] outline-none placeholder:text-neutral-400 focus:border-[#b9a4ff] dark:border-line dark:bg-white/5"
+            />
+            <input
+              value={newPlDesc}
+              maxLength={40}
+              onChange={(e) => setNewPlDesc(e.target.value)}
+              placeholder="简介（选填）"
+              aria-label="歌单简介"
+              className="mt-2 h-10 w-full rounded-xl border border-black/8 bg-black/[0.02] px-3 text-[13px] outline-none placeholder:text-neutral-400 focus:border-[#b9a4ff] dark:border-line dark:bg-white/5"
+            />
+            {newPlError && <p className="mt-2 text-[11.5px] text-[#e5484d]">{newPlError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                className="h-10 flex-1 rounded-full border border-black/8 bg-white text-[13px] text-neutral-600 active:scale-[0.98] dark:border-line dark:bg-white/5 dark:text-muted"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const res = createPlaylist(newPlName, newPlDesc);
+                  if (!res.ok) {
+                    setNewPlError(res.error || '创建失败');
+                    return;
+                  }
+                  setCreateOpen(false);
+                  if (res.id) openPlaylist(res.id);
+                }}
+                disabled={!newPlName.trim()}
+                className="h-10 flex-1 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] text-[13px] font-medium text-white shadow-[0_8px_20px_rgba(139,107,255,0.3)] active:scale-[0.98] disabled:opacity-45 disabled:shadow-none"
+              >
+                创建
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -687,6 +1012,120 @@ function Section({ title, action, children }: { title: string; action?: React.Re
   );
 }
 
+function RankTrackRow({
+  index,
+  trend,
+  track,
+  active,
+  playing,
+  favorite,
+  onPlay,
+  onToggleFavorite,
+  onMore,
+}: {
+  index: number;
+  trend: 'up' | 'flat';
+  track: Track;
+  active: boolean;
+  playing: boolean;
+  favorite: boolean;
+  onPlay: () => void;
+  onToggleFavorite: () => void;
+  onMore: () => void;
+}) {
+  const { download, isDownloading } = useTrackDownload();
+  const downloading = isDownloading(track);
+  const rankColor =
+    index === 1
+      ? 'text-[#d4a017]'
+      : index === 2
+        ? 'text-neutral-400 dark:text-neutral-400'
+        : index === 3
+          ? 'text-[#b87333]'
+          : 'text-neutral-800 dark:text-content';
+
+  return (
+    <li
+      className={cn(
+        'flex items-center gap-2.5 rounded-2xl border border-black/[0.04] bg-white/95 px-3 py-2.5 shadow-[0_2px_10px_rgba(60,40,110,0.04)] dark:border-line dark:bg-surface dark:shadow-none',
+        active && 'border-[#8b6bff]/35 bg-[#8b6bff]/[0.06] dark:bg-[#8b6bff]/10'
+      )}
+    >
+      <button type="button" onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+        {/* 排名数字 + 趋势 */}
+        <span className="flex w-6 shrink-0 flex-col items-center leading-none">
+          <span className={cn('text-[15px] font-bold tabular-nums', active ? 'text-[#7c5cff]' : rankColor)}>
+            {String(index).padStart(2, '0')}
+          </span>
+          {active && playing ? (
+            <PauseIcon className="mt-1 h-2.5 w-2.5 text-[#7c5cff]" />
+          ) : trend === 'up' ? (
+            <span className="mt-0.5 text-[9px] font-medium text-[#ef4444]">▲1</span>
+          ) : (
+            <span className="mt-0.5 text-[9px] text-neutral-300 dark:text-neutral-500">—</span>
+          )}
+        </span>
+
+        {/* 正方形圆角封面 */}
+        <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[#1a1230] shadow-sm">
+          {track.cover ? (
+            <SmartImage url={track.cover} mode="direct" alt={track.name} className="h-full w-full object-cover" />
+          ) : (
+            <CoverArt seed={track.album || track.name} className="h-full w-full" />
+          )}
+        </span>
+
+        {/* 歌名 + 歌手 */}
+        <span className="min-w-0 flex-1">
+          <span className={cn('block truncate text-[14.5px] font-semibold', active ? 'text-[#7c5cff]' : 'text-neutral-900 dark:text-content')}>
+            {track.name}
+          </span>
+          <span className="mt-0.5 block truncate text-[11.5px] text-neutral-400">
+            {track.artist}
+          </span>
+        </span>
+      </button>
+
+      {/* 右侧时长与操作 */}
+      <span className="shrink-0 text-[12px] tabular-nums text-neutral-400">
+        {formatDuration(track.duration)}
+      </span>
+      <button
+        type="button"
+        aria-label={downloading ? '下载中' : '下载'}
+        disabled={downloading}
+        onClick={() => void download(track)}
+        className="shrink-0 rounded-full p-1 text-neutral-400 transition-colors hover:text-neutral-600 disabled:opacity-40 dark:text-white/40"
+      >
+        <DownloadIcon className={cn('h-4 w-4', downloading && 'animate-pulse')} />
+      </button>
+      <button
+        type="button"
+        aria-label={favorite ? '取消收藏' : '收藏'}
+        onClick={onToggleFavorite}
+        className={cn(
+          'shrink-0 rounded-full p-1 transition-colors',
+          favorite ? 'text-[#ff5f8f]' : 'text-neutral-400 hover:text-neutral-600 dark:text-white/40'
+        )}
+      >
+        <HeartIcon className="h-4 w-4" filled={favorite} />
+      </button>
+      <button
+        type="button"
+        aria-label={`更多操作 ${track.name}`}
+        onClick={onMore}
+        className="shrink-0 rounded-full p-1 text-neutral-400 transition-colors hover:text-neutral-600 dark:text-white/40"
+      >
+        <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+          <circle cx="5" cy="12" r="1.75" />
+          <circle cx="12" cy="12" r="1.75" />
+          <circle cx="19" cy="12" r="1.75" />
+        </svg>
+      </button>
+    </li>
+  );
+}
+
 function TrackRow({
   index,
   track,
@@ -695,8 +1134,11 @@ function TrackRow({
   favorite,
   query,
   trial,
+  showCover,
+  goldFirst,
   onPlay,
   onToggleFavorite,
+  onMore,
 }: {
   index: number;
   track: Track;
@@ -706,17 +1148,38 @@ function TrackRow({
   favorite: boolean;
   query?: string;
   trial?: boolean;
+  showCover?: boolean;
+  goldFirst?: boolean;
   onPlay: () => void;
   onToggleFavorite: () => void;
+  onMore?: () => void;
 }) {
   const { download, isDownloading } = useTrackDownload();
   const downloading = isDownloading(track);
   return (
-    <li className={cn('flex items-center gap-3 rounded-xl px-1.5 py-2', active && 'bg-[#8b6bff]/8')}>
-      <button type="button" onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-        <span className={cn('w-5 shrink-0 text-center text-[12px] tabular-nums', active ? 'font-semibold text-[#8b6bff]' : 'text-neutral-400')}>
+    <li className={cn('flex items-center gap-2.5 rounded-xl px-1.5 py-2', active && 'bg-[#8b6bff]/8')}>
+      <button type="button" onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+        <span
+          className={cn(
+            'w-5 shrink-0 text-center text-[13px] tabular-nums',
+            active
+              ? 'font-semibold text-[#8b6bff]'
+              : goldFirst && index === 1
+                ? 'font-bold text-[#d4a017]'
+                : 'text-neutral-400'
+          )}
+        >
           {active && playing ? '♪' : String(index).padStart(2, '0')}
         </span>
+        {showCover && (
+          <span className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-[#1a1230] shadow-sm">
+            {track.cover ? (
+              <SmartImage url={track.cover} mode="direct" alt={track.name} className="h-full w-full object-cover" />
+            ) : (
+              <CoverArt seed={track.album || track.name} className="h-full w-full" />
+            )}
+          </span>
+        )}
         <span className="min-w-0 flex-1">
           <span className={cn('block truncate text-[14px] font-medium', active ? 'text-[#7c5cff]' : 'text-neutral-900 dark:text-content')}>
             <Highlight text={track.name} query={query} />
@@ -754,6 +1217,20 @@ function TrackRow({
       >
         <HeartIcon className="h-4 w-4" filled={favorite} />
       </button>
+      {onMore && (
+        <button
+          type="button"
+          aria-label={`更多操作 ${track.name}`}
+          onClick={onMore}
+          className="shrink-0 rounded-full p-1 text-neutral-300 transition-colors hover:text-neutral-500 dark:text-white/25"
+        >
+          <svg className="h-4 w-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <circle cx="5" cy="12" r="1.75" />
+            <circle cx="12" cy="12" r="1.75" />
+            <circle cx="19" cy="12" r="1.75" />
+          </svg>
+        </button>
+      )}
     </li>
   );
 }

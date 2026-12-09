@@ -80,14 +80,19 @@ export function TrackActionSheet({
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-end justify-center bg-black/45 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:items-center"
+      className={cn(
+        'fixed inset-0 z-[85] flex justify-center overflow-y-auto bg-black/45 px-3 sm:items-center sm:py-6',
+        creating
+          ? 'items-start pb-6 pt-[max(44px,10dvh)]'
+          : 'items-end pb-[calc(env(safe-area-inset-bottom)+12px)]'
+      )}
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="歌曲操作"
-        className="w-full max-w-md overflow-hidden rounded-3xl bg-white p-4 shadow-[0_20px_50px_rgba(30,20,60,0.3)] dark:bg-surface"
+        className="max-h-[84dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 shadow-[0_20px_50px_rgba(30,20,60,0.3)] dark:bg-surface"
         onClick={(e) => e.stopPropagation()}
       >
         {/* 歌曲信息头部 */}

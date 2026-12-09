@@ -313,14 +313,14 @@ export default function MinePage() {
       {/* 新建歌单弹层 */}
       {createOpen && (
         <div
-          className="fixed inset-0 z-[80] flex items-end justify-center bg-black/40 px-3 pb-[calc(env(safe-area-inset-bottom)+12px)] sm:items-center"
+          className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/40 px-3 pb-6 pt-[max(56px,12dvh)] sm:items-center sm:py-6"
           onClick={() => setCreateOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label="创建歌单"
-            className="w-full max-w-md rounded-3xl bg-white p-4 shadow-[0_20px_50px_rgba(30,20,60,0.28)] dark:bg-surface"
+            className="max-h-[82dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 shadow-[0_20px_50px_rgba(30,20,60,0.28)] dark:bg-surface"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-[16px] font-semibold">创建歌单</h3>

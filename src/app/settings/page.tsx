@@ -141,7 +141,7 @@ export default function SettingsPage() {
       </header>
 
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-10 sm:py-6 space-y-5">
-        <h1 className="hidden text-xl font-bold text-neutral-900 sm:block dark:text-white">设置</h1>
+        <h1 className="hidden text-center text-xl font-bold text-neutral-900 sm:block dark:text-white">设置</h1>
 
         {/* 分组 1：播放设置 */}
         <SettingsGroup title="播放设置">

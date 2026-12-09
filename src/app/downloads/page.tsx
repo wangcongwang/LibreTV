@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Header } from '@/components/header';
 import { DOWNLOADS_UPDATED_EVENT } from '@/components/download-manager';
@@ -43,7 +42,6 @@ function parseMusicTitle(rawTitle: string): { name: string; artist: string } {
 }
 
 export default function DownloadsPage() {
-  const router = useRouter();
   const liveTasks = useLiveQuery(() => db.downloads.orderBy('createdAt').reverse().toArray(), []);
   const [tasks, setTasks] = useState<DownloadTaskEntry[]>([]);
   const [category, setCategory] = useState<CategoryKey>('all');
@@ -368,37 +366,35 @@ export default function DownloadsPage() {
     <div className="min-h-screen bg-[linear-gradient(180deg,#f1edff_0%,#f7f5fc_26%,#ffffff_100%)] pb-28 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} transparentHome scrolled={scrolled} />
 
-      {/* 吸顶顶栏：< 本地下载 + 管理 */}
+      {/* 吸顶顶栏：本地下载 + 管理 */}
       <header className="sticky top-0 z-30 bg-[#f3f0ff]/85 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:bg-transparent sm:pt-5 dark:bg-[#0b101a]/85">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => router.back()}
-              aria-label="返回"
-              className="-ml-1.5 flex h-9 w-9 items-center justify-center rounded-full text-neutral-800 active:scale-95 dark:text-white"
-            >
-              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24" aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-              </svg>
-            </button>
-            <h1 className="text-[19px] font-bold tracking-tight text-neutral-900 dark:text-white">本地下载</h1>
-          </div>
+          <h1 className="text-[20px] font-bold tracking-tight text-neutral-900 dark:text-white">本地下载</h1>
 
           <button
             type="button"
+            aria-label={managing ? '完成管理' : '管理下载'}
             onClick={() => {
               setManaging((v) => !v);
               setSelectedIds([]);
             }}
             className={cn(
-              'rounded-full border px-3.5 py-1 text-[12px] font-medium transition-colors active:scale-95',
+              'flex h-8 w-8 items-center justify-center rounded-full transition-colors active:scale-95',
               managing
-                ? 'border-[#8b5cf6] bg-[#8b5cf6] text-white'
-                : 'border-black/10 bg-white/85 text-neutral-700 dark:border-line dark:bg-surface dark:text-content'
+                ? 'bg-[#7c5cff]/12 text-[#7c5cff] dark:bg-[#a48bff]/15 dark:text-[#a48bff]'
+                : 'text-neutral-700 dark:text-neutral-200'
             )}
           >
-            {managing ? '完成' : '管理'}
+            {managing ? (
+              <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+              </svg>
+            ) : (
+              <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 20h4l10-10a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6.5L17.5 10.5" />
+              </svg>
+            )}
           </button>
         </div>
 

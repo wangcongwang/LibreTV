@@ -12,15 +12,15 @@ import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
 import { addSearchHistory, db, progressKeyOf } from '@/lib/db';
 import { copyToClipboard } from '@/lib/clipboard';
+import { enqueueDownload } from './download-manager';
 import { EmptyState, ErrorState, LoadingState } from './states';
 import { useFocusTrap } from './use-focus-trap';
 import { Icon } from './icon';
 
 /**
- * 详情弹窗：剧集列表 + 排序 + 复制链接 + 上次播放进度提示。
- * 剧集点击 → /watch 路由（URL 携带定位参数，可分享、可后退）。
+ * 影视详情页弹窗：
+ * 顶部深色预览封面（带播放按钮与进度条）+ 下方圆角内容区（标题评分、元信息、立即播放/缓存/复制操作栏、选集网格、可展开简介）。
  */
-
 export function DetailModal({ item, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
   const store = useAppStore();
   const router = useRouter();
@@ -30,6 +30,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [reversed, setReversed] = useState(false);
+  const [descExpanded, setDescExpanded] = useState(false);
   const [posterFailed, setPosterFailed] = useState(false);
   const [resumeInfo, setResumeInfo] = useState<{ episodeIndex: number; position: number; duration: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -42,10 +43,12 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     void import('@/components/player-shell');
   }, [item, router]);
 
-  // 打开时把焦点移入弹窗、Tab 圈闭在弹窗内、关闭后归还焦点
   useFocusTrap(Boolean(item), panelRef);
 
-  useEffect(() => setPosterFailed(false), [item?.pic, store.imageProxyMode, store.customImageProxy]);
+  useEffect(() => {
+    setPosterFailed(false);
+    setDescExpanded(false);
+  }, [item?.pic, item?.vodId, store.imageProxyMode, store.customImageProxy]);
 
   // 弹窗打开期间锁定背景滚动
   useEffect(() => {
@@ -129,6 +132,9 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
+  const targetEpisodeIndex = resumeInfo && detail && resumeInfo.episodeIndex < detail.episodes.length
+    ? resumeInfo.episodeIndex
+    : 0;
 
   const play = async (index: number, overridePosition?: number) => {
     if (!detail || !detail.episodes[index]) return;
@@ -168,26 +174,54 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   };
 
   const copyLinks = async () => {
-    if (!detail) return;
+    if (!detail || detail.episodes.length === 0) return;
     const ok = await copyToClipboard(detail.episodes.join('\n'));
     if (ok) toast('播放链接已复制', 'success');
     else toast('复制失败，请检查浏览器权限', 'error');
   };
 
-  // 备注与卡片同源，同样归一化，避免同一部剧在两处显示不同文案
-  const remarks = formatRemarks(info?.remarks);
-  const metaRows = [
-    info?.typeName && ['类型', info.typeName],
-    info?.year && ['年份', info.year],
-    info?.area && ['地区', info.area],
-    info?.director && ['导演', info.director],
-    info?.actor && ['主演', info.actor],
-    remarks && ['备注', remarks],
-  ].filter(Boolean) as [string, string][];
+  const handleShare = async () => {
+    const shareText = `${item.name}（${item.sourceName}）`;
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: item.name, text: shareText });
+        return;
+      }
+      const ok = await copyToClipboard(shareText);
+      if (ok) toast('已复制影片名称', 'success');
+    } catch {
+      /* 忽略取消 */
+    }
+  };
+
+  const handleCache = () => {
+    if (!detail || detail.episodes.length === 0) return;
+    const epUrl = detail.episodes[targetEpisodeIndex];
+    if (!epUrl) return;
+    enqueueDownload({
+      url: epUrl,
+      title: `${item.name}${detail.episodes.length > 1 ? ` 第${targetEpisodeIndex + 1}集` : ''}`,
+      format: 'MP4',
+    });
+  };
+
+  const remarks = formatRemarks(info?.remarks || item.remarks);
+  const subMeta = [info?.typeName, info?.year, info?.area, remarks].filter(Boolean).join(' / ');
+  const crewMeta = [
+    info?.director ? `导演：${info.director}` : '',
+    info?.actor ? `主演：${info.actor}` : '',
+  ]
+    .filter(Boolean)
+    .join(' | ');
+
+  const progressRatio =
+    resumeInfo && resumeInfo.duration > 0
+      ? Math.min(100, Math.max(4, (resumeInfo.position / resumeInfo.duration) * 100))
+      : 0;
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-start justify-center sm:overflow-y-auto bg-black/80 sm:py-10 px-0 sm:px-4 animate-fade-in"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/75 sm:p-4 animate-fade-in"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -195,142 +229,276 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       <div
         ref={panelRef}
         tabIndex={-1}
-        // 手机：贴底全宽底部面板（顶部圆角 + 安全区）；平板/桌面：居中弹窗
-        className="bg-surface-raised rounded-t-2xl sm:rounded-xl w-full max-w-3xl shadow-2xl animate-slide-up outline-none max-h-[92dvh] sm:max-h-none flex flex-col"
+        className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[#0e101c] shadow-2xl outline-none animate-slide-up sm:h-auto sm:max-h-[90dvh] sm:max-w-2xl sm:rounded-2xl"
         role="dialog"
         aria-modal="true"
         aria-label={`${item.name} 详情`}
       >
-        <div className="flex items-start justify-between gap-4 p-5 pb-3 border-b border-line shrink-0">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-content break-words">{item.name}</h2>
-            <span className="text-sm text-faint">{item.sourceName}</span>
+        {/* 顶部深色导航 + 视频预览封面区 */}
+        <div className="shrink-0 bg-[#0d0f1a] text-white">
+          <div className="grid grid-cols-[44px_1fr_80px] items-center px-3 pb-2 pt-[max(10px,env(safe-area-inset-top))] sm:pt-3">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="返回"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-white/90 hover:bg-white/10 active:scale-95"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <h2 className="truncate text-center text-[15px] font-semibold tracking-wide text-white">{item.name}</h2>
+            <div className="flex items-center justify-end gap-1">
+              <button
+                type="button"
+                onClick={() => void handleShare()}
+                aria-label="分享"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:bg-white/10 active:scale-95"
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 17v1a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-1M15 8l-3-3m0 0-3 3m3-3v10" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="关闭"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:bg-white/10 active:scale-95"
+              >
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
           </div>
-          <button
-            className="p-1.5 rounded-md text-muted hover:text-content hover:bg-hover shrink-0"
-            onClick={onClose}
-            aria-label="关闭"
+
+          {/* 16:9 预览封面 + 居中播放按钮 + 底部伪进度条 */}
+          <div
+            onClick={() => {
+              if (detail && detail.episodes.length > 0) {
+                void play(targetEpisodeIndex, resumeInfo?.position);
+              }
+            }}
+            className="group relative aspect-video w-full cursor-pointer overflow-hidden bg-black"
           >
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+            {item.pic && !posterFailed ? (
+              <SmartImage
+                url={item.pic}
+                mode={store.imageProxyMode}
+                customProxy={store.customImageProxy}
+                alt={item.name}
+                className="h-full w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-[1.02]"
+                loading="eager"
+                onExhausted={() => setPosterFailed(true)}
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-[linear-gradient(135deg,#1a1c34,#291e48)] text-3xl font-bold text-white/40">
+                {item.name.slice(0, 1)}
+              </div>
+            )}
+            <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.25)_0%,rgba(0,0,0,0.08)_50%,rgba(0,0,0,0.72)_100%)]" />
+
+            {/* 居中播放图标 */}
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/25 text-white shadow-[0_8px_24px_rgba(0,0,0,0.45)] backdrop-blur-md transition-transform group-hover:scale-105">
+                <svg className="ml-1 h-7 w-7" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                  <path d="M8 5.14v14l11-7-11-7z" />
+                </svg>
+              </span>
+            </div>
+
+            {/* 底部进度条与角标 */}
+            <div className="pointer-events-none absolute inset-x-3 bottom-2.5 space-y-1.5">
+              <div className="h-[3px] w-full overflow-hidden rounded-full bg-white/25">
+                <div
+                  className="h-full rounded-full bg-white"
+                  style={{ width: `${progressRatio}%` }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10.5px] tabular-nums text-white/85">
+                <span>
+                  {resumeInfo && resumeInfo.position > 0
+                    ? `${formatTime(resumeInfo.position)}${resumeInfo.duration > 0 ? ` / ${formatTime(resumeInfo.duration)}` : ''}`
+                    : item.sourceName}
+                </span>
+                <span className="rounded border border-white/30 bg-black/40 px-1.5 py-[1px] text-[10px] font-medium">
+                  {remarks || 'HD'}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="p-5 pt-4 pb-[calc(1.25rem_+_env(safe-area-inset-bottom))] sm:pb-5 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-thin">
+        {/* 下方白色/深色内容滚动区 */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white px-4 pb-[calc(1.5rem_+_env(safe-area-inset-bottom))] pt-4 text-neutral-900 dark:bg-[#0b101a] dark:text-content scrollbar-thin">
           {loading && <LoadingState label="正在获取剧集信息..." />}
 
           {!loading && error && <ErrorState message={error || '获取失败'} />}
 
           {!loading && !error && detail && (
-            <>
-              <div className="flex gap-4 mb-4">
-                {item?.pic && !posterFailed && (
-                  <SmartImage
-                    url={item.pic}
-                    mode={store.imageProxyMode}
-                    customProxy={store.customImageProxy}
-                    alt={item.name}
-                    className="w-20 sm:w-32 aspect-[2/3] object-cover rounded-lg bg-chip shrink-0 self-start"
-                    loading="eager"
-                    onExhausted={() => setPosterFailed(true)}
-                  />
-                )}
-                <div className="min-w-0 space-y-3">
-                  {metaRows.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
-                      {metaRows.map(([k, v]) => (
-                        <div key={k} className="truncate" title={`${k}: ${v}`}>
-                          <span className="text-faint">{k}:</span>{' '}
-                          <span className="text-content">{v}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {info?.desc && (
-                    <p className="text-sm text-muted leading-relaxed line-clamp-3">{info.desc}</p>
-                  )}
+            <div className="space-y-4">
+              {/* 标题 + 来源/评分 */}
+              <div>
+                <div className="flex items-baseline justify-between gap-2">
+                  <h1 className="text-[20px] font-bold tracking-tight text-neutral-900 dark:text-content">
+                    {item.name}
+                  </h1>
+                  <span className="shrink-0 text-[12px] font-medium text-[#f59e0b]">
+                    ★ {item.sourceName}
+                  </span>
                 </div>
+                {subMeta && (
+                  <p className="mt-1 text-[12px] text-neutral-500 dark:text-muted">
+                    {subMeta}
+                  </p>
+                )}
+                {crewMeta && (
+                  <p className="mt-0.5 line-clamp-2 text-[11.5px] text-neutral-400">
+                    {crewMeta}
+                  </p>
+                )}
               </div>
 
-              {episodes.length > 0 ? (
-                <>
-                  {resumeInfo && resumeInfo.episodeIndex < detail.episodes.length && (
-                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-accent/30 bg-accent/10 px-3 py-2.5">
-                      <div className="min-w-0">
-                        <p className="text-xs sm:text-sm font-medium text-content">
-                          上次看到：第 {resumeInfo.episodeIndex + 1} 集
-                          {resumeInfo.position > 3 ? ` · ${formatTime(resumeInfo.position)}` : ''}
-                          {resumeInfo.duration > 0 ? ` / ${formatTime(resumeInfo.duration)}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          className="btn-ghost btn-sm !text-xs"
-                          onClick={() => void play(resumeInfo.episodeIndex, 0)}
-                        >
-                          从头播放
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-primary btn-sm !text-xs"
-                          onClick={() => void play(resumeInfo.episodeIndex, resumeInfo.position)}
-                        >
-                          继续播放
-                        </button>
-                      </div>
-                    </div>
-                  )}
+              {/* 快捷操作栏：立即播放 / 缓存 / 复制链接 */}
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  disabled={episodes.length === 0}
+                  onClick={() => void play(targetEpisodeIndex, resumeInfo?.position)}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] text-[13px] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.32)] active:scale-[0.98] disabled:opacity-45"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                    <path d="M8 5.14v14l11-7-11-7z" />
+                  </svg>
+                  {resumeInfo ? `继续第${targetEpisodeIndex + 1}集` : '立即播放'}
+                </button>
+                <button
+                  type="button"
+                  disabled={episodes.length === 0}
+                  onClick={handleCache}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-full border border-black/8 bg-white text-[12.5px] font-medium text-neutral-700 shadow-sm active:scale-[0.98] disabled:opacity-45 dark:border-line dark:bg-surface dark:text-content"
+                >
+                  <Icon name="download" className="h-3.5 w-3.5" />
+                  缓存
+                </button>
+                <button
+                  type="button"
+                  disabled={episodes.length === 0}
+                  onClick={() => void copyLinks()}
+                  className="flex h-10 items-center justify-center gap-1.5 rounded-full border border-black/8 bg-white text-[12.5px] font-medium text-neutral-700 shadow-sm active:scale-[0.98] disabled:opacity-45 dark:border-line dark:bg-surface dark:text-content"
+                >
+                  <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} aria-hidden>
+                    <rect x="9" y="9" width="11" height="11" rx="2" />
+                    <path strokeLinecap="round" d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                  复制链接
+                </button>
+              </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-                    <div className="flex items-center gap-2">
-                      <button
-                        className="btn-ghost btn-sm"
-                        onClick={() => setReversed((v) => !v)}
-                        aria-label={reversed ? '切换为正序排列' : '切换为倒序排列'}
-                        title="调整剧集列表的排列顺序"
-                      >
-                        <Icon
-                          name="arrowDown"
-                          className={cn('w-3.5 h-3.5 transition-transform', reversed && 'rotate-180')}
-                        />
-                        {reversed ? '正序排列' : '倒序排列'}
-                      </button>
-                      <span className="text-sm text-faint">共 {episodes.length} 集</span>
-                    </div>
-                    <button className="btn-primary btn-sm" onClick={copyLinks}>
-                      复制链接
+              {/* 上次观看进度条 */}
+              {resumeInfo && resumeInfo.episodeIndex < detail.episodes.length && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8b6bff]/25 bg-[#8b6bff]/[0.06] px-3.5 py-2.5 dark:bg-[#8b6bff]/10">
+                  <p className="min-w-0 text-[12px] font-medium text-neutral-800 dark:text-content">
+                    上次看到：第 {resumeInfo.episodeIndex + 1} 集
+                    {resumeInfo.position > 3 ? ` · ${formatTime(resumeInfo.position)}` : ''}
+                  </p>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void play(resumeInfo.episodeIndex, 0)}
+                      className="rounded-full border border-black/8 bg-white px-2.5 py-1 text-[11px] font-medium text-neutral-600 active:scale-95 dark:border-line dark:bg-surface dark:text-muted"
+                    >
+                      从头播放
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void play(resumeInfo.episodeIndex, resumeInfo.position)}
+                      className="rounded-full bg-[#8b6bff] px-2.5 py-1 text-[11px] font-medium text-white active:scale-95"
+                    >
+                      继续播放
                     </button>
                   </div>
-                  <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-7 gap-2 max-h-[40vh] overflow-y-auto scrollbar-thin pr-1">
+                </div>
+              )}
+
+              {/* 选集 / 播放源 */}
+              <section className="border-t border-black/[0.06] pt-3.5 dark:border-white/10">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <h3 className="text-[15px] font-bold tracking-tight">
+                    选集 / 播放源
+                    {episodes.length > 0 && (
+                      <span className="ml-1.5 text-[12px] font-normal text-neutral-400">
+                        （共 {episodes.length} 集）
+                      </span>
+                    )}
+                  </h3>
+                  {episodes.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setReversed((v) => !v)}
+                      aria-label={reversed ? '切换为正序排列' : '切换为倒序排列'}
+                      className="flex h-7 items-center gap-1 rounded-full border border-black/8 bg-white px-2.5 text-[11px] font-medium text-neutral-600 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-muted"
+                    >
+                      <Icon
+                        name="arrowDown"
+                        className={cn('h-3 w-3 transition-transform', reversed && 'rotate-180')}
+                      />
+                      {reversed ? '正序' : '倒序'}
+                    </button>
+                  )}
+                </div>
+
+                {episodes.length > 0 ? (
+                  <div className="grid max-h-[34vh] grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-6 scrollbar-thin">
                     {episodes.map((_, i) => {
                       const realIndex = reversed ? detail.episodes.length - 1 - i : i;
                       const isLastWatched = resumeInfo?.episodeIndex === realIndex;
                       return (
                         <button
                           key={realIndex}
-                          className={cn(
-                            'btn-ghost btn-sm !px-1 text-center relative',
-                            isLastWatched && '!border-accent !text-accent bg-accent/10 font-semibold'
-                          )}
+                          type="button"
                           onClick={() => void play(realIndex)}
                           title={isLastWatched ? '上次观看' : undefined}
+                          className={cn(
+                            'h-9 rounded-xl px-1.5 text-center text-[12.5px] font-medium tabular-nums transition-all active:scale-95',
+                            isLastWatched
+                              ? 'border border-[#8b6bff] bg-[#efeaff] font-semibold text-[#7c3aed] dark:border-[#8b6bff]/60 dark:bg-[#8b6bff]/20 dark:text-[#c7b5ff]'
+                              : 'border border-black/[0.06] bg-black/[0.02] text-neutral-700 hover:bg-[#efeaff]/60 dark:border-line dark:bg-white/5 dark:text-content'
+                          )}
                         >
-                          {realIndex + 1}
+                          {detail.episodes.length === 1 ? '正片' : `第${realIndex + 1}集`}
                         </button>
                       );
                     })}
                   </div>
-                </>
-              ) : (
-                <EmptyState
-                  icon="alert"
-                  title="未找到播放资源"
-                  description="该视频可能暂时无法播放，请尝试其他视频"
-                />
+                ) : (
+                  <EmptyState
+                    icon="alert"
+                    title="未找到播放资源"
+                    description="该视频可能暂时无法播放，请尝试其他视频"
+                  />
+                )}
+              </section>
+
+              {/* 简介 */}
+              {info?.desc && (
+                <section className="border-t border-black/[0.06] pt-3.5 dark:border-white/10">
+                  <h3 className="mb-1.5 text-[15px] font-bold tracking-tight">简介</h3>
+                  <p className={cn('text-[12.5px] leading-relaxed text-neutral-600 dark:text-muted', !descExpanded && 'line-clamp-2')}>
+                    {info.desc}
+                  </p>
+                  {info.desc.length > 48 && (
+                    <button
+                      type="button"
+                      onClick={() => setDescExpanded((v) => !v)}
+                      className="mt-1 text-[12px] font-medium text-[#7c3aed] dark:text-[#c7b5ff]"
+                    >
+                      {descExpanded ? '收起' : '展开'}
+                    </button>
+                  )}
+                </section>
               )}
-            </>
+            </div>
           )}
         </div>
       </div>
