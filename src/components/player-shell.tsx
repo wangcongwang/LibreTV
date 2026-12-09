@@ -15,6 +15,7 @@ import {
 import { attachVolumeBoost, type VolumeBoostHandle } from '@/lib/volume-boost';
 import { CONTROL_SHOW_CLASS, syncMiniProgressBar } from '@/lib/mini-progress-bar';
 import { loadCacheSettings } from '@/lib/video-cache';
+import { clearNowPlaying, setNowPlaying, setPlaybackState, setPositionState } from '@/lib/media-session';
 import { formatTime } from '@/lib/utils';
 import { prefersTouchPointer } from '@/lib/touch-pointer';
 import {
@@ -111,6 +112,8 @@ interface PlayerShellProps {
   onNextEpisode?: () => void;
   hasPrevEpisode?: boolean;
   hasNextEpisode?: boolean;
+  /** 写入系统「正在播放」（锁屏 / 灵动岛 / 通知栏）的剧集信息 */
+  nowPlaying?: { title: string; artist?: string; album?: string; artwork?: string };
 }
 
 export function PlayerShell({
@@ -139,6 +142,7 @@ export function PlayerShell({
   onNextEpisode,
   hasPrevEpisode,
   hasNextEpisode,
+  nowPlaying,
 }: PlayerShellProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -160,14 +164,14 @@ export function PlayerShell({
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
-    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
+    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, nowPlaying,
   });
   propsRef.current = {
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
-    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode,
+    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, nowPlaying,
   };
 
   /** 上报实测画质：多次上报取大值由调用方决定，这里只管把拿到的高度传出去 */
@@ -737,6 +741,15 @@ export function PlayerShell({
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         (art as any).title = propsRef.current.title;
       } catch { /* 忽略 */ }
+
+      // 系统媒体会话：剧集信息进锁屏/灵动岛的「正在播放」
+      const np = propsRef.current.nowPlaying;
+      if (np) setNowPlaying(np);
+      const syncPosition = () => setPositionState(art.duration || 0, art.currentTime || 0);
+      art.on('video:play', () => setPlaybackState('playing'));
+      art.on('video:pause', () => setPlaybackState('paused'));
+      art.on('video:timeupdate', syncPosition);
+      art.on('video:seeked', syncPosition);
     });
 
     art.on('video:playing', () => {
@@ -1040,6 +1053,7 @@ export function PlayerShell({
       getVideoPrefetcher().stop();
       // 播放页可能仍持有读取接口：销毁前显式置空，避免「记录当前」读到已销毁实例
       propsRef.current.onPlayerApi?.(null);
+      clearNowPlaying();
       art.destroy();
       artRef.current = null;
       setCastTarget(null);

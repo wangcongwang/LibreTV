@@ -339,6 +339,14 @@ function WatchContent() {
                 <PlayerShell
                   url={currentUrl}
                   title={videoTitle}
+                  nowPlaying={{
+                    title: episodes.length > 1 ? `${videoTitle} 第${currentIndex + 1}集` : videoTitle,
+                    artist: source.name,
+                    album: source.name,
+                    artwork: detailQuery.data?.videoInfo?.cover
+                      ? `/api/proxy?url=${encodeURIComponent(detailQuery.data.videoInfo.cover)}`
+                      : undefined,
+                  }}
                   adFilter={store.adFilter}
                   autoplayNext={store.autoplayNext}
                   skipMark={skipMark}
