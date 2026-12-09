@@ -20,9 +20,10 @@ import { SeekBar } from '@/components/music/seek-bar';
 import { MusicLibrary, type LibraryTab } from '@/components/music/library';
 import { MusicMenu, STATIONS, type Station } from '@/components/music/menu';
 import { seedList } from '@/lib/music/seed';
-import { MusicHome } from '@/components/music/home';
+import { MusicHome, MusicDaily, MusicPlaylist, AuroraBackdrop } from '@/components/music/home';
 import { MusicTabBar } from '@/components/music/tab-bar';
 import {
+  ChevronDownIcon,
   ChevronRightIcon,
   CloseIcon,
   HeartIcon,
@@ -34,8 +35,10 @@ import {
   PlayIcon,
   PrevIcon,
   QueueIcon,
+  RepeatIcon,
   SearchIcon,
   ShareIcon,
+  ShuffleIcon,
 } from '@/components/music/icons';
 
 const FAV_KEY = 'libretv-music-favorites';
@@ -164,7 +167,8 @@ export default function MusicPage() {
   );
   const [similarLoading, setSimilarLoading] = useState(false);
   /** home = 音乐首页（QQ 音乐风信息流）；player = 全屏播放页 */
-  const [view, setView] = useState<'home' | 'player'>('home');
+  const [view, setView] = useState<'home' | 'daily' | 'playlist' | 'player'>('home');
+  const [playlistView, setPlaylistView] = useState<{ title: string; tracks: Track[] } | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -288,6 +292,7 @@ export default function MusicPage() {
         setIndex(opts.index);
       }
       if (opts?.title) setQueueTitle(opts.title);
+      setCurrent(track);
       setView('player');
       setLoadingTrack(true);
       try {
@@ -604,32 +609,84 @@ export default function MusicPage() {
 
   return (
     <>
-      {view === 'home' ? (
-      <MusicHome
-        onOpenMenu={() => setMenuOpen(true)}
-        onOpenSearch={() => {
-          setLibraryOpen(true);
-          setTab('search');
-        }}
-        favorites={favorites}
-        isFavorite={isFavoriteTrack}
-        onToggleFavorite={toggleFavorite}
-        onPlay={(track, list, index, title) => {
-          void startPlay(track, { list, index, title });
-        }}
-        onPlayList={(list, title) => {
-          if (!list.length) return;
-          void startPlay(list[0], { list, index: 0, title });
-        }}
-      />
+      <AuroraBackdrop />
+
+      {view !== 'player' ? (
+        <>
+          {view === 'home' ? (
+            <MusicHome
+              favorites={favorites}
+              isFavorite={isFavoriteTrack}
+              onToggleFavorite={toggleFavorite}
+              onOpenSearch={() => {
+                setLibraryOpen(true);
+                setTab('search');
+              }}
+              onOpenDaily={() => setView('daily')}
+              onOpenPlaylist={(title, tracks) => {
+                setPlaylistView({ title, tracks });
+                setView('playlist');
+              }}
+              onPlay={(track, list, index, title) => {
+                void startPlay(track, { list, index, title });
+              }}
+            />
+          ) : null}
+
+          {view === 'daily' ? (
+            <MusicDaily
+              favorites={favorites}
+              isFavorite={isFavoriteTrack}
+              onToggleFavorite={toggleFavorite}
+              onBack={() => setView('home')}
+              onPlay={(track, list, index, title) => {
+                void startPlay(track, { list, index, title });
+              }}
+              onPlayAll={(list, title) => {
+                if (!list.length) return;
+                void startPlay(list[0], { list, index: 0, title });
+              }}
+              onShuffle={(list, title) => {
+                if (!list.length) return;
+                const i = Math.floor(Math.random() * list.length);
+                setShuffle(true);
+                void startPlay(list[i], { list, index: i, title });
+              }}
+            />
+          ) : null}
+
+          {view === 'playlist' && playlistView ? (
+            <MusicPlaylist
+              title={playlistView.title}
+              tracks={playlistView.tracks}
+              isFavorite={isFavoriteTrack}
+              onToggleFavorite={toggleFavorite}
+              onBack={() => setView('home')}
+              onPlay={(track, list, index, title) => {
+                void startPlay(track, { list, index, title });
+              }}
+              onPlayAll={(list, title) => {
+                if (!list.length) return;
+                void startPlay(list[0], { list, index: 0, title });
+              }}
+              onShuffle={(list, title) => {
+                if (!list.length) return;
+                const i = Math.floor(Math.random() * list.length);
+                setShuffle(true);
+                void startPlay(list[i], { list, index: i, title });
+              }}
+              onOpenPlaylist={(title, tracks) => setPlaylistView({ title, tracks })}
+            />
+          ) : null}
+        </>
       ) : null}
 
       <div
       className={cn(
-        'relative flex min-h-[100dvh] flex-col overflow-hidden text-white',
+        'relative z-10 flex min-h-[100dvh] flex-col overflow-hidden text-white',
         view === 'player' ? '' : 'hidden'
       )}
-      style={{ background: `linear-gradient(180deg, ${theme.top} 0%, ${theme.mid} 56%, ${theme.bottom} 100%)` }}
+      style={{ background: 'linear-gradient(180deg, #1b1030 0%, #140c22 55%, #0a0713 100%)' }}
     >
       <div
         aria-hidden
@@ -637,49 +694,33 @@ export default function MusicPage() {
       />
 
       <div className="relative flex min-h-[100dvh] flex-col">
-        {/* 顶栏：菜单 / 标题 / 音质胶囊 / 搜索 */}
-        <header className="flex items-center gap-3 px-5 pt-[calc(env(safe-area-inset-top)+14px)]">
+        {/* 顶栏：收起 / 正在播放 / 队列 */}
+        <header className="flex items-center justify-between px-4 pt-[calc(env(safe-area-inset-top)+12px)]">
           <button
             type="button"
-            aria-label="打开菜单"
-            onClick={() => setMenuOpen(true)}
-            className="-ml-1 rounded-full p-1.5 text-white/85 transition active:scale-95"
+            aria-label="收起播放页"
+            onClick={() => setView('home')}
+            className="rounded-full p-2 text-white/85 transition active:scale-95"
           >
-            <MenuIcon className="h-6 w-6" />
+            <ChevronDownIcon className="h-7 w-7" />
           </button>
-          <h1 className="min-w-0 flex-1 truncate text-[17px] font-semibold tracking-wide">
-            {queueTitle || '私人推荐'}
-          </h1>
+          <span className="text-[15px] font-medium text-white/90">正在播放</span>
           <button
             type="button"
-            onClick={cycleQuality}
-            className="flex shrink-0 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-2.5 py-1 text-[11px] text-white/85 backdrop-blur transition active:scale-95"
-            aria-label={`当前音质 ${qualityMeta.label}，点击切换`}
+            aria-label="播放列表"
+            onClick={() => setQueueOpen(true)}
+            className="rounded-full p-2 text-white/85 transition active:scale-95"
           >
-            <span className="rounded-full bg-white/85 px-1.5 py-[1px] text-[9px] font-bold leading-[13px] text-[#4a3223]">
-              {badge}
-            </span>
-            <span>畅享中</span>
-          </button>
-          <button
-            type="button"
-            aria-label="搜索歌曲"
-            onClick={() => {
-              setLibraryOpen(true);
-              setTab('search');
-            }}
-            className="-mr-1 rounded-full p-1.5 text-white/85 transition active:scale-95"
-          >
-            <SearchIcon className="h-[22px] w-[22px]" />
+            <QueueIcon className="h-6 w-6" />
           </button>
         </header>
 
-        {/* 封面 / 歌词二选一 */}
-        <div className="mt-5 px-4">
-          <div className="relative aspect-[16/10] w-full overflow-hidden rounded-[22px] bg-white/10 shadow-[0_20px_50px_rgba(0,0,0,.32)]">
+        {/* 方形封面 / 歌词 */}
+        <div className="mt-6 px-8">
+          <div className="relative aspect-square w-full overflow-hidden rounded-[26px] border border-white/[0.12] bg-white/[0.06] shadow-[0_30px_70px_rgba(0,0,0,.5)]">
             {lyricMode ? (
               <>
-                <div ref={lyricBoxRef} className="h-full overflow-y-auto overscroll-contain px-5 py-6 text-center">
+                <div ref={lyricBoxRef} className="h-full overflow-y-auto px-5 py-8 text-center">
                   {lyric.length ? (
                     lyric.map((line, i) => (
                       <button
@@ -688,8 +729,8 @@ export default function MusicPage() {
                         data-line={i}
                         onClick={() => seek(line.time)}
                         className={cn(
-                          'block w-full py-1.5 text-[13px] leading-snug transition-colors',
-                          i === lyricIndex ? 'font-semibold text-white' : 'text-white/45'
+                          'block w-full py-1.5 text-[13.5px] leading-snug transition-colors',
+                          i === lyricIndex ? 'font-semibold text-white' : 'text-white/40'
                         )}
                       >
                         {line.text || ' '}
@@ -701,14 +742,14 @@ export default function MusicPage() {
                       </button>
                     ))
                   ) : (
-                    <p className="pt-16 text-xs text-white/45">暂无歌词</p>
+                    <p className="pt-20 text-xs text-white/40">暂无歌词</p>
                   )}
                 </div>
                 <button
                   type="button"
                   aria-label="收起歌词"
                   onClick={() => setLyricMode(false)}
-                  className="absolute right-3 top-3 rounded-full bg-black/25 p-1.5 text-white/80"
+                  className="absolute right-3 top-3 rounded-full bg-black/30 p-1.5 text-white/80"
                 >
                   <CloseIcon className="h-4 w-4" />
                 </button>
@@ -724,24 +765,23 @@ export default function MusicPage() {
                   }
                   setLyricMode(true);
                 }}
-                className="block h-full w-full text-left"
+                className="block h-full w-full"
                 aria-label={current ? '查看歌词' : '搜索歌曲'}
               >
                 {current ? (
                   <Cover track={current} lazy={false} className="h-full w-full" />
                 ) : (
-                  <span className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-white/[0.12] to-white/[0.04]">
-                    <MusicNoteIcon className="h-10 w-10 text-white/60" />
-                    <span className="text-[13px] text-white/60">搜索一首歌，开始今天的循环</span>
+                  <span className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[radial-gradient(120%_100%_at_30%_10%,rgba(168,85,247,.35),rgba(34,211,238,.12))]">
+                    <MusicNoteIcon className="h-10 w-10 text-white/70" />
+                    <span className="text-[12.5px] text-white/60">从每日推荐挑一首，开始今晚的循环</span>
                   </span>
                 )}
                 {loadingTrack ? (
-                  <span className="absolute inset-0 flex items-center justify-center bg-black/35">
+                  <span className="absolute inset-0 flex items-center justify-center bg-black/40">
                     <span className="flex items-end gap-1">
                       <i className="music-eq h-4 w-1 rounded-full bg-white" style={{ animationDelay: '0ms' }} />
                       <i className="music-eq h-6 w-1 rounded-full bg-white" style={{ animationDelay: '140ms' }} />
                       <i className="music-eq h-5 w-1 rounded-full bg-white" style={{ animationDelay: '280ms' }} />
-                      <i className="music-eq h-3 w-1 rounded-full bg-white" style={{ animationDelay: '420ms' }} />
                     </span>
                   </span>
                 ) : null}
@@ -750,128 +790,51 @@ export default function MusicPage() {
           </div>
         </div>
 
-        {/* 曲名 / 歌手 / 品质与来源 */}
-        <div className="mt-5 px-6">
-          <h2 className="line-clamp-2 text-[21px] font-semibold leading-snug">
-            {current?.name ?? '今天听点什么'}
-          </h2>
-          <div className="mt-2 flex min-w-0 items-center gap-2">
-            <span className="min-w-0 truncate text-[13px] text-white/70">{current?.artist ?? '还没有播放中的歌曲'}</span>
-            {current ? (
-              <>
-                <span className="shrink-0 rounded border border-white/30 px-1 text-[9px] leading-[15px] text-white/80">
-                  {badge}
-                </span>
-                <span className="shrink-0 rounded border border-white/20 bg-white/10 px-1.5 text-[9px] leading-[15px] text-white/70">
-                  {MUSIC_SOURCES.find((s) => s.id === current.source)?.label ?? current.source}
-                </span>
-              </>
-            ) : null}
-          </div>
-        </div>
-
-        {/* 当前歌词 */}
-        <button
-          type="button"
-          onClick={() => {
-            if (!current) {
-              setLibraryOpen(true);
-              setTab('search');
-              return;
-            }
-            setLyricMode(true);
-          }}
-          className="mt-4 min-h-[46px] px-6 text-left"
-        >
-          <p className="line-clamp-2 text-[15px] font-medium leading-relaxed text-white/95">
-            {current ? currentLyric?.text || '♪ 纯音乐，请欣赏' : '从音乐库挑一首，或点开电台'}
+        {/* 曲名 / 歌手 */}
+        <div className="mt-7 px-8 text-center">
+          <h1 className="line-clamp-2 text-[26px] font-bold leading-tight tracking-tight text-white">
+            {current?.name ?? '今晚听点什么'}
+          </h1>
+          <p className="mt-2 text-[13px] text-white/55">
+            {current ? [current.artist, current.album].filter(Boolean).join(' · ') : '还没有播放中的歌曲'}
           </p>
-          {current && nextLyric ? (
-            <p className="mt-1 truncate text-[12px] text-white/40">{nextLyric.text}</p>
-          ) : null}
-        </button>
-
-        <div className="min-h-6 flex-1" />
-
-        {/* 互动行 */}
-        <div className="flex items-center gap-6 px-6 pb-1">
-          <button
-            type="button"
-            onClick={() => current && toggleFavorite(current)}
-            disabled={!current}
-            className={cn(
-              'flex items-center gap-1.5 transition active:scale-95 disabled:opacity-40',
-              current && isFavoriteTrack(current) ? 'text-[#ff8a9a]' : 'text-white/85'
-            )}
-            aria-label="收藏"
-          >
-            <HeartIcon filled={current ? isFavoriteTrack(current) : false} className="h-[26px] w-[26px]" />
-            <span className="text-[11px] tabular-nums text-white/60">{favorites.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void share()}
-            className="text-white/85 transition active:scale-95"
-            aria-label="分享"
-          >
-            <ShareIcon className="h-[24px] w-[24px]" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setQueueOpen(true)}
-            className="flex items-center gap-1.5 text-white/85 transition active:scale-95"
-            aria-label="播放列表"
-          >
-            <QueueIcon className="h-[24px] w-[24px]" />
-            <span className="text-[11px] tabular-nums text-white/60">{queue.length}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMoreOpen(true)}
-            className="ml-auto text-white/85 transition active:scale-95"
-            aria-label="更多"
-          >
-            <MoreIcon className="h-[24px] w-[24px]" />
-          </button>
         </div>
 
-        {/* 进度 + 音质胶囊 */}
-        <div className="mt-3 px-6">
-          <div className="flex items-center gap-3">
-            <SeekBar value={progress} max={duration} onSeek={seek} className="min-w-0 flex-1" />
-            <button
-              type="button"
-              onClick={cycleQuality}
-              className="flex shrink-0 items-center gap-0.5 rounded-full bg-white/[0.12] px-3 py-1.5 text-[11px] text-white/85 backdrop-blur transition active:scale-95"
-            >
-              {qualityMeta.label}音质畅听中
-              <ChevronRightIcon className="h-3 w-3 text-white/50" />
-            </button>
-          </div>
-          <div className="mt-0.5 flex items-center justify-between text-[10px] tabular-nums text-white/40">
+        {/* 进度 */}
+        <div className="mt-6 px-8">
+          <SeekBar value={progress} max={duration} onSeek={seek} className="w-full" />
+          <div className="mt-1 flex items-center justify-between text-[11px] tabular-nums text-white/40">
             <span>{fmtDuration(progress)}</span>
             <span>{fmtDuration(duration)}</span>
           </div>
         </div>
 
-        {/* 底部三键：上一首 / 播放暂停 / 下一首 */}
-        <div className="mt-2 flex items-center justify-between px-7 pb-[calc(env(safe-area-inset-bottom)+3.5rem+16px)]">
+        {/* 控制行 */}
+        <div className="mt-3 flex items-center justify-between px-9">
+          <button
+            type="button"
+            aria-label={shuffle ? '随机播放：开' : '随机播放：关'}
+            onClick={() => setShuffle((v) => !v)}
+            className={cn('p-2 transition active:scale-95', shuffle ? 'text-[#c084fc]' : 'text-white/70')}
+          >
+            <ShuffleIcon className="h-6 w-6" />
+          </button>
           <button
             type="button"
             aria-label="上一首"
             onClick={() => playAt(index - 1)}
-            className="flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/[0.22] bg-white/[0.06] text-white/90 backdrop-blur transition active:scale-95"
+            className="p-2 text-white/90 transition active:scale-95"
           >
-            <PrevIcon className="h-6 w-6" />
+            <PrevIcon className="h-7 w-7" />
           </button>
           <button
             type="button"
             onClick={() => void togglePlay()}
             aria-label={playing ? '暂停' : '播放'}
-            className="flex h-[62px] w-[13.5rem] items-center justify-center rounded-full border border-white/[0.14] bg-white/10 text-white shadow-[0_10px_28px_rgba(0,0,0,.25)] backdrop-blur-md transition active:scale-[.98]"
+            className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-gradient-to-br from-[#e879f9] via-[#a855f7] to-[#22d3ee] text-white shadow-[0_0_36px_rgba(168,85,247,.6)] transition active:scale-95"
           >
             {loadingTrack ? (
-              <span className="text-[13px] text-white/80">加载中…</span>
+              <span className="text-[11px]">…</span>
             ) : playing ? (
               <PauseIcon className="h-8 w-8" />
             ) : (
@@ -882,14 +845,58 @@ export default function MusicPage() {
             type="button"
             aria-label="下一首"
             onClick={() => playAt(index + 1)}
-            className="relative flex h-[54px] w-[54px] items-center justify-center rounded-full border border-white/[0.22] bg-white/[0.06] text-white/90 backdrop-blur transition active:scale-95"
+            className="relative p-2 text-white/90 transition active:scale-95"
           >
-            <NextIcon className="h-6 w-6" />
-            {hasNext ? (
-              <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#ff5d6c]" />
-            ) : null}
+            <NextIcon className="h-7 w-7" />
+            {hasNext ? <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[#f472b6]" /> : null}
+          </button>
+          <button
+            type="button"
+            aria-label="循环模式"
+            onClick={() => setRepeat((m) => (m === 'all' ? 'one' : m === 'one' ? 'off' : 'all'))}
+            className={cn('p-2 transition active:scale-95', repeat !== 'off' ? 'text-[#67e8f9]' : 'text-white/70')}
+          >
+            <RepeatIcon one={repeat === 'one'} className="h-6 w-6" />
           </button>
         </div>
+
+        {/* 接下来播放 */}
+        <div className="mt-6">
+          <div className="flex items-center justify-between px-8">
+            <span className="text-[15px] font-semibold text-white/90">接下来播放 · 为你推荐</span>
+            <button
+              type="button"
+              onClick={() => setQueueOpen(true)}
+              className="flex items-center gap-0.5 text-[11.5px] text-white/45"
+            >
+              更多
+              <ChevronRightIcon className="h-4 w-4" />
+            </button>
+          </div>
+          <div
+            className="mt-3 flex snap-x gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            style={{ paddingLeft: 32, paddingRight: 32 }}
+          >
+            {(queue.length ? queue.slice(index + 1).concat(queue.slice(0, index)) : []).slice(0, 6).map((track, i) => (
+              <button
+                key={`${track.id || track.name}-next-${i}`}
+                type="button"
+                onClick={() => playAt(queue.findIndex((t) => trackKey(t) === trackKey(track)))}
+                className="w-[116px] shrink-0 snap-start rounded-[18px] border border-white/[0.12] bg-white/[0.07] p-2 text-left backdrop-blur-xl"
+              >
+                <span className="block aspect-square w-full overflow-hidden rounded-[12px]">
+                  <Cover track={track} className="h-full w-full" />
+                </span>
+                <span className="mt-2 block truncate text-[11.5px] text-white/85">{track.name}</span>
+                <span className="block truncate text-[10px] text-white/35">{track.artist}</span>
+              </button>
+            ))}
+            {!queue.length ? (
+              <p className="px-1 py-6 text-[11.5px] text-white/35">先播一首，这里会显示接下来的曲目</p>
+            ) : null}
+          </div>
+        </div>
+        <div className="h-[calc(env(safe-area-inset-bottom)+28px)]" />
       </div>
     </div>
 
@@ -1076,24 +1083,26 @@ export default function MusicPage() {
         }}
       />
 
+      {view !== 'player' ? (
       <MusicTabBar
-        current={current}
-        playing={playing}
-        loading={loadingTrack}
-        onDark={view === 'player'}
+        onDark
+        hasTrack={Boolean(current)}
+        active={view === 'home' ? 'discover' : undefined}
         onHome={() => {
           setMenuOpen(false);
           setCategory(null);
           setQueueOpen(false);
           setMoreOpen(false);
-          if (view === 'player') setView('home');
-          else router.push('/');
+          router.push('/');
         }}
-        onOpenPlayer={() => setView('player')}
-        onTogglePlay={() => void togglePlay()}
-        onNext={() => playAt(index + 1)}
-        onOpenQueue={() => setQueueOpen(true)}
+        onDiscover={() => setView('home')}
+        onSearch={() => {
+          setLibraryOpen(true);
+          setTab('search');
+        }}
+        onPlayer={() => setView('player')}
       />
+      ) : null}
     </>
   );
 }

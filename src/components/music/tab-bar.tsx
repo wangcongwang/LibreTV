@@ -1,103 +1,104 @@
 'use client';
 
 import { cn } from '@/lib/utils';
-import type { Track } from '@/lib/music/types';
-import { Cover } from './cover';
-import { HomeIcon, NextIcon, PauseIcon, PlayIcon, QueueIcon } from './icons';
+import { HomeIcon, SearchIcon } from './icons';
+
+/** 星球图标：发现/推荐入口的渐变球体 */
+function PlanetIcon({ className }: { className?: string }) {
+  return (
+    <span className={cn('relative block', className)}>
+      <span className="absolute inset-0 rounded-full bg-[conic-gradient(from_210deg,#f0abfc,#c084fc,#38bdf8,#c084fc,#f0abfc)] shadow-[0_0_16px_rgba(168,85,247,.75)]" />
+      <span className="absolute left-[18%] top-[22%] h-[26%] w-[26%] rounded-full bg-white/70 blur-[1px]" />
+      <span className="absolute inset-0 rounded-full ring-1 ring-white/40" />
+    </span>
+  );
+}
 
 /**
- * 音乐页专用底部导航：左侧圆形首页按钮 + 右侧迷你播放胶囊。
- * onDark 用于播放页（深色底）适配。
+ * 音乐模块底部导航：左侧圆角方形首页钮 + 右侧玻璃胶囊（发现 / 搜索 / 音乐）。
  */
 export function MusicTabBar({
-  current,
-  playing,
-  loading,
   onHome,
-  onOpenPlayer,
-  onTogglePlay,
-  onNext,
-  onOpenQueue,
-  onDark,
+  onDiscover,
+  onSearch,
+  onPlayer,
+  active,
+  onDark = true,
+  hasTrack,
 }: {
-  current?: Track | null;
-  playing: boolean;
-  loading?: boolean;
   onHome: () => void;
-  onOpenPlayer: () => void;
-  onTogglePlay: () => void;
-  onNext: () => void;
-  onOpenQueue: () => void;
+  onDiscover: () => void;
+  onSearch: () => void;
+  onPlayer: () => void;
+  active?: 'home' | 'discover' | 'player';
   onDark?: boolean;
+  hasTrack?: boolean;
 }) {
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-3 pb-[calc(env(safe-area-inset-bottom)+10px)]">
-      <div className="pointer-events-auto flex items-center gap-2.5">
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 px-4 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+      <div className="pointer-events-auto flex items-center gap-3">
         <button
           type="button"
           aria-label="回到首页"
           onClick={onHome}
           className={cn(
-            'flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full shadow-[0_8px_22px_rgba(0,0,0,.16)] backdrop-blur transition active:scale-95',
-            onDark ? 'bg-white/[0.14] text-white' : 'bg-white text-[#ff3a4c]'
+            'flex h-[52px] w-[76px] shrink-0 items-center justify-center rounded-[26px] border backdrop-blur-xl transition active:scale-95',
+            onDark
+              ? 'border-white/[0.16] bg-white/[0.10] text-white shadow-[0_8px_24px_rgba(0,0,0,.35)]'
+              : 'border-white/60 bg-white text-[#7c3aed] shadow-[0_8px_24px_rgba(0,0,0,.12)]'
           )}
         >
-          <HomeIcon className="h-[24px] w-[24px]" />
+          <HomeIcon className="h-6 w-6" />
         </button>
 
         <div
           className={cn(
-            'flex h-[54px] min-w-0 flex-1 items-center gap-2.5 rounded-full pr-2 pl-2 shadow-[0_8px_22px_rgba(0,0,0,.16)] backdrop-blur transition',
-            onDark ? 'bg-white/[0.14] text-white' : 'bg-white text-[#111]'
+            'relative flex h-[52px] flex-1 items-center justify-around rounded-[26px] border backdrop-blur-xl',
+            onDark
+              ? 'border-white/[0.16] bg-white/[0.09] shadow-[0_8px_24px_rgba(0,0,0,.35)]'
+              : 'border-white/60 bg-white shadow-[0_8px_24px_rgba(0,0,0,.12)]'
           )}
         >
-          <button type="button" onClick={onOpenPlayer} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
-            <span className="h-[38px] w-[38px] shrink-0 overflow-hidden rounded-full bg-black/10">
-              {current ? (
-                <Cover track={current} className="h-full w-full" />
-              ) : (
-                <span className="flex h-full w-full items-center justify-center text-[10px] opacity-60">♪</span>
-              )}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] font-medium leading-tight">
-                {current?.name ?? '挑一首歌开始'}
-              </span>
-              <span className={cn('mt-0.5 block truncate text-[11px] leading-tight', onDark ? 'text-white/60' : 'text-[#9a9aa0]')}>
-                {current?.artist ?? '音乐库 · 每日推荐'}
-              </span>
-            </span>
-          </button>
-
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-x-8 -bottom-[6px] h-4 rounded-full bg-[#a855f7]/45 blur-xl"
+          />
           <button
             type="button"
-            aria-label={playing ? '暂停' : '播放'}
-            onClick={onTogglePlay}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#ff3a4c] text-white transition active:scale-95"
+            aria-label="发现"
+            onClick={onDiscover}
+            className="relative flex h-full flex-1 items-center justify-center transition active:scale-95"
           >
-            {loading ? (
-              <span className="text-[10px]">…</span>
-            ) : playing ? (
-              <PauseIcon className="h-4 w-4" />
-            ) : (
-              <PlayIcon className="ml-[1px] h-4 w-4" />
+            <PlanetIcon className={cn('h-6 w-6', active === 'discover' ? 'opacity-100' : 'opacity-85')} />
+          </button>
+          <button
+            type="button"
+            aria-label="搜索"
+            onClick={onSearch}
+            className={cn(
+              'relative flex h-full flex-1 items-center justify-center transition active:scale-95',
+              onDark ? 'text-white/85' : 'text-[#3a3a3f]'
             )}
+          >
+            <SearchIcon className="h-[22px] w-[22px]" />
           </button>
           <button
             type="button"
-            aria-label="下一首"
-            onClick={onNext}
-            className={cn('shrink-0 p-1 transition active:scale-95', onDark ? 'text-white/80' : 'text-[#3a3a3f]')}
+            aria-label="音乐"
+            onClick={onPlayer}
+            className={cn(
+              'relative flex h-full flex-1 items-center justify-center transition active:scale-95',
+              onDark ? 'text-white/85' : 'text-[#3a3a3f]'
+            )}
           >
-            <NextIcon className="h-[18px] w-[18px]" />
-          </button>
-          <button
-            type="button"
-            aria-label="播放列表"
-            onClick={onOpenQueue}
-            className={cn('shrink-0 p-1 transition active:scale-95', onDark ? 'text-white/80' : 'text-[#3a3a3f]')}
-          >
-            <QueueIcon className="h-[18px] w-[18px]" />
+            <svg viewBox="0 0 24 24" className="h-[22px] w-[22px]" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path d="M9 18V6l10-2v12" strokeLinecap="round" strokeLinejoin="round" />
+              <circle cx="6.5" cy="18" r="2.5" />
+              <circle cx="16.5" cy="16" r="2.5" />
+            </svg>
+            {hasTrack ? (
+              <span className="absolute right-[26%] top-[26%] h-1.5 w-1.5 rounded-full bg-[#f472b6]" />
+            ) : null}
           </button>
         </div>
       </div>

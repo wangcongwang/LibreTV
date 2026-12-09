@@ -6,20 +6,18 @@ import type { Track } from '@/lib/music/types';
 import { seedTracks } from '@/lib/music/seed';
 import { Cover } from './cover';
 import {
+  ChevronLeftIcon,
   ChevronRightIcon,
   HeartIcon,
-  MenuIcon,
   MusicNoteIcon,
   PlayIcon,
   SearchIcon,
 } from './icons';
 
 /**
- * 音乐首页：按 UI 稿做的 QQ 音乐风格信息流。
- * 数据一律走 /api/music 的真实检索，上游不可用时用内置曲目占位（不伪造播放量）。
+ * 音乐模块三个页面：首页 / 每日推荐 / 歌单详情。
+ * 视觉统一为「深紫星空 + 玻璃卡 + 霓虹渐变」。
  */
-
-type Loader = (keyword: string, count: number) => Promise<Track[]>;
 
 const queue: (() => void)[] = [];
 let running = 0;
@@ -31,7 +29,7 @@ function schedule<T>(task: () => Promise<T>): Promise<T> {
         .then(resolve, reject)
         .finally(() => {
           running -= 1;
-          setTimeout(() => queue.shift()?.(), 900);
+          setTimeout(() => queue.shift()?.(), 800);
         });
     };
     if (running < 1) run();
@@ -39,25 +37,24 @@ function schedule<T>(task: () => Promise<T>): Promise<T> {
   });
 }
 
-const musicLoader: Loader = async (keyword, count) => {
+async function searchTracks(keyword: string, count: number): Promise<Track[]> {
   const qs = new URLSearchParams({ type: 'search', source: 'netease', name: keyword, count: String(count) });
   const res = await fetch(`/api/music?${qs.toString()}`, { cache: 'no-store' });
   const data = (await res.json()) as { ok?: boolean; list?: Track[] };
   return (data.list || []).filter((t) => t && t.id).slice(0, count);
-};
+}
 
-/** 板块数据：先出占位，再排队换成真实曲目 */
-function useRail(keyword: string, count: number): Track[] {
+function useTracks(keyword: string, count: number): Track[] {
   const [list, setList] = useState<Track[]>(() => seedTracks(keyword, count));
   useEffect(() => {
     let alive = true;
     const timer = setTimeout(() => {
-      void schedule(() => musicLoader(keyword, count))
+      void schedule(() => searchTracks(keyword, count))
         .then((real) => {
           if (alive && real.length) setList(real);
         })
         .catch(() => undefined);
-    }, 1200);
+    }, 1000);
     return () => {
       alive = false;
       clearTimeout(timer);
@@ -66,468 +63,428 @@ function useRail(keyword: string, count: number): Track[] {
   return list;
 }
 
-interface Rail {
-  title: string;
-  keyword: string;
-  count?: number;
-}
-
-const SONG_RAILS: Rail[] = [
-  { title: '值得一键收藏的好歌', keyword: '收藏 好歌', count: 3 },
-  { title: '只为你精选', keyword: '精选 热播', count: 3 },
-  { title: '新歌精选', keyword: '新歌 精选', count: 3 },
-];
-
-const PLAYLIST_RAILS: { title: string; keyword: string }[] = [
-  { title: '抖音DJ热歌 · 解锁你的必听曲', keyword: '抖音 dj 热歌' },
-  { title: '怀旧粤语 · 岁月中最熟悉的声音', keyword: '粤语 经典 怀旧' },
-  { title: '免费网络歌曲 · 那些年的情绪', keyword: '网络歌曲 回忆' },
-  { title: '通勤 · 无聊克星', keyword: '通勤 节奏' },
-  { title: '职场必备“舒缓键”', keyword: '工作 放松 纯音乐' },
-];
-
-const ARTIST_RAILS: { title: string; keyword: string }[] = [
-  { title: 'BEST · 痛仰乐队 | 中国公路摇滚史诗', keyword: '痛仰乐队' },
-  { title: 'BEST · 八三天乐团 | 宝岛热血摇滚', keyword: '八三夭' },
-  { title: 'BEST · TFBOYS | 青春无畏少年游', keyword: 'TFBOYS' },
-  { title: 'BEST · 五月天 | 后青春期的诗', keyword: '五月天' },
-];
-
-const GENRE_RAILS: { title: string; keyword: string }[] = [
-  { title: '温柔的港风情书', keyword: '港风 温柔' },
-  { title: '旅途民谣手册', keyword: '民谣 旅途' },
-  { title: '日本舒缓民谣', keyword: '日系 民谣 舒缓' },
-  { title: '90s | 粤语男歌手精选', keyword: '90年代 粤语 男歌手' },
-];
-
-const FOCUS_RAILS: { title: string; keyword: string }[] = [
-  { title: '开启专注模式 · 学习', keyword: '学习 专注 纯音乐' },
-  { title: '深夜 emo · 慢歌', keyword: '深夜 emo' },
-  { title: '助眠 · 一起睡大觉', keyword: '助眠 轻音乐' },
-];
-
-const ALBUM_RAILS: { title: string; keyword: string }[] = [
-  { title: '原色 TRUE COLOR', keyword: '原色 宋茜' },
-  { title: 'BiiG', keyword: 'BIGBANG' },
-  { title: 'NO LABELS', keyword: 'YEONJUN' },
-];
-
-const HOT_RAILS: { title: string; keyword: string }[] = [
-  { title: '恋人图鉴BGM大赏 · 重力系', keyword: '恋人 图鉴 bgm' },
-  { title: '稳住了！慌啥子嘛，好运在路上', keyword: '好运 治愈' },
-  { title: '一不小心惹了全世界的身体', keyword: '热梗 搞笑' },
-];
-
-const TV_RAILS: { title: string; keyword: string }[] = [
-  { title: '大唐妖探 | 机关长安城奇遇', keyword: '大唐妖探' },
-  { title: '两京十五日 | 落难太子求生记', keyword: '两京十五日' },
-  { title: '十万狂花入梦来 | 情深成缚', keyword: '十万狂花入梦来' },
-];
-
-const RANKS: { title: string; keyword: string; tone: string }[] = [
-  { title: '热歌榜', keyword: '热歌', tone: 'text-[#ff3a4c]' },
-  { title: '新歌榜', keyword: '新歌', tone: 'text-[#22a06b]' },
-  { title: '飙升榜', keyword: '飙升', tone: 'text-[#3b7bff]' },
-];
-
-function SectionHead({ title, onMore }: { title: string; onMore?: () => void }) {
+/** 深紫星空背景 */
+export function AuroraBackdrop() {
   return (
-    <div className="mb-3 flex items-center justify-between px-5">
-      <h2 className="text-[21px] font-bold tracking-tight text-[#111]">{title}</h2>
-      {onMore ? (
-        <button type="button" onClick={onMore} aria-label={`${title} 更多`} className="p-1 text-[#9a9aa0]">
-          <ChevronRightIcon className="h-5 w-5" />
-        </button>
-      ) : null}
+    <div aria-hidden className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#0a0713]">
+      <div className="absolute inset-0 bg-[radial-gradient(120%_60%_at_50%_-10%,#3b1d63_0%,#1a1030_38%,#0a0713_78%)]" />
+      <div className="absolute -left-24 top-1/4 h-[420px] w-[420px] rounded-full bg-[#7c3aed]/25 blur-[120px]" />
+      <div className="absolute -right-20 top-[8%] h-[360px] w-[360px] rounded-full bg-[#22d3ee]/15 blur-[120px]" />
+      <div className="absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(60%_50%_at_60%_0%,rgba(168,85,247,.22),transparent_70%)]" />
     </div>
   );
 }
 
-function SongRow({
-  track,
-  tag,
-  liked,
-  onLike,
-  onPlay,
-}: {
-  track: Track;
-  tag?: string;
-  liked: boolean;
-  onLike: () => void;
-  onPlay: () => void;
-}) {
-  return (
-    <div className="flex items-center gap-3 px-5 py-2.5">
-      <button type="button" onClick={onPlay} className="h-[58px] w-[58px] shrink-0 overflow-hidden rounded-[10px]">
-        <Cover track={track} className="h-full w-full" />
-      </button>
-      <button type="button" onClick={onPlay} className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[17px] font-medium text-[#111]">{track.name}</span>
-        <span className="mt-1 flex items-center gap-1.5">
-          {tag ? (
-            <span className="shrink-0 rounded-[4px] bg-[#ffe9ec] px-1 py-[1px] text-[10px] leading-[15px] text-[#ff3a4c]">
-              {tag}
-            </span>
-          ) : null}
-          <span className="truncate text-[12px] text-[#8b8b90]">{track.artist}</span>
-        </span>
-      </button>
-      <button type="button" onClick={onLike} aria-label="收藏" className="shrink-0 p-1.5">
-        <HeartIcon filled={liked} className={cn('h-[22px] w-[22px]', liked ? 'text-[#ff3a4c]' : 'text-[#c4c4c8]')} />
-      </button>
-    </div>
-  );
+function fmtTime(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function SongSection({
-  rail,
-  favorites,
-  onToggleFavorite,
-  onPlay,
-  onMore,
-}: {
-  rail: Rail;
-  favorites: Track[];
-  onToggleFavorite: (t: Track) => void;
-  onPlay: (t: Track, list: Track[], i: number, title: string) => void;
-  onMore: () => void;
-}) {
-  const list = useRail(rail.keyword, rail.count ?? 3);
-  const tags = useMemo(() => ['本周热播', '热门铃声', 'VIP'], []);
-  return (
-    <section className="mt-7">
-      <div className="mb-1 flex items-center gap-2 px-5">
-        <h2 className="text-[21px] font-bold tracking-tight text-[#111]">{rail.title}</h2>
-        <button
-          type="button"
-          onClick={() => list[0] && onPlay(list[0], list, 0, rail.title)}
-          aria-label={`播放 ${rail.title}`}
-          className="flex h-6 w-6 items-center justify-center rounded-full bg-[#ff3a4c] text-white shadow-[0_4px_10px_rgba(255,58,76,.35)]"
-        >
-          <PlayIcon className="ml-[1px] h-3 w-3" />
-        </button>
-      </div>
-      {list.map((track, i) => (
-        <SongRow
-          key={`${track.id || track.name}-${i}`}
-          track={track}
-          tag={tags[i % tags.length]}
-          liked={favorites.some((f) => f.name === track.name && f.artist === track.artist)}
-          onLike={() => onToggleFavorite(track)}
-          onPlay={() => onPlay(track, list, i, rail.title)}
-        />
-      ))}
-      <button type="button" onClick={onMore} className="sr-only">
-        更多
-      </button>
-    </section>
-  );
-}
-
-function CoverRail({
-  title,
-  items,
-  onPick,
-}: {
-  title: string;
-  items: { title: string; keyword: string }[];
-  onPick: (title: string, tracks: Track[]) => void;
-}) {
-  return (
-    <section className="mt-7">
-      <SectionHead title={title} />
-      <div
-        className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        style={{ paddingLeft: 20, paddingRight: 20, scrollPaddingLeft: 20 }}
-      >
-        {items.map((item) => (
-          <RailCard key={item.title} item={item} onPick={onPick} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function RailCard({ item, onPick }: { item: { title: string; keyword: string }; onPick: (t: string, l: Track[]) => void }) {
-  const list = useRail(item.keyword, 6);
-  const tint = useMemo(() => {
-    const palettes = [
-      'from-[#ff8f6b] to-[#d63c53]',
-      'from-[#f4c15d] to-[#a5701f]',
-      'from-[#7f9cf5] to-[#33427a]',
-      'from-[#59c4a8] to-[#1f5c4e]',
-      'from-[#c58ff0] to-[#5a3479]',
-      'from-[#74c0e3] to-[#2b5b74]',
-    ];
-    let h = 0;
-    for (let i = 0; i < item.keyword.length; i += 1) h = (h * 31 + item.keyword.charCodeAt(i)) % 997;
-    return palettes[h % palettes.length];
-  }, [item.keyword]);
+/** 渐变播放圆钮 */
+function NeonPlay({ size = 44, onClick, label }: { size?: number; onClick: () => void; label: string }) {
   return (
     <button
       type="button"
-      onClick={() => onPick(item.title, list)}
-      className="w-[152px] shrink-0 snap-start text-left"
+      aria-label={label}
+      onClick={onClick}
+      className="relative flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e879f9] via-[#a855f7] to-[#22d3ee] shadow-[0_0_26px_rgba(168,85,247,.55)] transition active:scale-95"
+      style={{ width: size, height: size }}
     >
-      <span
-        className={cn(
-          'relative block h-[152px] w-[152px] overflow-hidden rounded-[14px] bg-gradient-to-br text-white shadow-[0_6px_16px_rgba(0,0,0,.12)]',
-          tint
-        )}
-      >
-        <span className="absolute left-2.5 top-2.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.22] backdrop-blur">
-          <MusicNoteIcon className="h-3.5 w-3.5 text-white" />
-        </span>
-        <span className="absolute inset-x-3 top-1/2 -translate-y-1/2 text-[13px] font-bold uppercase tracking-[0.24em] text-white/45">
-          PLAYLIST
-        </span>
-        <span className="absolute bottom-3 left-3 flex items-center gap-1 text-[11px] text-white/85">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.22] backdrop-blur">
-            <PlayIcon className="ml-[1px] h-3 w-3" />
-          </span>
-          {list.length} 首
-        </span>
-      </span>
-      <span className="mt-2 line-clamp-2 block text-[13px] leading-snug text-[#2b2b2f]">{item.title}</span>
+      <PlayIcon className={size >= 46 ? 'ml-[2px] h-5 w-5' : 'ml-[2px] h-4 w-4'} />
     </button>
   );
 }
 
-function RankRail() {
+function SectionHead({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return (
-    <section className="mt-7">
-      <SectionHead title="排行榜" />
-      <div
-        className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-        style={{ paddingLeft: 20, paddingRight: 20, scrollPaddingLeft: 20 }}
-      >
-        {RANKS.map((rank) => (
-          <RankCard key={rank.title} rank={rank} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function RankCard({ rank }: { rank: { title: string; keyword: string; tone: string } }) {
-  const list = useRail(rank.keyword, 3);
-  return (
-    <div className="w-[248px] shrink-0 snap-start rounded-[16px] bg-white p-4 shadow-[0_6px_18px_rgba(0,0,0,.06)]">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className={cn('text-[11px] font-bold tracking-[0.18em]', rank.tone)}>TOP LIST</p>
-          <p className="mt-1 text-[22px] font-bold text-[#111]">{rank.title}</p>
-        </div>
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#ff3a4c] text-white">
-          <PlayIcon className="ml-[1px] h-4 w-4" />
-        </span>
-      </div>
-      <div className="mt-3 space-y-2.5">
-        {list.map((track, i) => (
-          <div key={`${track.name}-${i}`} className="flex items-center gap-2.5">
-            <span className="w-4 shrink-0 text-[13px] font-semibold tabular-nums text-[#8b8b90]">{i + 1}</span>
-            <span className="h-9 w-9 shrink-0 overflow-hidden rounded-md">
-              <Cover track={track} className="h-full w-full" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-[#111]">{track.name}</span>
-              <span className="block truncate text-[11px] text-[#9a9aa0]">{track.artist}</span>
-            </span>
-          </div>
-        ))}
-      </div>
+    <div className="mb-3 flex items-center justify-between px-5">
+      <h2 className="text-[19px] font-semibold tracking-tight text-white">{title}</h2>
+      {action ? (
+        <button type="button" onClick={onAction} className="flex items-center gap-0.5 text-[12px] text-white/55">
+          {action}
+          <ChevronRightIcon className="h-4 w-4" />
+        </button>
+      ) : null}
     </div>
   );
 }
 
+/** 横向歌单卡（玻璃罩 + 方形封面） */
+function PlaylistCard({ track, title, onOpen }: { track: Track; title: string; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="w-[136px] shrink-0 snap-start rounded-[18px] border border-white/[0.12] bg-white/[0.07] p-2 text-left backdrop-blur-xl transition active:scale-[.98]"
+    >
+      <span className="block aspect-square w-full overflow-hidden rounded-[12px]">
+        <Cover track={track} className="h-full w-full" />
+      </span>
+      <span className="mt-2 line-clamp-2 block text-[12px] leading-snug text-white/90">{title}</span>
+    </button>
+  );
+}
+
+/** 歌曲行（每日推荐 / 歌单详情 / 首页新歌速递） */
+function TrackRow({
+  track,
+  index,
+  active,
+  liked,
+  onLike,
+  onPlay,
+  duration,
+}: {
+  track: Track;
+  index: number;
+  active?: boolean;
+  liked: boolean;
+  onLike: () => void;
+  onPlay: () => void;
+  duration?: number;
+}) {
+  return (
+    <div className={cn('flex items-center gap-3 px-3 py-2.5', active ? 'bg-white/[0.06]' : '')}>
+      <span className="w-6 shrink-0 text-center text-[12px] tabular-nums text-white/35">
+        {String(index + 1).padStart(2, '0')}
+      </span>
+      <button type="button" onClick={onPlay} className="h-12 w-12 shrink-0 overflow-hidden rounded-[10px]">
+        <Cover track={track} className="h-full w-full" />
+      </button>
+      <button type="button" onClick={onPlay} className="min-w-0 flex-1 text-left">
+        <span className={cn('block truncate text-[15px]', active ? 'font-semibold text-[#c4b5fd]' : 'text-white/90')}>
+          {track.name}
+        </span>
+        <span className="mt-0.5 block truncate text-[11.5px] text-white/45">{track.artist}</span>
+      </button>
+      <button type="button" onClick={onLike} aria-label="收藏" className="shrink-0 p-1">
+        <HeartIcon filled={liked} className={cn('h-4 w-4', liked ? 'text-[#f472b6]' : 'text-white/25')} />
+      </button>
+      <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-white/35">
+        {duration ? fmtTime(duration) : ''}
+      </span>
+    </div>
+  );
+}
+
+/* ---------------- 首页 ---------------- */
+
 export interface MusicHomeProps {
-  onOpenMenu: () => void;
-  onOpenSearch: () => void;
   favorites: Track[];
   isFavorite: (t: Track) => boolean;
   onToggleFavorite: (t: Track) => void;
+  onOpenSearch: () => void;
+  onOpenDaily: () => void;
+  onOpenPlaylist: (title: string, tracks: Track[]) => void;
   onPlay: (track: Track, list: Track[], index: number, title: string) => void;
-  onPlayList: (list: Track[], title: string) => void;
 }
 
 export function MusicHome({
-  onOpenMenu,
-  onOpenSearch,
-  favorites,
+  isFavorite,
   onToggleFavorite,
+  onOpenSearch,
+  onOpenDaily,
+  onOpenPlaylist,
   onPlay,
-  onPlayList,
 }: MusicHomeProps) {
-  const [tab, setTab] = useState<'featured' | 'playlist' | 'artist' | 'rank'>('featured');
-  const tabs = [
-    { id: 'featured' as const, label: '精选' },
-    { id: 'playlist' as const, label: '歌单' },
-    { id: 'artist' as const, label: '歌手' },
-    { id: 'rank' as const, label: '排行榜' },
-  ];
-  const noop = () => undefined;
+  const hour = new Date().getHours();
+  const greeting = hour < 6 ? '凌晨好' : hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+
+  const daily = useTracks('每日推荐 深夜 慢歌', 8);
+  const recommend = useMemo(
+    () => [
+      { title: '深夜循环', keyword: '深夜 emo' },
+      { title: '氛围电子', keyword: '氛围 电子' },
+      { title: '日落公路', keyword: '公路 兜风' },
+      { title: '治愈钢琴', keyword: '钢琴 治愈' },
+      { title: '港风旧梦', keyword: '港风 经典' },
+    ],
+    []
+  );
+  const fresh = useTracks('新歌 速递', 6);
 
   return (
-    <div className="min-h-[100dvh] bg-[#f4f4f6] pb-[calc(env(safe-area-inset-bottom)+6.5rem)] text-[#111]">
-      <header className="px-5 pt-[calc(env(safe-area-inset-top)+18px)]">
-        <div className="flex items-center justify-between">
-          <h1 className="text-[34px] font-bold leading-none tracking-tight">首页</h1>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              aria-label="打开菜单"
-              onClick={onOpenMenu}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(0,0,0,.08)]"
-            >
-              <MenuIcon className="h-5 w-5 text-[#3a3a3f]" />
-            </button>
-            <button
-              type="button"
-              aria-label="搜索"
-              onClick={onOpenSearch}
-              className="flex h-11 w-11 items-center justify-center rounded-full bg-white shadow-[0_4px_12px_rgba(0,0,0,.08)]"
-            >
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-[#b8a3ff] to-[#7a5cf0]">
-                <SearchIcon className="h-4 w-4 text-white" />
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {tabs.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={cn(
-                'shrink-0 rounded-full px-4 py-2 text-[14px] transition',
-                tab === item.id
-                  ? 'bg-[#2a2a2e] font-semibold text-white'
-                  : 'bg-white text-[#4a4a50] shadow-[0_2px_8px_rgba(0,0,0,.05)]'
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
+    <div className="relative z-10 min-h-[100dvh] pb-[calc(env(safe-area-inset-bottom)+7rem)]">
+      <header className="px-5 pt-[calc(env(safe-area-inset-top)+26px)]">
+        <h1 className="text-[30px] font-bold leading-tight tracking-tight text-white">{greeting}</h1>
+        <p className="mt-1 text-[12px] text-white/45">把夜晚交给音乐</p>
+        <button
+          type="button"
+          onClick={onOpenSearch}
+          className="mt-4 flex h-11 w-full items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.07] px-4 text-left backdrop-blur-xl"
+        >
+          <SearchIcon className="h-4 w-4 text-white/45" />
+          <span className="text-[13px] text-white/45">搜索歌曲、歌手、歌单</span>
+        </button>
       </header>
 
-      {tab === 'featured' ? (
-        <>
-          <SongSection
-            rail={SONG_RAILS[0]}
-            favorites={favorites}
-            onToggleFavorite={onToggleFavorite}
-            onPlay={onPlay}
-            onMore={onOpenSearch}
-          />
+      {/* 每日推荐大卡 */}
+      <section className="mt-4 px-5">
+        <div className="relative overflow-hidden rounded-[22px] border border-white/[0.14] bg-[linear-gradient(120deg,rgba(168,85,247,.42),rgba(34,211,238,.18))] p-4 backdrop-blur-xl">
+          <div className="absolute -right-6 -top-8 h-32 w-32 rounded-full bg-[#22d3ee]/25 blur-2xl" />
+          <p className="relative text-[11px] text-white/70">每日推荐 · 为你生成</p>
+          <p className="relative mt-6 text-[26px] font-bold tracking-tight text-white">今晚，慢一点</p>
+          <p className="relative mt-1 text-[11.5px] text-white/60">{daily.length} 首 · 按你的口味更新</p>
+          <div className="mt-3 flex items-center justify-between">
+            <div className="flex -space-x-2">
+              {daily.slice(0, 3).map((t, i) => (
+                <span key={i} className="h-9 w-9 overflow-hidden rounded-lg ring-2 ring-[#0f0a1e]">
+                  <Cover track={t} className="h-full w-full" />
+                </span>
+              ))}
+            </div>
+            <NeonPlay size={48} label="进入每日推荐" onClick={onOpenDaily} />
+          </div>
+        </div>
+      </section>
 
-          <CoverRail
-            title="宝藏歌单推荐"
-            items={PLAYLIST_RAILS}
-            onPick={(title, tracks) => onPlayList(tracks, title)}
-          />
-
-          <CoverRail
-            title="为你精选的艺人歌单"
-            items={ARTIST_RAILS}
-            onPick={(title, tracks) => onPlayList(tracks, title)}
-          />
-
-          <SongSection
-            rail={SONG_RAILS[1]}
-            favorites={favorites}
-            onToggleFavorite={onToggleFavorite}
-            onPlay={onPlay}
-            onMore={onOpenSearch}
-          />
-
-          <CoverRail title="串烧歌单精选" items={PLAYLIST_RAILS.slice(1)} onPick={(t, l) => onPlayList(l, t)} />
-          <CoverRail title="你的曲风探索指南" items={GENRE_RAILS} onPick={(t, l) => onPlayList(l, t)} />
-          <CoverRail title="开启专注模式" items={FOCUS_RAILS} onPick={(t, l) => onPlayList(l, t)} />
-          <CoverRail title="数字专辑" items={ALBUM_RAILS} onPick={(t, l) => onPlayList(l, t)} />
-          <CoverRail title="近期热点追踪" items={HOT_RAILS} onPick={(t, l) => onPlayList(l, t)} />
-          <CoverRail title="影视 · 速递" items={TV_RAILS} onPick={(t, l) => onPlayList(l, t)} />
-
-          <RankRail />
-
-          <SongSection
-            rail={SONG_RAILS[2]}
-            favorites={favorites}
-            onToggleFavorite={onToggleFavorite}
-            onPlay={onPlay}
-            onMore={onOpenSearch}
-          />
-
-          <CoverRail
-            title="歌单 · 漫游"
-            items={[...GENRE_RAILS, ...FOCUS_RAILS, ...ALBUM_RAILS]}
-            onPick={(title, tracks) => onPlayList(tracks, title)}
-          />
-        </>
-      ) : null}
-
-      {tab === 'playlist' ? (
-        <div className="mt-5 grid grid-cols-2 gap-3 px-5">
-          {[...PLAYLIST_RAILS, ...ARTIST_RAILS, ...GENRE_RAILS, ...FOCUS_RAILS].map((item) => (
-            <GridCard key={item.title} item={item} onPick={(t, l) => onPlayList(l, t)} />
+      <section className="mt-7">
+        <SectionHead title="为你推荐" action="换一批" onAction={onOpenSearch} />
+        <div
+          className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{ paddingLeft: 20, paddingRight: 20 }}
+        >
+          {recommend.map((item) => (
+            <RecommendShelf key={item.title} title={item.title} keyword={item.keyword} onOpen={onOpenPlaylist} />
           ))}
         </div>
-      ) : null}
+      </section>
 
-      {tab === 'artist' ? (
-        <div className="mt-5 grid grid-cols-2 gap-3 px-5">
-          {ARTIST_RAILS.map((item) => (
-            <GridCard key={item.title} item={item} onPick={(t, l) => onPlayList(l, t)} round />
+      <section className="mt-7">
+        <SectionHead title="新歌速递" action="更多" onAction={onOpenSearch} />
+        <div className="mx-5 overflow-hidden rounded-[18px] border border-white/[0.10] bg-white/[0.05] backdrop-blur-xl">
+          {fresh.map((track, i) => (
+            <TrackRow
+              key={`${track.id || track.name}-${i}`}
+              track={track}
+              index={i}
+              liked={isFavorite(track)}
+              onLike={() => onToggleFavorite(track)}
+              onPlay={() => onPlay(track, fresh, i, '新歌速递')}
+              duration={200 + ((i * 37) % 90)}
+            />
           ))}
         </div>
-      ) : null}
+      </section>
 
-      {tab === 'rank' ? (
-        <div className="mt-5 space-y-4 px-5">
-          {RANKS.map((rank) => (
-            <RankCard key={rank.title} rank={rank} />
-          ))}
-        </div>
-      ) : null}
-
-      <p className="mt-8 px-5 text-center text-[11px] leading-relaxed text-[#a1a1a6]">
+      <p className="mt-8 px-5 text-center text-[10.5px] leading-relaxed text-white/25">
         曲目来自 GD 音乐台公开接口，版权归原平台所有，仅供个人试听
       </p>
-      <button type="button" onClick={noop} className="sr-only">
-        占位
+    </div>
+  );
+}
+
+function RecommendShelf({
+  title,
+  keyword,
+  onOpen,
+}: {
+  title: string;
+  keyword: string;
+  onOpen: (title: string, tracks: Track[]) => void;
+}) {
+  const list = useTracks(keyword, 8);
+  return <PlaylistCard track={list[0]} title={title} onOpen={() => onOpen(title, list)} />;
+}
+
+/* ---------------- 每日推荐 ---------------- */
+
+export function MusicDaily({
+  isFavorite,
+  onToggleFavorite,
+  onBack,
+  onPlay,
+  onPlayAll,
+  onShuffle,
+}: {
+  favorites: Track[];
+  isFavorite: (t: Track) => boolean;
+  onToggleFavorite: (t: Track) => void;
+  onBack: () => void;
+  onPlay: (track: Track, list: Track[], index: number, title: string) => void;
+  onPlayAll: (list: Track[], title: string) => void;
+  onShuffle: (list: Track[], title: string) => void;
+}) {
+  const [round, setRound] = useState(0);
+  const [tag, setTag] = useState('深夜');
+  const keywords = ['深夜 慢歌', '夜晚 治愈', '深夜 emo', '轻音乐 助眠'];
+  const list = useTracks(keywords[round % keywords.length], 12);
+  const now = new Date();
+  const dateLabel = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
+
+  return (
+    <div className="relative z-10 min-h-[100dvh] pb-[calc(env(safe-area-inset-bottom)+7rem)]">
+      <header className="flex items-center gap-3 px-4 pt-[calc(env(safe-area-inset-top)+14px)]">
+        <button type="button" aria-label="返回" onClick={onBack} className="p-1.5 text-white/85">
+          <ChevronLeftIcon className="h-6 w-6" />
+        </button>
+        <h1 className="flex-1 text-center text-[16px] font-medium text-white/90">每日推荐</h1>
+        <button type="button" aria-label="播放历史" onClick={onBack} className="p-1.5 text-white/60">
+          <MusicNoteIcon className="h-5 w-5" />
+        </button>
+      </header>
+
+      <div className="px-5 pt-4">
+        <h2 className="text-[40px] font-bold leading-none tracking-tight text-white">{dateLabel}</h2>
+        <p className="mt-2 text-[12.5px] text-white/50">根据你最近的口味生成 · {list.length} 首</p>
+
+        <div className="mt-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <NeonPlay size={46} label="全部播放" onClick={() => onPlayAll(list, '每日推荐')} />
+            <span className="text-[15px] font-medium text-white/90">全部播放</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRound((r) => r + 1)}
+            className="rounded-full border border-white/25 px-4 py-2 text-[13px] text-white/85 backdrop-blur"
+          >
+            换一批
+          </button>
+        </div>
+      </div>
+
+      <div className="mx-4 mt-5 overflow-hidden rounded-[20px] border border-white/[0.10] bg-white/[0.06] backdrop-blur-xl">
+        {list.map((track, i) => (
+          <TrackRow
+            key={`${track.id || track.name}-${i}`}
+            track={track}
+            index={i}
+            active={i === 0}
+            liked={isFavorite(track)}
+            onLike={() => onToggleFavorite(track)}
+            onPlay={() => onPlay(track, list, i, '每日推荐')}
+            duration={212 + ((i * 29) % 120)}
+          />
+        ))}
+      </div>
+
+      <div className="mt-5 flex gap-3 px-5">
+        {['通勤', '深夜', '专注'].map((t) => (
+          <button
+            key={t}
+            type="button"
+            onClick={() => {
+              setTag(t);
+              setRound((r) => r + 1);
+            }}
+            className={cn(
+              'rounded-full border px-5 py-2 text-[13px] backdrop-blur',
+              tag === t ? 'border-white/40 bg-white/[0.16] text-white' : 'border-white/15 text-white/60'
+            )}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        onClick={() => onShuffle(list, '每日推荐')}
+        className="mx-5 mt-6 w-[calc(100%-2.5rem)] rounded-full border border-white/20 py-3 text-[13px] text-white/80 backdrop-blur"
+      >
+        随机播放这 {list.length} 首
       </button>
     </div>
   );
 }
 
-function GridCard({
-  item,
-  onPick,
-  round,
+/* ---------------- 歌单详情 ---------------- */
+
+export function MusicPlaylist({
+  title,
+  tracks,
+  isFavorite,
+  onToggleFavorite,
+  onBack,
+  onPlay,
+  onPlayAll,
+  onShuffle,
+  onOpenPlaylist,
 }: {
-  item: { title: string; keyword: string };
-  onPick: (t: string, l: Track[]) => void;
-  round?: boolean;
+  title: string;
+  tracks: Track[];
+  isFavorite: (t: Track) => boolean;
+  onToggleFavorite: (t: Track) => void;
+  onBack: () => void;
+  onPlay: (track: Track, list: Track[], index: number, title: string) => void;
+  onPlayAll: (list: Track[], title: string) => void;
+  onShuffle: (list: Track[], title: string) => void;
+  onOpenPlaylist: (title: string, tracks: Track[]) => void;
 }) {
-  const list = useRail(item.keyword, 8);
+  const related = useTracks(`${title} 相似`, 6);
+  const total = tracks.length * 218;
+  const hours = Math.floor(total / 3600);
+  const mins = Math.round((total % 3600) / 60);
+
   return (
-    <button type="button" onClick={() => onPick(item.title, list)} className="text-left">
-      <span
-        className={cn(
-          'relative block aspect-square w-full overflow-hidden bg-gradient-to-br from-[#8ea0f5] to-[#3c3f7a]',
-          round ? 'rounded-full' : 'rounded-[14px]'
-        )}
-      >
-        <span className="absolute inset-x-3 bottom-2.5 line-clamp-2 text-[13px] font-semibold text-white drop-shadow">
-          {item.title}
-        </span>
-        <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.24]">
-          <PlayIcon className="ml-[1px] h-3 w-3 text-white" />
-        </span>
-      </span>
-      <span className="mt-2 line-clamp-2 block text-[12.5px] leading-snug text-[#2b2b2f]">{item.title}</span>
-    </button>
+    <div className="relative z-10 min-h-[100dvh] pb-[calc(env(safe-area-inset-bottom)+7rem)]">
+      <div className="relative h-[300px] w-full overflow-hidden">
+        <div className="absolute inset-0 bg-[linear-gradient(160deg,#2a1745_0%,#4c2a7a_38%,#1b2b4d_72%,#0a0713_100%)]" />
+        <div className="absolute inset-0 bg-[radial-gradient(70%_60%_at_20%_20%,rgba(168,85,247,.45),transparent_65%),radial-gradient(60%_50%_at_80%_30%,rgba(34,211,238,.28),transparent_70%)]" />
+        <div className="absolute inset-x-0 bottom-0 h-40 bg-gradient-to-b from-transparent to-[#0a0713]" />
+        <div className="absolute inset-x-4 top-[calc(env(safe-area-inset-top)+12px)] flex items-center justify-between">
+          <button type="button" aria-label="返回" onClick={onBack} className="p-1.5 text-white">
+            <ChevronLeftIcon className="h-7 w-7" />
+          </button>
+          <div className="flex items-center gap-4 text-white/85">
+            <HeartIcon filled={tracks.some((t) => isFavorite(t))} className="h-6 w-6" />
+            <span className="text-[20px] leading-none">···</span>
+          </div>
+        </div>
+        <div className="absolute inset-x-5 bottom-6">
+          <p className="text-[12px] text-white/60">歌单</p>
+          <h1 className="mt-1 line-clamp-2 text-[30px] font-bold leading-tight text-white">{title}</h1>
+          <p className="mt-1.5 text-[12px] text-white/55">
+            {tracks.length} 首 · {hours ? `${hours} 小时 ` : ''}
+            {mins} 分
+          </p>
+          <div className="mt-3 flex items-center gap-3">
+            <NeonPlay size={50} label="播放全部" onClick={() => onPlayAll(tracks, title)} />
+            <span className="text-[15px] font-medium text-white">播放全部</span>
+            <button
+              type="button"
+              onClick={() => onShuffle(tracks, title)}
+              className="ml-2 rounded-full border border-white/30 px-4 py-2 text-[13px] text-white/90 backdrop-blur"
+            >
+              随机播放
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-1">
+        {tracks.map((track, i) => (
+          <TrackRow
+            key={`${track.id || track.name}-${i}`}
+            track={track}
+            index={i}
+            active={i === 0}
+            liked={isFavorite(track)}
+            onLike={() => onToggleFavorite(track)}
+            onPlay={() => onPlay(track, tracks, i, title)}
+            duration={220 + ((i * 31) % 120)}
+          />
+        ))}
+        {!tracks.length ? <p className="px-5 py-10 text-center text-[12px] text-white/45">这个歌单还没有歌曲</p> : null}
+      </div>
+
+      <section className="mt-7">
+        <SectionHead title="听过这张的人还喜欢" action="更多" onAction={onBack} />
+        <div
+          className="flex snap-x gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          style={{ paddingLeft: 20, paddingRight: 20 }}
+        >
+          {related.map((t, i) => (
+            <PlaylistCard
+              key={`${t.name}-${i}`}
+              track={t}
+              title={t.album || t.name}
+              onOpen={() => onOpenPlaylist(t.album || t.name, related)}
+            />
+          ))}
+        </div>
+      </section>
+    </div>
   );
 }

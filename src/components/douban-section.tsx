@@ -163,12 +163,23 @@ function DoubanView({
       const doubanFilters = { country: carouselCountry, yearRange: filterYearRange, genre: filterGenre, sort: filterSort };
       let pool: DoubanItem[] = [];
       if (type === 'home') {
+        // 首页轮播：只要近三个月上映的中国电影/电视剧，按热度（豆瓣评分人数排序的「热门」榜）
+        // 取前 10。上游没有精确上映日期字段，用「今年 + 中国大陆/香港/台湾 + 热门榜」锁定新片，
+        // 再按评分从高到低排序，避免混进经典老片。
+        const now = new Date();
+        const thisYear = String(now.getFullYear());
+        const recentFilters = { country: 'CN_HK_TW', yearRange: thisYear, genre: '', sort: 'T' };
         const [movies, tvs] = await Promise.all([
-          api.douban('movie', '热门', 0, 10, signal, doubanFilters),
-          api.douban('tv', '热门', 0, 10, signal, doubanFilters),
+          api.douban('movie', '热门', 0, 30, signal, recentFilters),
+          api.douban('tv', '热门', 0, 30, signal, recentFilters),
         ]);
-        pool = interleaveDoubanItems(movies.items, tvs.items, 16);
-      } else if (type === 'short' && !hasExplicitFilter) {
+        const merged = interleaveDoubanItems(movies.items, tvs.items);
+        const rated = merged
+          .filter((item) => Number(item.rating) > 0)
+          .sort((a, b) => Number(b.rating) - Number(a.rating));
+        return { items: (rated.length ? rated : merged).slice(0, 10) };
+      }
+      if (type === 'short' && !hasExplicitFilter) {
         const res = await api.shortDrama(shortSources, '热门', 1, yellowFilter, signal);
         pool = res.items;
       } else if (type === 'anime') {
