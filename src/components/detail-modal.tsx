@@ -202,6 +202,14 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       url: epUrl,
       title: `${item.name}${detail.episodes.length > 1 ? ` 第${targetEpisodeIndex + 1}集` : ''}`,
       format: 'MP4',
+      pic: info?.cover || item.pic,
+      watchUrl: buildWatchUrl({
+        sourceKey: item.sourceKey,
+        vodId: item.vodId,
+        index: targetEpisodeIndex,
+        title: item.name,
+        sourceUrl: item.sourceUrl,
+      }),
     });
   };
 

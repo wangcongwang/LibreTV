@@ -610,11 +610,64 @@ export const HOME_TILES: {
   { id: 'mandarin', name: '华语精选', hint: '经典耐听', playlistId: 'mandarin-picks', motif: 'nebula' },
 ];
 
-export const RANK_BOARDS: { id: string; name: string; hint: string; trackNames: string[] }[] = [
-  { id: 'hot', name: '热歌榜', hint: '每日更新', trackNames: ['起风了', '孤勇者', '晴天'] },
-  { id: 'new', name: '新歌榜', hint: '本周上新', trackNames: ['漠河舞厅', '云烟成雨', '雨爱'] },
-  { id: 'rising', name: '飙升榜', hint: '热度飙升', trackNames: ['海底', '晚安', '如果当时'] },
+export const RANK_BOARDS: {
+  id: string;
+  playlistId: string;
+  name: string;
+  hint: string;
+  trackNames: string[];
+}[] = [
+  {
+    id: 'hot',
+    playlistId: 'rank-hot',
+    name: '热歌榜',
+    hint: '每日更新',
+    trackNames: [
+      '起风了', '孤勇者', '晴天', '稻香', '七里香', '富士山下', '十年', '演员',
+      '消愁', '海阔天空', '后来', '光年之外', '成都', '平凡之路', '夜空中最亮的星', '红豆',
+      '突然好想你', '江南', '可惜没如果', '修炼爱情', '泡沫', '传奇', '丑八怪', '像我这样的人',
+      '年少有为', '大鱼', '小幸运', '遇见', '勇气', '盛夏的果实', '一生所爱', '画心',
+      '青花瓷', '夜曲', '告白气球', '爱情转移', '稳稳的幸福', '慢慢喜欢你', '匆匆那年', '好久不见',
+    ],
+  },
+  {
+    id: 'new',
+    playlistId: 'rank-new',
+    name: '新歌榜',
+    hint: '本周上新',
+    trackNames: [
+      '漠河舞厅', '云烟成雨', '雨爱', '乌梅子酱', '这世界那么多人', '花开忘忧', '小美满', '去有风的地方',
+      '我记得', '爱人错过', '给你一瓶魔法药水', '唯一', '如愿', '光亮', '若梦', '归途有风',
+      '借过一下', '天外来物', '交换余生', '说好不哭', '句号', '平凡天使', '路过人间', '知否知否',
+      '嗜好', '有些', '慢慢', '披星戴月的想你', '在这座城市遗失了你', '好不容易', '克林', '这是我一生中最勇敢的瞬间',
+      '山河图', '奢香夫人', '化身孤岛的鲸', '悬崖之上', '没有理想的人不伤心', '生活因你而火热', '你要跳舞吗', 'Lemon',
+    ],
+  },
+  {
+    id: 'rising',
+    playlistId: 'rank-rising',
+    name: '飙升榜',
+    hint: '热度飙升',
+    trackNames: [
+      '海底', '晚安', '如果当时', '玫瑰窃贼', '断桥残雪', '素颜', '庐州月', '有何不可',
+      '黄昏', '寂寞沙洲冷', '青花', '爱如潮水', '过火', '心太软', '伤心太平洋', '浮夸',
+      'K歌之王', '红玫瑰', '最佳损友', '月半小夜曲', '红日', '风继续吹', '光辉岁月', '真的爱你',
+      '喜欢你', '倔强', '知足', '温柔', '你不是真正的快乐', '我怀念的', '可惜不是你', '魔鬼中的天使',
+      '红色高跟鞋', '达尔文', '听海', '记得', '说谎', '浪费', '以后别做朋友', '永不失联的爱',
+    ],
+  },
 ];
+
+export const RANK_PLAYLISTS: Playlist[] = RANK_BOARDS.map((b, idx) => ({
+  id: b.playlistId,
+  motif: (['nebula', 'mist', 'sunset'] as const)[idx % 3],
+  name: b.name,
+  desc: `${b.hint} · 收录 ${b.trackNames.length} 首热门曲目`,
+  plays: idx === 0 ? '38.6万' : idx === 1 ? '21.4万' : '29.8万',
+  owner: '影小集音乐榜',
+  tags: ['排行榜', b.name],
+  tracks: pick(...b.trackNames),
+}));
 
 export const MUSIC_CATEGORIES: { id: string; name: string; playlistIds: string[] }[] = [
   { id: 'night', name: '深夜', playlistIds: ['midnight-loop', 'ambient-lab'] },
@@ -657,7 +710,7 @@ export const ALBUMS: Album[] = (() => {
 })();
 
 export function playlistById(id: string): Playlist | undefined {
-  return PLAYLISTS.find((p) => p.id === id);
+  return PLAYLISTS.find((p) => p.id === id) ?? RANK_PLAYLISTS.find((p) => p.id === id);
 }
 
 /** 首页「音乐特辑」播放的推荐池 */

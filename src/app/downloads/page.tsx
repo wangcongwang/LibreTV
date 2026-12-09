@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { useRouter } from 'next/navigation';
 import { Header } from '@/components/header';
 import { DOWNLOADS_UPDATED_EVENT } from '@/components/download-manager';
 import { db, type DownloadTaskEntry } from '@/lib/db';
@@ -11,7 +12,8 @@ import { trackKey, type Track } from '@/lib/music/types';
 import { CoverArt } from '@/components/music/cover-art';
 import { SmartImage } from '@/components/smart-image';
 import { TrackActionSheet } from '@/components/music/track-action-sheet';
-import { cn } from '@/lib/utils';
+import { resolveSource, useAppStore } from '@/lib/store';
+import { buildWatchUrl, cn } from '@/lib/utils';
 
 type CategoryKey = 'all' | 'video' | 'music' | 'drama';
 
@@ -42,13 +44,22 @@ function parseMusicTitle(rawTitle: string): { name: string; artist: string } {
 }
 
 export default function DownloadsPage() {
+  const router = useRouter();
   const liveTasks = useLiveQuery(() => db.downloads.orderBy('createdAt').reverse().toArray(), []);
+  const historyList = useLiveQuery(() => db.history.toArray(), []);
   const [tasks, setTasks] = useState<DownloadTaskEntry[]>([]);
   const [category, setCategory] = useState<CategoryKey>('all');
   const [managing, setManaging] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
+  const [playingVideo, setPlayingVideo] = useState<{ title: string; url: string } | null>(null);
+  const [videoError, setVideoError] = useState('');
   const [scrolled, setScrolled] = useState(false);
+
+  const imageProxyMode = useAppStore((s) => s.imageProxyMode);
+  const customImageProxy = useAppStore((s) => s.customImageProxy);
+  const customAPIs = useAppStore((s) => s.customAPIs);
+  const envSources = useAppStore((s) => s.envSources);
 
   const playMusic = useMusicPlayer((s) => s.play);
   const toggleMusic = useMusicPlayer((s) => s.toggle);
@@ -56,6 +67,17 @@ export default function DownloadsPage() {
   const musicPlaying = useMusicPlayer((s) => s.playing);
   const favoriteTracks = useMusicPlayer((s) => s.favoriteTracks);
   const recentTracks = useMusicPlayer((s) => s.recent);
+
+  const handlePlayVideo = (t: DownloadTaskEntry, watchUrl?: string) => {
+    if (watchUrl) {
+      router.push(watchUrl);
+      return;
+    }
+    if (t.url) {
+      setVideoError('');
+      setPlayingVideo({ title: t.title, url: t.url });
+    }
+  };
 
   useEffect(() => {
     if (liveTasks) setTasks(liveTasks);
@@ -169,15 +191,48 @@ export default function DownloadsPage() {
             const cat = classifyTask(t);
             const pct = t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : 0;
             const track = cat === 'music' ? resolveTrackForTask(t) : null;
+            const matchedHistory =
+              cat !== 'music'
+                ? historyList?.find(
+                    (h) =>
+                      t.title === h.title ||
+                      t.title.startsWith(`${h.title} `) ||
+                      t.title.startsWith(`${h.title}·`)
+                  )
+                : undefined;
+            const videoPic = cat !== 'music' ? t.pic || matchedHistory?.pic : undefined;
+            const videoWatchUrl =
+              cat !== 'music'
+                ? t.watchUrl ||
+                  (matchedHistory
+                    ? buildWatchUrl({
+                        sourceKey: matchedHistory.sourceKey,
+                        vodId: matchedHistory.vodId,
+                        index: matchedHistory.episodeIndex,
+                        title: matchedHistory.title,
+                        sourceUrl:
+                          resolveSource({ customAPIs, envSources }, matchedHistory.sourceKey)?.url ??
+                          matchedHistory.sourceUrl,
+                        detail: resolveSource({ customAPIs, envSources }, matchedHistory.sourceKey)?.detail,
+                      })
+                    : undefined)
+                : undefined;
             const selected = selectedIds.includes(t.id);
+            const canPlayVideo = cat !== 'music' && Boolean(videoWatchUrl || t.url);
 
             return (
               <div
                 key={t.id}
-                onClick={managing ? () => toggleSelect(t.id) : undefined}
+                onClick={
+                  managing
+                    ? () => toggleSelect(t.id)
+                    : canPlayVideo
+                      ? () => handlePlayVideo(t, videoWatchUrl)
+                      : undefined
+                }
                 className={cn(
                   'flex items-center gap-3 rounded-2xl bg-white/95 p-2.5 shadow-[0_2px_12px_rgba(40,30,80,0.04)] transition-colors dark:bg-surface',
-                  managing && 'cursor-pointer active:scale-[0.99]',
+                  (managing || canPlayVideo) && 'cursor-pointer active:scale-[0.99]',
                   managing && selected && 'ring-1 ring-[#8b5cf6]'
                 )}
               >
@@ -202,6 +257,14 @@ export default function DownloadsPage() {
                 <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-neutral-100 dark:bg-white/10">
                   {track?.cover ? (
                     <SmartImage url={track.cover} mode="direct" alt={t.title} className="h-full w-full object-cover" />
+                  ) : videoPic ? (
+                    <SmartImage
+                      url={videoPic}
+                      mode={imageProxyMode}
+                      customProxy={customImageProxy}
+                      alt={t.title}
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
                     <CoverArt
                       seed={track ? track.album || track.name : t.title}
@@ -250,7 +313,7 @@ export default function DownloadsPage() {
 
                 {/* 右侧操作按钮 */}
                 {!managing && (
-                  <div className="flex shrink-0 items-center gap-1.5">
+                  <div className="flex shrink-0 items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     {t.status === 'downloading' ? (
                       <button
                         type="button"
@@ -309,25 +372,41 @@ export default function DownloadsPage() {
                               </button>
                             );
                           })()
-                        ) : t.savedToDisk === false ? (
-                          <button
-                            type="button"
-                            onClick={() => dispatchDownloadAction('redownload', t)}
-                            className="rounded-full bg-[#8b5cf6]/12 px-2.5 py-1 text-[11px] font-medium text-[#7c3aed] active:scale-95"
-                          >
-                            保存
-                          </button>
                         ) : (
-                          <button
-                            type="button"
-                            aria-label="再次下载保存"
-                            onClick={() => dispatchDownloadAction('redownload', t)}
-                            className="flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.04] text-neutral-600 transition-colors active:scale-95 dark:bg-white/10 dark:text-content"
-                          >
-                            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 10l5 5 5-5M12 15V3" />
-                            </svg>
-                          </button>
+                          <>
+                            {canPlayVideo && (
+                              <button
+                                type="button"
+                                aria-label={`播放 ${t.title}`}
+                                onClick={() => handlePlayVideo(t, videoWatchUrl)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#8b5cf6]/12 text-[#7c3aed] transition-colors active:scale-95 dark:bg-[#8b5cf6]/20 dark:text-[#c4b5fd]"
+                              >
+                                <svg className="ml-0.5 h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                                  <path d="M8 5.5v13l11-6.5-11-6.5z" />
+                                </svg>
+                              </button>
+                            )}
+                            {t.savedToDisk === false ? (
+                              <button
+                                type="button"
+                                onClick={() => dispatchDownloadAction('redownload', t)}
+                                className="rounded-full bg-[#8b5cf6]/12 px-2.5 py-1 text-[11px] font-medium text-[#7c3aed] active:scale-95"
+                              >
+                                保存
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                aria-label="再次下载保存"
+                                onClick={() => dispatchDownloadAction('redownload', t)}
+                                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.04] text-neutral-600 transition-colors active:scale-95 dark:bg-white/10 dark:text-content"
+                              >
+                                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 10l5 5 5-5M12 15V3" />
+                                </svg>
+                              </button>
+                            )}
+                          </>
                         )}
 
                         {track ? (
@@ -496,6 +575,48 @@ export default function DownloadsPage() {
       )}
 
       <TrackActionSheet track={actionTrack} onClose={() => setActionTrack(null)} />
+
+      {playingVideo && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          onClick={() => setPlayingVideo(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={playingVideo.title}
+            className="w-full max-w-2xl overflow-hidden rounded-2xl bg-[#0e131f] text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
+              <p className="truncate text-[14px] font-medium">{playingVideo.title}</p>
+              <button
+                type="button"
+                aria-label="关闭播放"
+                onClick={() => setPlayingVideo(null)}
+                className="rounded-full px-2.5 py-1 text-xs text-white/70 hover:bg-white/10 hover:text-white"
+              >
+                关闭
+              </button>
+            </div>
+            <div className="relative aspect-video bg-black">
+              <video
+                controls
+                autoPlay
+                playsInline
+                src={playingVideo.url}
+                onError={() => setVideoError('当前浏览器暂不支持直接播放该视频流，请通过观看历史或详情页继续观看')}
+                className="h-full w-full"
+              />
+              {videoError && (
+                <div className="absolute inset-0 flex items-center justify-center bg-black/75 p-6 text-center text-xs text-white/80">
+                  {videoError}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

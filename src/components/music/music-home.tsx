@@ -724,13 +724,18 @@ export function MusicHome() {
                       : ['text-[#ef4444]', 'text-[#f43f5e]', 'text-[#f59e0b]'];
 
                 return (
-                  <button
+                  <div
                     key={board.id}
-                    type="button"
-                    onClick={() => {
-                      if (boardTracks[0]) play(boardTracks[0], boardTracks);
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openPlaylist(board.playlistId)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openPlaylist(board.playlistId);
+                      }
                     }}
-                    className="group relative flex flex-col overflow-visible rounded-2xl border border-black/[0.04] bg-white text-left shadow-[0_6px_18px_rgba(60,40,110,0.08)] transition-transform active:scale-[0.98] dark:border-line dark:bg-surface dark:shadow-none"
+                    className="group relative flex min-w-0 cursor-pointer flex-col overflow-visible rounded-2xl border border-black/[0.04] bg-white text-left shadow-[0_6px_18px_rgba(60,40,110,0.08)] transition-transform active:scale-[0.98] dark:border-line dark:bg-surface dark:shadow-none"
                   >
                     {/* 热歌榜右上角火焰角标 */}
                     {boardIdx === 0 && (
@@ -754,18 +759,20 @@ export function MusicHome() {
                       </span>
                     )}
 
-                    {/* 顶部渐变头 */}
-                    <div className={cn('relative h-[78px] overflow-hidden rounded-t-2xl p-2.5', headerGradient)}>
-                      <p className="relative z-10 text-[13px] font-bold leading-tight text-white">{board.name}</p>
-                      <p className="relative z-10 mt-0.5 text-[10px] text-white/80">{board.hint}</p>
+                    {/* 顶部渐变头：三张卡统一高度与底部元素对齐 */}
+                    <div className={cn('relative flex h-[86px] flex-col justify-between overflow-hidden rounded-t-2xl p-2.5', headerGradient)}>
+                      <div className="relative z-10 min-w-0">
+                        <p className="truncate text-[13px] font-bold leading-tight text-white">{board.name}</p>
+                        <p className="mt-0.5 truncate text-[10px] text-white/80">{board.hint}</p>
+                      </div>
 
-                      {/* 右侧装饰图形 */}
+                      {/* 右侧装饰图形（统一贴右下对齐） */}
                       {board.id === 'hot' ? (
                         <svg className="pointer-events-none absolute -bottom-1 right-1 h-14 w-14 text-white/25" viewBox="0 0 48 48" fill="currentColor" aria-hidden>
                           <path d="M26 6c.6 5.5-3 9-6 12-2.7 2.8-4.5 5.8-4.5 9.5a11.5 11.5 0 0 0 23 0c0-6.2-3.8-11-7.6-14.2-.6 2.6-2 4-3.6 4.7 1.2-3.7 1.1-8.4-1.3-12Z" />
                         </svg>
                       ) : board.id === 'new' ? (
-                        <svg className="pointer-events-none absolute right-2 top-2.5 h-12 w-14 text-white/30" viewBox="0 0 56 44" fill="currentColor" aria-hidden>
+                        <svg className="pointer-events-none absolute -bottom-1 right-1 h-12 w-14 text-white/25" viewBox="0 0 56 44" fill="currentColor" aria-hidden>
                           <rect x="4" y="16" width="4" height="12" rx="2" />
                           <rect x="12" y="10" width="4" height="24" rx="2" />
                           <rect x="20" y="4" width="4" height="36" rx="2" />
@@ -774,35 +781,43 @@ export function MusicHome() {
                           <rect x="44" y="14" width="4" height="16" rx="2" />
                         </svg>
                       ) : (
-                        <svg className="pointer-events-none absolute right-1.5 top-3 h-12 w-14 text-white/30" viewBox="0 0 56 44" fill="none" stroke="currentColor" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <svg className="pointer-events-none absolute -bottom-1 right-1 h-12 w-14 text-white/25" viewBox="0 0 56 44" fill="none" stroke="currentColor" strokeWidth={4.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                           <path d="M6 34 21 21l10 7L49 10" />
                           <path d="M38 10h11v11" />
                         </svg>
                       )}
 
-                      {/* 热歌榜左下角叠层小封面 */}
-                      {board.id === 'hot' && (
-                        <div className="relative z-10 mt-2 flex items-center -space-x-1.5">
+                      {/* 底部一行：左下角叠层小封面 + 右下角播放按钮 */}
+                      <div className="relative z-10 flex items-center justify-between">
+                        <div className="flex items-center -space-x-1.5">
                           {boardTracks.slice(0, 3).map((bt) => (
                             <span
                               key={bt.name}
                               className="h-5 w-5 overflow-hidden rounded border border-white/70 bg-[#1a1230] shadow-sm"
                             >
-                              <CoverArt seed={bt.album || bt.name} className="h-full w-full" />
+                              {coverSrc(bt) ? (
+                                <SmartImage url={coverSrc(bt)} mode="direct" alt={bt.name} className="h-full w-full object-cover" />
+                              ) : (
+                                <CoverArt seed={bt.album || bt.name} className="h-full w-full" />
+                              )}
                             </span>
                           ))}
                         </div>
-                      )}
-
-                      {/* 右下角播放圆钮 */}
-                      <span
-                        className={cn(
-                          'absolute bottom-1.5 right-1.5 z-10 flex h-6 w-6 items-center justify-center rounded-full bg-white/95 shadow-sm',
-                          playColor
-                        )}
-                      >
-                        <PlayIcon className="ml-0.5 h-3 w-3" />
-                      </span>
+                        <button
+                          type="button"
+                          aria-label={`播放 ${board.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (boardTracks[0]) play(boardTracks[0], boardTracks);
+                          }}
+                          className={cn(
+                            'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/95 shadow-sm active:scale-90',
+                            playColor
+                          )}
+                        >
+                          <PlayIcon className="ml-0.5 h-3 w-3" />
+                        </button>
+                      </div>
                     </div>
 
                     {/* 底部前三曲目预览 */}
@@ -817,7 +832,7 @@ export function MusicHome() {
                         </p>
                       ))}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

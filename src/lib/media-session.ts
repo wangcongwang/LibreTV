@@ -30,17 +30,20 @@ export function setNowPlaying(meta: NowPlayingMeta): void {
   if (!mediaSessionAvailable()) return;
   try {
     const art = absolutize(meta.artwork);
+    const fallback192 = absolutize('/icons/icon-192.png');
+    const fallback512 = absolutize('/icons/icon-512.png');
+    const artwork: MediaImage[] = [];
+    if (art && art !== fallback192 && art !== fallback512) {
+      artwork.push({ src: art, sizes: '512x512' });
+    }
+    if (fallback192) artwork.push({ src: fallback192, sizes: '192x192', type: 'image/png' });
+    if (fallback512) artwork.push({ src: fallback512, sizes: '512x512', type: 'image/png' });
+
     navigator.mediaSession.metadata = new MediaMetadata({
       title: meta.title,
       artist: meta.artist || '',
       album: meta.album || '',
-      artwork: art
-        ? [
-            { src: art, sizes: '96x96' },
-            { src: art, sizes: '256x256' },
-            { src: art, sizes: '512x512' },
-          ]
-        : [],
+      artwork,
     });
   } catch {
     /* 部分内核不支持 MediaMetadata 字段 */

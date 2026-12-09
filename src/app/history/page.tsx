@@ -22,11 +22,11 @@ import { buildWatchUrl, cn, formatRelativeTime, formatTime } from '@/lib/utils';
 import { useToast } from '@/components/toast';
 import { resolveSource, useAppStore } from '@/lib/store';
 
-type HistoryCategory = 'all' | 'video' | 'music' | 'drama';
+type HistoryCategory = 'all' | 'video' | 'music';
 
 type UnifiedItem =
   | {
-      kind: 'video' | 'drama';
+      kind: 'video';
       uid: string;
       title: string;
       timestamp: number;
@@ -41,13 +41,6 @@ type UnifiedItem =
     };
 
 const VISIBLE_LIMIT = 80;
-
-function classifyHistoryKind(entry: HistoryEntry): 'video' | 'drama' {
-  if (entry.totalEpisodes >= 20 || /短剧|赘婿|神医|千金|霸总|逆袭|重生|战神/.test(entry.title)) {
-    return 'drama';
-  }
-  return 'video';
-}
 
 function getDayGroup(ts: number): '今天' | '昨天' | '更早' {
   const now = new Date();
@@ -77,11 +70,11 @@ export default function HistoryPage() {
   const [manageMode, setManageMode] = useState(false);
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [reportOpen, setReportOpen] = useState(false);
-  // 合并影视/短剧与最近播放音乐为统一历史列表
+  // 合并视频与最近播放音乐为统一历史列表
   const allItems = useMemo<UnifiedItem[]>(() => {
     const now = Date.now();
     const videoItems: UnifiedItem[] = (history ?? []).map((entry) => ({
-      kind: classifyHistoryKind(entry),
+      kind: 'video',
       uid: `v:${entry.sourceKey}_${entry.vodId}`,
       title: entry.title,
       timestamp: entry.timestamp,
@@ -101,13 +94,11 @@ export default function HistoryPage() {
   const counts = useMemo(() => {
     let video = 0;
     let music = 0;
-    let drama = 0;
     for (const item of allItems) {
       if (item.kind === 'video') video += 1;
-      else if (item.kind === 'music') music += 1;
-      else drama += 1;
+      else music += 1;
     }
-    return { all: allItems.length, video, music, drama };
+    return { all: allItems.length, video, music };
   }, [allItems]);
 
   const filteredItems = useMemo(
@@ -229,14 +220,13 @@ export default function HistoryPage() {
             </div>
           </div>
 
-          {/* 分类筛选胶囊：全部 / 视频 / 音乐 / 短剧 */}
+          {/* 分类筛选胶囊：全部 / 视频 / 音乐 */}
           <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 no-scrollbar">
             {(
               [
                 { id: 'all', label: `全部 (${counts.all})`, icon: null },
                 { id: 'video', label: `视频 (${counts.video})`, icon: 'video' },
                 { id: 'music', label: `音乐 (${counts.music})`, icon: 'music' },
-                { id: 'drama', label: `短剧 (${counts.drama})`, icon: 'drama' },
               ] as const
             ).map((pill) => {
               const active = tab === pill.id;
@@ -260,11 +250,6 @@ export default function HistoryPage() {
                   {pill.icon === 'music' && (
                     <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                       <path d="M19 3v11.5a3.5 3.5 0 1 1-2-3.16V7h-7v9.5a3.5 3.5 0 1 1-2-3.16V5.5A1.5 1.5 0 0 1 9.5 4h8A1.5 1.5 0 0 1 19 3Z" />
-                    </svg>
-                  )}
-                  {pill.icon === 'drama' && (
-                    <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-13Zm4.5 3v7l6.5-3.5-6.5-3.5Z" />
                     </svg>
                   )}
                   <span>{pill.label}</span>
@@ -374,11 +359,10 @@ export default function HistoryPage() {
             <p className="mt-1 text-[12px] text-neutral-400">
               今日播放 {stats.todayMinutes} 分钟 · 累计记录 {counts.all} 条（约 {stats.totalMinutes} 分钟）
             </p>
-            <div className="mt-4 grid grid-cols-3 gap-2.5">
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
               {[
                 { label: '视频', count: counts.video, cls: 'bg-[#eff6ff] text-[#2563eb] dark:bg-blue-500/15 dark:text-blue-300' },
                 { label: '音乐', count: counts.music, cls: 'bg-[#f5f3ff] text-[#7c3aed] dark:bg-purple-500/15 dark:text-purple-300' },
-                { label: '短剧', count: counts.drama, cls: 'bg-[#fffbeb] text-[#d97706] dark:bg-amber-500/15 dark:text-amber-300' },
               ].map((stat) => (
                 <div key={stat.label} className={cn('rounded-2xl p-3 text-center', stat.cls)}>
                   <p className="text-[18px] font-bold tabular-nums">{stat.count}</p>
@@ -508,7 +492,6 @@ function UnifiedHistoryRow({
   }
 
   const entry = item.entry;
-  const isDrama = item.kind === 'drama';
   const source = resolveSource({ customAPIs, envSources }, entry.sourceKey);
   const href = buildWatchUrl({
     sourceKey: entry.sourceKey,
@@ -577,13 +560,8 @@ function UnifiedHistoryRow({
               {entry.title.slice(0, 1)}
             </span>
           )}
-          <span
-            className={cn(
-              'absolute left-1 top-1 rounded px-1 py-[1px] text-[9px] font-medium leading-tight text-white',
-              isDrama ? 'bg-[#f59e0b]' : 'bg-[#3b82f6]'
-            )}
-          >
-            {isDrama ? '短剧' : '视频'}
+          <span className="absolute left-1 top-1 rounded bg-[#3b82f6] px-1 py-[1px] text-[9px] font-medium leading-tight text-white">
+            视频
           </span>
           {percent > 0 && (
             <span className="absolute inset-x-0 bottom-0 h-[3px] bg-black/30">
@@ -603,18 +581,14 @@ function UnifiedHistoryRow({
             {finished ? '看完' : entry.playbackPosition > 0 ? `看到 ${formatTime(entry.playbackPosition)}` : '已观看'}
             {' · '}
             {formatRelativeTime(entry.timestamp)}
-            {isDrama
-              ? ` | ${entry.totalEpisodes > 0 ? `${entry.totalEpisodes}集全 · ` : ''}已看${entry.episodeIndex + 1}集`
-              : entry.totalEpisodes > 1
-                ? ' | 剧集'
-                : ' | 电影'}
+            {entry.totalEpisodes > 1 ? ' | 剧集' : ' | 电影'}
           </span>
         </span>
       </Link>
 
       <div className="flex shrink-0 items-center gap-2.5">
         <div className="flex flex-col items-end">
-          {isDrama && entry.totalEpisodes > 0 ? (
+          {entry.totalEpisodes > 1 ? (
             <>
               <span className="text-[11px] tabular-nums text-neutral-400">
                 第{entry.episodeIndex + 1}/{entry.totalEpisodes}集

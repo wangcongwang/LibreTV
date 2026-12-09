@@ -316,6 +316,8 @@ function WatchContent() {
                   // 多集才带集数后缀；单集影片（含电影）文件名就是纯标题
                   title: `${videoTitle}${episodes.length > 1 ? ` 第${currentIndex + 1}集` : ''}`,
                   format: 'MP4',
+                  pic: detailQuery.data?.videoInfo?.cover,
+                  watchUrl: `/watch?${searchParams.toString()}`,
                 });
               }}
             >

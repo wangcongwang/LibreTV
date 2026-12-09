@@ -45,6 +45,8 @@ export interface AddDownloadPayload {
   url: string;
   title: string;
   format?: 'TS' | 'MP4';
+  pic?: string;
+  watchUrl?: string;
 }
 
 /** 运行中的任务句柄（不进持久化） */
@@ -212,6 +214,8 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           url: detail.url,
           title: detail.title,
           format,
+          pic: detail.pic,
+          watchUrl: detail.watchUrl,
           status: 'completed',
           savedToDisk: true,
           finished: 1,
@@ -234,6 +238,8 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           url: detail.url,
           title: detail.title,
           format,
+          pic: detail.pic,
+          watchUrl: detail.watchUrl,
           status: 'waiting',
           finished: 0,
           total: 0,

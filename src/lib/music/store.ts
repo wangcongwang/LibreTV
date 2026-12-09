@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { Track } from './types';
 import { favoriteKey, trackKey } from './types';
+import { coverSrc } from './cover';
 import {
   clearNowPlaying,
   mediaSessionAvailable,
@@ -105,7 +106,7 @@ function syncMusicMetadata(track: Track | null) {
     title: track.name,
     artist: track.artist || '未知歌手',
     album: track.album || '影小集音乐',
-    artwork: track.cover || '/icons/icon-512.png',
+    artwork: coverSrc(track) || track.cover || '/icons/icon-512.png',
   });
 }
 
@@ -168,20 +169,50 @@ function clearMusicMediaHandlers() {
   }
 }
 
+let visibilityBound = false;
+
 function ensureAudio(): HTMLAudioElement | null {
   if (typeof window === 'undefined') return null;
-  if (audio) return audio;
-  const el = new Audio();
-  el.preload = 'metadata';
+  if (audio) {
+    if (!audio.isConnected && document.body) {
+      document.body.appendChild(audio);
+    }
+    return audio;
+  }
+  const el = document.createElement('audio');
+  el.preload = 'auto';
+  el.setAttribute('playsinline', '');
+  el.setAttribute('webkit-playsinline', '');
+  el.style.display = 'none';
+  if (document.body) {
+    document.body.appendChild(el);
+  } else {
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        if (!el.isConnected && document.body) document.body.appendChild(el);
+      },
+      { once: true }
+    );
+  }
   el.volume = useMusicPlayer.getState().volume;
   el.addEventListener('timeupdate', () => {
     const currentTime = el.currentTime;
     useMusicPlayer.setState({ progress: currentTime });
+    if (currentTime > 3) prefetchNextTrack();
     if (Math.abs(currentTime - lastPositionSync) >= 1) {
       lastPositionSync = currentTime;
-      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
-      setPositionState(dur, currentTime, el.playbackRate || 1);
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        setPositionState(el.duration, currentTime, el.playbackRate || 1);
+      }
     }
+  });
+  el.addEventListener('loadedmetadata', () => {
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      useMusicPlayer.setState({ duration: el.duration });
+      setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
+    }
+    syncMusicMetadata(useMusicPlayer.getState().current);
   });
   el.addEventListener('durationchange', () => {
     if (Number.isFinite(el.duration) && el.duration > 0) {
@@ -191,8 +222,9 @@ function ensureAudio(): HTMLAudioElement | null {
   });
   el.addEventListener('seeked', () => {
     lastPositionSync = el.currentTime;
-    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
-    setPositionState(dur, el.currentTime, el.playbackRate || 1);
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
+    }
   });
   el.addEventListener('playing', () => {
     consecutiveErrors = 0;
@@ -201,16 +233,20 @@ function ensureAudio(): HTMLAudioElement | null {
     syncMusicMetadata(useMusicPlayer.getState().current);
     setPlaybackState('playing');
     lastPositionSync = el.currentTime;
-    const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
-    setPositionState(dur, el.currentTime, el.playbackRate || 1);
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
+    }
     prefetchNextTrack();
   });
   el.addEventListener('pause', () => {
+    // 切歌瞬间浏览器会先触发 pause 再触发 ended，避免此时把系统媒体会话置为 paused 导致后台音频会话被挂起
+    if (el.ended) return;
     useMusicPlayer.setState({ playing: false });
     if (useMusicPlayer.getState().current) {
       setPlaybackState('paused');
-      const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : useMusicPlayer.getState().duration;
-      setPositionState(dur, el.currentTime, el.playbackRate || 1);
+      if (Number.isFinite(el.duration) && el.duration > 0) {
+        setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
+      }
     }
   });
   el.addEventListener('waiting', () => {
@@ -229,6 +265,20 @@ function ensureAudio(): HTMLAudioElement | null {
     setPlaybackState('paused');
   });
   el.addEventListener('ended', () => useMusicPlayer.getState().onEnded());
+  if (!visibilityBound && typeof document !== 'undefined') {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', () => {
+      const state = useMusicPlayer.getState();
+      if (document.hidden && state.current && state.playing) {
+        registerMusicMediaHandlers();
+        syncMusicMetadata(state.current);
+        setPlaybackState('playing');
+        if (audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+          setPositionState(audio.duration, audio.currentTime, audio.playbackRate || 1);
+        }
+      }
+    });
+  }
   audio = el;
   return el;
 }

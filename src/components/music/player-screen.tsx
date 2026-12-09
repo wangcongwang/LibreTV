@@ -21,7 +21,6 @@ import {
   PlayIcon,
   PrevIcon,
   RepeatIcon,
-  ShareIcon,
   ShuffleIcon,
 } from './player-icons';
 
@@ -96,6 +95,35 @@ export function PlayerScreen() {
     };
   }, [open, queueOpen, lyricOpen, closeFull]);
 
+  // 同步浏览器历史记录，支持手机系统返回键 / 侧滑返回收起全屏播放页
+  const pushedRef = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    const marker = `player-${Date.now()}`;
+    window.history.pushState({ ...(window.history.state || {}), __musicModal: marker }, '');
+    pushedRef.current = true;
+
+    const onPopState = () => {
+      if (!pushedRef.current) return;
+      if (window.history.state?.__musicModal === marker) return;
+      pushedRef.current = false;
+      if (useMusicPlayer.getState().fullOpen) {
+        closeFull();
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (pushedRef.current) {
+        pushedRef.current = false;
+        if (window.history.state?.__musicModal === marker) {
+          window.history.back();
+        }
+      }
+    };
+  }, [open, closeFull]);
+
   // 取歌词
   useEffect(() => {
     if (!open || !current) return;
@@ -154,19 +182,6 @@ export function PlayerScreen() {
         ? '歌词加载中…'
         : '暂无歌词 · 请享受音乐';
 
-  const handleShare = async () => {
-    const text = `正在听：${current.name} - ${current.artist}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ title: current.name, text });
-        return;
-      }
-      await navigator.clipboard.writeText(text);
-      toast('已复制歌曲信息', 'success');
-    } catch {
-      /* 忽略取消 */
-    }
-  };
 
   const handleCycleSleep = () => {
     const idx = SLEEP_OPTIONS.indexOf(sleepMinutes as (typeof SLEEP_OPTIONS)[number]);
@@ -184,26 +199,19 @@ export function PlayerScreen() {
         <div className="absolute -right-16 top-44 h-64 w-64 rounded-full bg-[#38bdf8]/20 blur-[95px]" />
       </div>
 
-      <div className="relative z-10 mx-auto flex h-full w-full max-w-lg flex-col px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(12px,env(safe-area-inset-top))]">
-        {/* 顶栏：< 正在播放 分享 */}
-        <div className="flex items-center justify-between">
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-lg flex-col px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
+        {/* 顶栏：< 正在播放 */}
+        <div className="grid grid-cols-[44px_1fr_44px] items-center">
           <button
             type="button"
             aria-label="收起播放页"
             onClick={closeFull}
-            className="-ml-1 flex h-10 w-10 items-center justify-center rounded-full text-white/90 active:scale-95"
+            className="relative z-20 -ml-1 flex h-11 w-11 items-center justify-center rounded-full text-white/90 active:scale-95"
           >
             <ChevronDownIcon className="h-6 w-6 rotate-90" />
           </button>
-          <p className="text-[15px] font-medium tracking-wide text-white/95">正在播放</p>
-          <button
-            type="button"
-            aria-label="分享歌曲"
-            onClick={() => void handleShare()}
-            className="flex h-10 w-10 items-center justify-center rounded-full text-white/85 active:scale-95"
-          >
-            <ShareIcon className="h-5 w-5" />
-          </button>
+          <p className="text-center text-[15px] font-medium tracking-wide text-white/95">正在播放</p>
+          <span className="h-11 w-11" aria-hidden />
         </div>
 
         {/* 封面 + 两侧对称频谱声波 + 歌名/歌词 */}

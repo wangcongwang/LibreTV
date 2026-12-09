@@ -60,6 +60,10 @@ export interface DownloadTaskEntry {
   /** 播放页 m3u8 地址（直连或代理形式，入队时的原样） */
   url: string;
   title: string;
+  /** 封面图地址（视频海报） */
+  pic?: string;
+  /** 对应的站内播放页路径，点击本地下载项可直接打开播放 */
+  watchUrl?: string;
   /** 输出格式 */
   format: 'TS' | 'MP4' | 'MP3';
   status: DownloadStatus;

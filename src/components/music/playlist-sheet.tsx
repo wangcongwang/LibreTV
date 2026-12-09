@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { playlistById } from '@/lib/music/catalog';
 import { useMusicPlayer } from '@/lib/music/store';
 import { useUserPlaylists } from '@/lib/music/user-playlists';
@@ -36,6 +36,7 @@ export function PlaylistSheet() {
   const [order, setOrder] = useState<string[] | null>(null);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const userPlaylists = useUserPlaylists((s) => s.playlists);
+  const pushedRef = useRef(false);
 
   const playlist = playlistId
     ? playlistById(playlistId) ?? userPlaylists.find((p) => p.id === playlistId)
@@ -57,6 +58,34 @@ export function PlaylistSheet() {
       window.removeEventListener('keydown', onKey);
     };
   }, [playlistId, actionTrack, closePlaylist]);
+
+  // 同步浏览器历史记录，支持手机系统返回键 / 侧滑返回关闭歌单
+  useEffect(() => {
+    if (!playlistId) return;
+    const marker = `playlist-${playlistId}-${Date.now()}`;
+    window.history.pushState({ ...(window.history.state || {}), __musicModal: marker }, '');
+    pushedRef.current = true;
+
+    const onPopState = () => {
+      if (!pushedRef.current) return;
+      if (window.history.state?.__musicModal === marker) return;
+      pushedRef.current = false;
+      if (useMusicPlayer.getState().playlistOpen === playlistId) {
+        closePlaylist();
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (pushedRef.current) {
+        pushedRef.current = false;
+        if (window.history.state?.__musicModal === marker) {
+          window.history.back();
+        }
+      }
+    };
+  }, [playlistId, closePlaylist]);
 
   useEffect(() => {
     setOrder(null);
@@ -97,17 +126,17 @@ export function PlaylistSheet() {
 
         <div className="relative z-10 mx-auto w-full max-w-lg">
           {/* 顶栏 */}
-          <div className="grid grid-cols-[40px_1fr_40px] items-center px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))]">
+          <div className="grid grid-cols-[44px_1fr_44px] items-center px-4 pb-3 pt-[max(16px,env(safe-area-inset-top))]">
             <button
               type="button"
               aria-label="返回"
               onClick={closePlaylist}
-              className="-ml-1 flex h-9 w-9 items-center justify-center rounded-full text-white/90 active:scale-95"
+              className="relative z-20 -ml-1 flex h-11 w-11 items-center justify-center rounded-full text-white/90 active:scale-95"
             >
               <ChevronDownIcon className="h-5 w-5 rotate-90" />
             </button>
             <h2 className="text-center text-[16px] font-semibold tracking-wide text-white">歌单详情</h2>
-            <span className="h-9 w-9" aria-hidden />
+            <span className="h-11 w-11" aria-hidden />
           </div>
 
           {/* 玻璃信息卡 */}

@@ -1,7 +1,7 @@
 import Cocoa
 import WebKit
 
-private let defaultServerUrl = "http://59.80.20.98/"
+private let defaultServerUrl = "http://59.80.20.98:8081"
 private let cloudPassword = "ltv-20314d2da63d67a20f9460ac"
 
 private let serverUrlKey = "libretv_server_url"
@@ -104,8 +104,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDe
         }
         logoView.imageScaling = .scaleProportionallyUpOrDown
         logoView.translatesAutoresizingMaskIntoConstraints = false
-        logoView.widthAnchor.constraint(equalToConstant: 64).isActive = true
-        logoView.heightAnchor.constraint(equalToConstant: 64).isActive = true
+        logoView.widthAnchor.constraint(equalToConstant: 88).isActive = true
+        logoView.heightAnchor.constraint(equalToConstant: 88).isActive = true
 
         let spinner = NSProgressIndicator()
         spinner.style = .spinning
