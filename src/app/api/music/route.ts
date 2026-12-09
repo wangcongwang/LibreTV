@@ -45,12 +45,12 @@ function writeCache(key: string, data: unknown) {
   cache.set(key, { at: Date.now(), data });
 }
 
-async function upstream(params: Record<string, string>): Promise<unknown> {
+async function upstream(params: Record<string, string>, timeout = 12_000): Promise<unknown> {
   const url = new URL(UPSTREAM);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
   const res = await fetch(url, {
     headers: { 'user-agent': UA, accept: 'application/json' },
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(timeout),
     cache: 'no-store',
   });
   if (!res.ok) throw new Error(`上游返回 ${res.status}`);
@@ -130,7 +130,10 @@ export async function GET(req: Request) {
       for (const kw of keywords) {
         for (const s of order) {
           try {
-            const raw = await upstream({ types: 'search', source: s, name: kw, count: String(count), pages: String(page) });
+            const raw = await upstream(
+              { types: 'search', source: s, name: kw, count: String(count), pages: String(page) },
+              6_000
+            );
             const got = Array.isArray(raw)
               ? raw.map((item) => normalizeTrack(item as RawTrack, s)).filter((t) => t.id && t.name)
               : [];

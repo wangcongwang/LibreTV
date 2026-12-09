@@ -502,17 +502,17 @@ export default function MusicPage() {
         setCategory({ key, title, tracks: opts.tracks, loading: false });
         return;
       }
-      setCategory({ key, title, tracks: [], loading: true });
+      const seeds = seedList(key);
+      setCategory({ key, title, tracks: seeds, loading: true });
       void (async () => {
         try {
           const list = await searchTracks(opts?.keyword || title, 'netease', 20);
-          const tracks = list.length ? list : seedList(key);
+          const tracks = list.length ? list : seeds;
           setCategory((prev) => (prev && prev.key === key ? { ...prev, tracks, loading: false } : prev));
-          if (!list.length) toast('音乐接口暂时不可用，已先放一份歌单，点歌会自动重试取流', 'warning');
+          if (!list.length) toast('音乐接口暂时不可用，先放一份歌单，点歌会自动重试取流', 'warning');
         } catch {
-          const tracks = seedList(key);
-          setCategory((prev) => (prev && prev.key === key ? { ...prev, tracks, loading: false } : prev));
-          toast('音乐接口暂时不可用，已先放一份歌单，点歌会自动重试取流', 'warning');
+          setCategory((prev) => (prev && prev.key === key ? { ...prev, tracks: seeds, loading: false } : prev));
+          toast('音乐接口暂时不可用，先放一份歌单，点歌会自动重试取流', 'warning');
         }
       })();
     },
