@@ -341,8 +341,8 @@ function WatchContent() {
                   title={videoTitle}
                   nowPlaying={{
                     title: episodes.length > 1 ? `${videoTitle} 第${currentIndex + 1}集` : videoTitle,
-                    artist: source.name,
-                    album: source.name,
+                    artist: source?.name ?? '影小集',
+                    album: source?.name ?? '影小集',
                     artwork: detailQuery.data?.videoInfo?.cover
                       ? `/api/proxy?url=${encodeURIComponent(detailQuery.data.videoInfo.cover)}`
                       : undefined,
