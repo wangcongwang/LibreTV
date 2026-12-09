@@ -567,6 +567,24 @@ function CategoryCarousel({
           loading="eager"
         />
       )}
+      {/* 预加载下一张，避免自动轮播切换瞬间露出黑色底 */}
+      {items.length > 1 &&
+        (() => {
+          const nextItem = items[(safeIdx + 1) % items.length];
+          const nextCover = nextItem ? toHighResCover(nextItem.cover) : undefined;
+          if (!nextCover || nextCover === highResCover) return null;
+          return (
+            <SmartImage
+              key={`preload-${nextItem.id}`}
+              url={nextCover}
+              mode={imageProxyMode}
+              customProxy={customImageProxy}
+              alt=""
+              className="absolute inset-0 w-full h-full object-cover object-[50%_22%] opacity-0 pointer-events-none"
+              loading="eager"
+            />
+          );
+        })()}
       <div
         aria-hidden
         className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent"
