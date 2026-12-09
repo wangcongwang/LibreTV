@@ -113,6 +113,23 @@ async function itunesArt(name: string, artist: string): Promise<string> {
   return '';
 }
 
+/** 按歌曲 ID 取专辑图：网易云公开详情接口直接给 CDN 原图，不依赖 GD */
+async function neteaseSongPic(songId: string): Promise<string> {
+  if (!/^\d+$/.test(songId)) return '';
+  try {
+    const res = await fetch(`https://music.163.com/api/song/detail?ids=%5B${songId}%5D`, {
+      headers: { 'user-agent': UA, referer: 'https://music.163.com/', accept: 'application/json' },
+      signal: AbortSignal.timeout(6_000),
+      cache: 'no-store',
+    });
+    if (!res.ok) return '';
+    const data = (await res.json()) as { songs?: { album?: { picUrl?: string } }[] };
+    return data.songs?.[0]?.album?.picUrl || '';
+  } catch {
+    return '';
+  }
+}
+
 function redirectTo(url: string) {
   return NextResponse.redirect(url.startsWith('http') ? url : new URL(url, 'http://localhost').toString(), {
     status: 302,
@@ -123,9 +140,10 @@ function redirectTo(url: string) {
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const id = (params.get('id') || '').trim();
+  const sid = (params.get('sid') || '').trim();
   const name = (params.get('name') || '').trim();
   const artist = (params.get('artist') || '').trim();
-  const key = id ? `id:${id}` : name ? `q:${name}:${artist}` : '';
+  const key = sid ? `sid:${sid}` : id ? `id:${id}` : name ? `q:${name}:${artist}` : '';
 
   if (!key) return NextResponse.redirect(new URL(FALLBACK, req.url), 302);
 
@@ -133,6 +151,12 @@ export async function GET(req: Request) {
   if (hit) return redirectTo(hit);
 
   try {
+    if (sid) {
+      const url = await neteaseSongPic(sid);
+      const final = url || (await itunesArt(name, artist)) || FALLBACK;
+      write(key, final);
+      return redirectTo(final);
+    }
     let picId = id;
     if (!picId) picId = await searchPicId(name, artist);
     let url = picId ? await picUrl(picId) : '';

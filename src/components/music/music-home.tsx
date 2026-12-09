@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Header } from '@/components/header';
 import { cn } from '@/lib/utils';
 import {
+  AI_TRACKS,
   ALBUMS,
   ARTISTS,
   HOME_TILES,
@@ -494,6 +495,64 @@ export function MusicHome() {
               ))}
             </section>
 
+            {/* AI 音乐 */}
+            <Section
+              title="AI 音乐"
+              action={
+                <button
+                  type="button"
+                  onClick={() => AI_TRACKS[0] && play(AI_TRACKS[0], AI_TRACKS)}
+                  className="flex items-center gap-1 text-[11px] text-neutral-400"
+                >
+                  <PlayIcon className="h-3 w-3" />
+                  播放全部
+                  <ChevronRightIcon className="h-3 w-3" />
+                </button>
+              }
+            >
+              <button
+                type="button"
+                onClick={() => openPlaylist('ai-hits')}
+                className="mb-3 flex w-full items-center gap-3 rounded-2xl bg-[linear-gradient(120deg,#1b1740_0%,#33205c_55%,#4a2350_100%)] p-3 text-left text-white shadow-[0_10px_26px_rgba(48,30,90,0.28)] active:scale-[0.99]"
+              >
+                <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-white/10 text-[15px] font-black tracking-tight text-[#c4b5fd]">
+                  AI
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[14px] font-semibold">AI 热歌 · 2026</span>
+                  <span className="mt-0.5 block truncate text-[11px] text-white/70">
+                    网易云等平台年度 AI 歌曲精选 · {AI_TRACKS.length} 首
+                  </span>
+                </span>
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white/90 text-neutral-900">
+                  <PlayIcon className="ml-0.5 h-3.5 w-3.5" />
+                </span>
+              </button>
+              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
+                {AI_TRACKS.map((t) => (
+                  <button
+                    key={t.id || t.name}
+                    type="button"
+                    onClick={() => play(t, AI_TRACKS)}
+                    className="w-[108px] shrink-0 text-left active:scale-[0.98]"
+                  >
+                    <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
+                      {coverSrc(t) ? (
+                        <SmartImage url={coverSrc(t)} mode="direct" alt={t.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <CoverArt seed={t.id || t.name} motif="nebula" className="h-full w-full" />
+                      )}
+                      <span className="absolute left-1.5 top-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide text-white backdrop-blur-sm">
+                        AI
+                      </span>
+                    </div>
+                    <p className="mt-1.5 truncate text-[12.5px] font-medium">{t.name}</p>
+                    <p className="mt-0.5 truncate text-[10px] text-neutral-400">{t.artist}</p>
+                  </button>
+                ))}
+              </div>
+            </Section>
+
             {/* 精选歌单 */}
             <Section
               title="精选歌单"
@@ -695,8 +754,8 @@ export function MusicHome() {
           </div>
         ) : tab === 'rank' ? (
           <div className="space-y-6">
-            {/* 顶部三张榜单卡：热歌榜 / 新歌榜 / 飙升榜 */}
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
+            {/* 顶部榜单卡：热歌榜 / 新歌榜 / 飙升榜 / AI 热播榜 */}
+            <div className={cn('grid gap-2.5 pt-1', RANK_BOARDS.length > 3 ? 'grid-cols-2' : 'grid-cols-3')}>
               {RANK_BOARDS.map((board, boardIdx) => {
                 const boardTracks = board.trackNames
                   .map((name) => TRACKS.find((t) => t.name === name))
@@ -707,19 +766,23 @@ export function MusicHome() {
                     ? 'bg-[linear-gradient(135deg,#9b8aff_0%,#f573a8_100%)]'
                     : board.id === 'new'
                       ? 'bg-[linear-gradient(135deg,#9f6bff_0%,#4ea8f8_100%)]'
-                      : 'bg-[linear-gradient(135deg,#ff8787_0%,#f45d9b_100%)]';
+                      : board.id === 'ai'
+                        ? 'bg-[linear-gradient(135deg,#5b5cf6_0%,#a855f7_100%)]'
+                        : 'bg-[linear-gradient(135deg,#ff8787_0%,#f45d9b_100%)]';
 
                 const playColor =
                   board.id === 'hot'
                     ? 'text-[#f45d9b]'
                     : board.id === 'new'
                       ? 'text-[#4ea8f8]'
-                      : 'text-[#ff7597]';
+                      : board.id === 'ai'
+                        ? 'text-[#7c5cff]'
+                        : 'text-[#ff7597]';
 
                 const numColors =
                   board.id === 'hot'
                     ? ['text-[#f43f5e]', 'text-[#ec4899]', 'text-[#f59e0b]']
-                    : board.id === 'new'
+                    : board.id === 'new' || board.id === 'ai'
                       ? ['text-[#6366f1]', 'text-[#8b5cf6]', 'text-[#f59e0b]']
                       : ['text-[#ef4444]', 'text-[#f43f5e]', 'text-[#f59e0b]'];
 
@@ -1456,7 +1519,11 @@ function SearchResults({
           {total - localCount > 0 && (
             <Section
               title="在线音源"
-              action={<span className="text-[10.5px] text-neutral-400">试听片段可直接播放</span>}
+              action={
+                <span className="text-[10.5px] text-neutral-400">
+                  {tracks.slice(localCount).every((t) => t.preview) ? '试听片段可直接播放' : '整首可播放'}
+                </span>
+              }
             >
               <ul className="space-y-0.5">
                 {tracks.slice(localCount).map((t, i) => (
@@ -1466,6 +1533,7 @@ function SearchResults({
                     track={t}
                     queue={tracks}
                     query={query}
+                    showCover
                     trial={Boolean(t.preview)}
                     active={isCurrent(t)}
                     playing={playing}

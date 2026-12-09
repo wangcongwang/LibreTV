@@ -21,6 +21,25 @@ const UA =
 const SOURCES = new Set(['netease', 'joox', 'bilibili', 'tencent', 'kuwo', 'qobuz', 'tidal']);
 const QUALITIES = new Set(['128', '192', '320', '740', '999']);
 
+/** 网易云官方外链兜底：GD 音乐台抽风时，带网易云 ID 的曲目仍能直连取流 */
+async function neteaseOuterUrl(id: string): Promise<string> {
+  if (!/^\d+$/.test(id)) return '';
+  try {
+    const res = await fetch(`https://music.163.com/song/media/outer/url?id=${id}.mp3`, {
+      headers: { 'user-agent': UA, accept: '*/*' },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(6_000),
+      cache: 'no-store',
+    });
+    const loc = res.headers.get('location') || '';
+    // 无版权/会员曲目会被重定向到 music.163.com/404，这种链接不能算取流成功
+    if (!loc.startsWith('http') || loc.includes('music.163.com/404') || !loc.includes('.mp3')) return '';
+    return loc;
+  } catch {
+    return '';
+  }
+}
+
 type CacheItem = { at: number; data: unknown };
 const cache = new Map<string, CacheItem>();
 const TTL_SEARCH = 10 * 60 * 1000;
@@ -102,6 +121,73 @@ function normalizeGdTrack(raw: RawTrack, fallbackSource: string) {
     source: (raw.source || fallbackSource) as string,
     duration: typeof raw.duration === 'number' ? raw.duration : undefined,
   };
+}
+
+const NE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+interface NeTrack {
+  id?: number;
+  name?: string;
+  duration?: number;
+  artists?: { name?: string }[];
+  album?: { name?: string; picId?: number | string };
+}
+
+/**
+ * 网易云公开搜索兜底。
+ * GD 音乐台整站抽风时，之前只能退到 iTunes 的 30 秒试听，用户听到的全是"试听"；
+ * 这里直接走网易云自家搜索接口拿正片曲目（带完整 ID），播放再由 outer 外链兜底，能整首放完。
+ */
+async function neteaseSearch(name: string, count: number) {
+  try {
+    const url = new URL('https://music.163.com/api/search/get');
+    url.searchParams.set('s', name);
+    url.searchParams.set('type', '1');
+    url.searchParams.set('limit', String(count));
+    url.searchParams.set('offset', '0');
+    const res = await fetch(url.toString(), {
+      headers: { 'user-agent': NE_UA, referer: 'https://music.163.com/', accept: 'application/json' },
+      signal: AbortSignal.timeout(7_000),
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { result?: { songs?: NeTrack[] } };
+    const songs = data.result?.songs ?? [];
+    const clean = (v: string) => v.replace(/\s+/g, '').toLowerCase();
+    const q = clean(name);
+    // 网易云搜索会把翻唱排在前面：先按「歌手命中 / 歌名完全一致」重排，再保留原始相关度顺序
+    const scored = songs
+      .filter((song) => song.id && song.name)
+      .map((song, index) => {
+        const title = clean(String(song.name ?? ''));
+        const artists = clean((song.artists ?? []).map((a) => a.name ?? '').join(' '));
+        let score = 0;
+        if (artists.includes(q)) score += 3;
+        if (title === q) score += 3;
+        else if (title.startsWith(q) || q.startsWith(title)) score += 1;
+        // 翻唱 / 伴奏 / 各种「版」在网易云搜索里权重过高，用户搜原曲时先压一压
+        if (/cover|原唱|翻唱|翻自|女声|男声|伴奏|钢琴|dj|remix|片段/i.test(`${title}${artists}`)) score -= 2;
+        return { song, score, index };
+      })
+      .sort((a, b) => b.score - a.score || a.index - b.index);
+    return scored
+      .map((item) => item.song)
+      .filter((song) => song.id && song.name)
+      .map((song) => ({
+        id: String(song.id),
+        name: String(song.name),
+        artist: (song.artists ?? []).map((a) => a.name).filter(Boolean).join(' / '),
+        album: song.album?.name ?? '',
+        picId: song.album?.picId ? String(song.album.picId) : '',
+        lyricId: String(song.id),
+        source: 'netease' as const,
+        duration: song.duration ? Math.round(song.duration / 1000) : undefined,
+        cover: `/api/cover?sid=${song.id}`,
+      }));
+  } catch {
+    return [];
+  }
 }
 
 interface ItunesTrack {
@@ -242,7 +328,14 @@ export async function GET(req: Request) {
         return NextResponse.json({ ok: true, list, source: usedSource, trial: false });
       }
 
-      // 兜底：iTunes 30s 试听
+      // 次级兜底：网易云自家搜索（整首可播，不是试听）
+      const native = await neteaseSearch(name, count);
+      if (native.length) {
+        writeCache(`search:netease-native:${name}:${count}`, native);
+        return NextResponse.json({ ok: true, list: native, source: 'netease', trial: false });
+      }
+
+      // 最后兜底：iTunes 30s 试听
       const trial = await iTunesSearch(name, count);
       if (trial.length) {
         writeCache(key, trial);
@@ -266,7 +359,17 @@ export async function GET(req: Request) {
       const key = `url:${source}:${id}:${br}`;
       const cached = readCache(key, TTL_URL) as { url?: string } | null;
       if (cached) return NextResponse.json({ ok: true, ...cached });
-      const raw = (await gd({ types: 'url', source, id, br })) as { url?: string; br?: number; size?: number };
+      let raw: { url?: string; br?: number; size?: number } = {};
+      try {
+        raw = (await gd({ types: 'url', source, id, br })) as { url?: string; br?: number; size?: number };
+      } catch {
+        raw = {};
+      }
+      // 主音源挂了也别放弃：网易云自家外链对带 ID 的曲目通常是通的
+      if (!raw?.url && source === 'netease') {
+        const outer = await neteaseOuterUrl(id);
+        if (outer) raw = { url: outer, br: 128 };
+      }
       const data = { url: raw?.url || '', br: raw?.br ?? Number(br), size: raw?.size };
       writeCache(key, data);
       if (!data.url) return NextResponse.json({ ok: false, error: '该曲目暂无可用音源' });

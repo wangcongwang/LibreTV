@@ -23,6 +23,24 @@ const track = (
   source: 'netease',
 });
 
+/** 在线曲目：直接带网易云 ID，点开即取流，不依赖名称二次搜索 */
+const online = (
+  id: string,
+  name: string,
+  artist: string,
+  album: string,
+  duration: number,
+  cover?: string
+): Track => ({
+  id,
+  name,
+  artist,
+  album,
+  duration,
+  cover,
+  source: 'netease',
+});
+
 const RAW_TRACKS: Track[] = [
   // === 热门经典与流行精选 ===
   track('起风了', '买辣椒也用券', '起风了', 281, '109951163699673355'),
@@ -427,6 +445,23 @@ const RAW_TRACKS: Track[] = [
   track('Summer', '久石让', '菊次郎的夏天', 146),
   track('天空之城', '久石让', '天空之城', 242),
   track('Lemon', '米津玄师', 'STRAY SHEEP', 255),
+
+  // === AI 音乐：网易云等平台 2025-2026 年度 AI 歌曲（ID 与封面都取自网易云，点开即播）===
+  online('2757141520', '若一去不回', 'Innokids英之子乐队', '若一去不回', 245, 'https://p1.music.126.net/PbLv6A6hu3SeFOtozmzw3w==/109951172174107006.jpg'),
+  online('3313010501', '美猴亡', '漫游会议室', '美猴亡', 178, 'https://p1.music.126.net/VmvtiU7dsf_UDIWPrGkQLQ==/109951172219820390.jpg'),
+  online('3324117652', '菩萨鱼', '漫游会议室', '菩萨鱼', 225, 'https://p2.music.126.net/TFkV817EtWxVbFDa38gzOg==/109951172512071318.jpg'),
+  online('3362244779', '喜欢到不喜欢为止', 'kda kk', '喜欢到不喜欢为止', 211, 'https://p1.music.126.net/b3a5WeLrx2NFswRbLjRUUQ==/109951172931915148.jpg'),
+  online('3377138219', '乐鸣东方', '洛天依', '乐鸣东方', 243, 'https://p1.music.126.net/dfwZ624068i-IvFSAmvuSg==/109951173154927542.jpg'),
+  online('3358345179', '为蓝', 'Yuri尤栗', '为蓝', 175, 'https://p1.music.126.net/a-RE8C9SHV2TeI51uqj_Uw==/109951172872614445.jpg'),
+  online('3374253300', '不跪的花', '央金拉姆.阿依', '不跪的花', 153, 'https://p2.music.126.net/ZhGgVd4aIq5SLDUfEu7RfA==/109951173114375461.jpg'),
+  online('3389343998', '这一次', '许白Xub', '下雨的声音', 243, 'https://p1.music.126.net/vKNp2L_msxqv8MnSrEf3bg==/109951173098929646.jpg'),
+  online('3384834496', '指纹', '双面胶', '指纹', 248, 'https://p2.music.126.net/LWywd1FB6KWvjxjQ0USYeg==/109951173260122431.jpg'),
+  online('2750240190', '我是人间惆怅客', '空想之喵', '我是人间惆怅客', 208, 'https://p2.music.126.net/sPMEbWpOg3h9JeLBmRjPLA==/109951172070541360.jpg'),
+  online('3455861344', '过来人', '喆FILM', '过来人', 296, 'https://p2.music.126.net/a8suDyPt1Ycz5mEGps7xBw==/109951174197991930.jpg'),
+  online('3346545972', '解闷玩偶', '忙里偷咸鱼', '终不忠', 192, 'https://p1.music.126.net/pBpU0KIyli_Vc-wle-N81g==/109951172652484074.jpg'),
+  online('2673706285', '七天爱人', 'Yapie', '核觅', 138, 'https://p2.music.126.net/gglzHihSPdc-nLm9mK58mg==/109951170470142459.jpg'),
+  online('3461875443', '慌啥子嘛（粤语版）', '重庆阿举粤语音乐', '慌啥子嘛·系列', 187, 'https://p1.music.126.net/GYZ9kLsTyEk8Kwr5Cfr9JA==/109951174292712699.jpg'),
+  online('3401071248', '生气了（OMG你吓到我了）', '饼饼有礼 / 大碗小面', '生气了', 137, 'https://p1.music.126.net/yi5LuBchqG4YC8ivZtmSjg==/109951173498306723.jpg'),
 ];
 
 export const TRACKS: Track[] = (() => {
@@ -596,6 +631,32 @@ export const PLAYLISTS: Playlist[] = [
       '流沙', '小镇姑娘', '找自己', '偏偏喜欢你'
     ),
   },
+  {
+    id: 'ai-hits',
+    motif: 'nebula',
+    name: 'AI 热歌 · 2026',
+    desc: '网易云等平台年度 AI 歌曲精选：从《若一去不回》到《美猴亡》，AI 写进榜单的那一年。',
+    plays: '18.6万',
+    owner: '影小集 AI 电台',
+    tags: ['AI 音乐', '年度精选'],
+    tracks: pick(
+      '若一去不回', '美猴亡', '菩萨鱼', '喜欢到不喜欢为止', '乐鸣东方', '为蓝',
+      '不跪的花', '这一次', '指纹', '我是人间惆怅客', '过来人', '解闷玩偶'
+    ),
+  },
+  {
+    id: 'ai-god',
+    motif: 'city',
+    name: 'AI 神曲制造机',
+    desc: '刷屏最短路径：方言、梗、洗脑副歌，AI 一天能产一百首，能火的就这几首。',
+    plays: '9.2万',
+    owner: '影小集 AI 电台',
+    tags: ['AI 音乐', '神曲', '洗脑'],
+    tracks: pick(
+      '慌啥子嘛（粤语版）', '生气了（OMG你吓到我了）', '七天爱人', '解闷玩偶',
+      '过来人', '菩萨鱼', '美猴亡', '指纹'
+    ),
+  },
 ];
 
 export const HOME_TILES: {
@@ -656,6 +717,17 @@ export const RANK_BOARDS: {
       '红色高跟鞋', '达尔文', '听海', '记得', '说谎', '浪费', '以后别做朋友', '永不失联的爱',
     ],
   },
+  {
+    id: 'ai',
+    playlistId: 'rank-ai',
+    name: 'AI 热播榜',
+    hint: 'AI 生成实时热度',
+    trackNames: [
+      '若一去不回', '美猴亡', '菩萨鱼', '喜欢到不喜欢为止', '乐鸣东方', '为蓝',
+      '不跪的花', '这一次', '指纹', '我是人间惆怅客', '过来人', '解闷玩偶',
+      '七天爱人', '慌啥子嘛（粤语版）', '生气了（OMG你吓到我了）',
+    ],
+  },
 ];
 
 export const RANK_PLAYLISTS: Playlist[] = RANK_BOARDS.map((b, idx) => ({
@@ -663,7 +735,7 @@ export const RANK_PLAYLISTS: Playlist[] = RANK_BOARDS.map((b, idx) => ({
   motif: (['nebula', 'mist', 'sunset'] as const)[idx % 3],
   name: b.name,
   desc: `${b.hint} · 收录 ${b.trackNames.length} 首热门曲目`,
-  plays: idx === 0 ? '38.6万' : idx === 1 ? '21.4万' : '29.8万',
+  plays: idx === 0 ? '38.6万' : idx === 1 ? '21.4万' : idx === 2 ? '29.8万' : '18.6万',
   owner: '影小集音乐榜',
   tags: ['排行榜', b.name],
   tracks: pick(...b.trackNames),
@@ -676,6 +748,7 @@ export const MUSIC_CATEGORIES: { id: string; name: string; playlistIds: string[]
   { id: 'mandarin', name: '华语', playlistIds: ['mandarin-picks', 'jay-chou-universe', 'nostalgic-hits'] },
   { id: 'cantonese', name: '粤语', playlistIds: ['cantopop-classics'] },
   { id: 'folk', name: '民谣', playlistIds: ['indie-folk'] },
+  { id: 'ai', name: 'AI 音乐', playlistIds: ['ai-hits', 'ai-god'] },
 ];
 
 /** 全部艺人（按曲库出现顺序去重） */
@@ -717,3 +790,11 @@ export function playlistById(id: string): Playlist | undefined {
 export const RECOMMEND_POOL: Track[] = PLAYLISTS[0].tracks.concat(PLAYLISTS[1].tracks).filter(
   (t, i, arr) => arr.findIndex((x) => x.name === t.name) === i
 );
+
+/** AI 音乐池：首页「AI 音乐」横滑区与 AI 电台共用，全部带网易云 ID，点开即响 */
+export const AI_TRACKS: Track[] = (() => {
+  const hit = PLAYLISTS.find((p) => p.id === 'ai-hits')?.tracks ?? [];
+  const god = PLAYLISTS.find((p) => p.id === 'ai-god')?.tracks ?? [];
+  const all = hit.concat(god);
+  return all.filter((t, i) => all.findIndex((x) => x.id === t.id) === i);
+})();
