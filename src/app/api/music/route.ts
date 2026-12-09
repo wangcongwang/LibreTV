@@ -116,14 +116,40 @@ export async function GET(req: Request) {
       const count = Math.min(Math.max(Number(params.get('count')) || 30, 1), 50);
       const page = Math.max(Number(params.get('page')) || 1, 1);
       const key = `search:${source}:${name}:${count}:${page}`;
-      const cached = readCache(key, TTL_SEARCH);
-      if (cached) return NextResponse.json({ ok: true, list: cached });
-      const raw = await upstream({ types: 'search', source, name, count: String(count), pages: String(page) });
-      const list = Array.isArray(raw)
-        ? raw.map((item) => normalizeTrack(item as RawTrack, source)).filter((t) => t.id && t.name)
-        : [];
-      writeCache(key, list);
-      return NextResponse.json({ ok: true, list });
+      const cached = readCache(key, TTL_SEARCH) as unknown[] | null;
+      if (cached && cached.length) return NextResponse.json({ ok: true, list: cached });
+
+      // 上游（GD 音乐台）经常整站 503，单一音乐源挂掉就整页空白。
+      // 这里按源顺序自动切换，并把关键字逐步放宽（"深夜 emo" -> "深夜"）。
+      const keywords = [name, name.split(/[\s，,、]+/).filter(Boolean).sort((a, b) => b.length - a.length)[0]].filter(
+        (k, i, arr): k is string => Boolean(k) && arr.indexOf(k) === i
+      );
+      const order = [source, ...Array.from(SOURCES).filter((s) => s !== source)];
+      let list: ReturnType<typeof normalizeTrack>[] = [];
+      let usedSource = source;
+      for (const kw of keywords) {
+        for (const s of order) {
+          try {
+            const raw = await upstream({ types: 'search', source: s, name: kw, count: String(count), pages: String(page) });
+            const got = Array.isArray(raw)
+              ? raw.map((item) => normalizeTrack(item as RawTrack, s)).filter((t) => t.id && t.name)
+              : [];
+            if (got.length) {
+              list = got;
+              usedSource = s;
+              break;
+            }
+          } catch {
+            /* 换下一个源 */
+          }
+        }
+        if (list.length) break;
+      }
+      if (!list.length) {
+        return NextResponse.json({ ok: false, error: '音乐接口暂时不可用，请稍后再试' }, { status: 503 });
+      }
+      writeCache(`search:${usedSource}:${name}:${count}:${page}`, list);
+      return NextResponse.json({ ok: true, list, source: usedSource });
     }
 
     if (type === 'url') {
