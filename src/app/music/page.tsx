@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Header } from '@/components/header';
+import { useRouter } from 'next/navigation';
 import { setNowPlaying, setPlaybackState, setPositionState } from '@/lib/media-session';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,9 @@ import { useCoverTheme } from '@/components/music/player-theme';
 import { SeekBar } from '@/components/music/seek-bar';
 import { MusicLibrary, type LibraryTab } from '@/components/music/library';
 import { MusicMenu, STATIONS, type Station } from '@/components/music/menu';
+import { seedList } from '@/lib/music/seed';
+import { MusicHome } from '@/components/music/home';
+import { MusicTabBar } from '@/components/music/tab-bar';
 import {
   ChevronRightIcon,
   CloseIcon,
@@ -41,33 +44,6 @@ const STATION_COVER_KEY = 'libretv-music-station-covers';
 const MAX_RECENT = 50;
 
 const FRESH_KEYWORDS = ['新歌', '宝藏歌曲', '独立音乐', '治愈系', 'citypop', '粤语经典'];
-
-/** 上游音乐接口（GD 音乐台）整站 503 时，分类里至少还有一份可点的歌单：
- *  这些条目只存歌名/歌手，播放时按名字现搜取流，接口恢复后自然变成正常曲目。 */
-const SEED_POOL: { name: string; artist: string; album: string }[] = [
-  { name: '起风了', artist: '买辣椒也用券', album: '起风了' },
-  { name: '海阔天空', artist: 'Beyond', album: '乐与怒' },
-  { name: '后来', artist: '刘若英', album: '我等你' },
-  { name: '晴天', artist: '周杰伦', album: '叶惠美' },
-  { name: '夜空中最亮的星', artist: '逃跑计划', album: '世界' },
-  { name: '平凡之路', artist: '朴树', album: '猎户星座' },
-  { name: '成都', artist: '赵雷', album: '无法长大' },
-  { name: '光年之外', artist: 'G.E.M. 邓紫棋', album: '光年之外' },
-  { name: '红豆', artist: '王菲', album: '唱游' },
-  { name: '后来遇见他', artist: '胡66', album: '后来遇见他' },
-  { name: '晚安', artist: '颜人中', album: '晚安' },
-  { name: '没有理想的人不伤心', artist: '新裤子', album: '生命因你而火热' },
-];
-
-function seedList(key: string): Track[] {
-  let h = 0;
-  for (let i = 0; i < key.length; i += 1) h = (h * 31 + key.charCodeAt(i)) % 997;
-  const start = h % SEED_POOL.length;
-  return Array.from({ length: 10 }, (_, i) => {
-    const s = SEED_POOL[(start + i) % SEED_POOL.length];
-    return { id: '', name: s.name, artist: s.artist, album: s.album, picId: '', lyricId: '', source: 'netease' as MusicSource };
-  });
-}
 
 type MusicResponse = { ok?: boolean; error?: string; [k: string]: unknown };
 const trackCache = new Map<string, Track[]>();
@@ -112,7 +88,7 @@ async function loadStationCover(station: Station): Promise<string> {
 function readList(key: string): Track[] {
   try {
     const raw = JSON.parse(localStorage.getItem(key) || '[]');
-    return Array.isArray(raw) ? (raw as Track[]).filter((t) => t && t.id) : [];
+    return Array.isArray(raw) ? (raw as Track[]).filter((t) => t && t.name) : [];
   } catch {
     return [];
   }
@@ -187,6 +163,9 @@ export default function MusicPage() {
     null
   );
   const [similarLoading, setSimilarLoading] = useState(false);
+  /** home = 音乐首页（QQ 音乐风信息流）；player = 全屏播放页 */
+  const [view, setView] = useState<'home' | 'player'>('home');
+  const router = useRouter();
 
   useEffect(() => {
     setFavorites(readList(FAV_KEY));
@@ -309,6 +288,7 @@ export default function MusicPage() {
         setIndex(opts.index);
       }
       if (opts?.title) setQueueTitle(opts.title);
+      setView('player');
       setLoadingTrack(true);
       try {
         const hit = await resolvePlayUrl(track);
@@ -619,8 +599,32 @@ export default function MusicPage() {
   const hasNext = queue.length > 0 && (index < queue.length - 1 || repeat !== 'off');
 
   return (
-    <div
-      className="relative flex min-h-[100dvh] flex-col overflow-hidden text-white"
+    <>
+      {view === 'home' ? (
+      <MusicHome
+        onOpenMenu={() => setMenuOpen(true)}
+        onOpenSearch={() => {
+          setLibraryOpen(true);
+          setTab('search');
+        }}
+        favorites={favorites}
+        isFavorite={isFavoriteTrack}
+        onToggleFavorite={toggleFavorite}
+        onPlay={(track, list, index, title) => {
+          void startPlay(track, { list, index, title });
+        }}
+        onPlayList={(list, title) => {
+          if (!list.length) return;
+          void startPlay(list[0], { list, index: 0, title });
+        }}
+      />
+      ) : null}
+
+      <div
+      className={cn(
+        'relative flex min-h-[100dvh] flex-col overflow-hidden text-white',
+        view === 'player' ? '' : 'hidden'
+      )}
       style={{ background: `linear-gradient(180deg, ${theme.top} 0%, ${theme.mid} 56%, ${theme.bottom} 100%)` }}
     >
       <div
@@ -883,8 +887,7 @@ export default function MusicPage() {
           </button>
         </div>
       </div>
-
-      <Header bottomNavOnly />
+    </div>
 
       <MusicMenu
         open={menuOpen}
@@ -1068,6 +1071,25 @@ export default function MusicPage() {
           if (current && !loadingTrack) toast('播放中断，试试下一首', 'warning');
         }}
       />
-    </div>
+
+      <MusicTabBar
+        current={current}
+        playing={playing}
+        loading={loadingTrack}
+        onDark={view === 'player'}
+        onHome={() => {
+          setMenuOpen(false);
+          setCategory(null);
+          setQueueOpen(false);
+          setMoreOpen(false);
+          if (view === 'player') setView('home');
+          else router.push('/');
+        }}
+        onOpenPlayer={() => setView('player')}
+        onTogglePlay={() => void togglePlay()}
+        onNext={() => playAt(index + 1)}
+        onOpenQueue={() => setQueueOpen(true)}
+      />
+    </>
   );
 }
