@@ -101,6 +101,8 @@ export async function POST(req: Request) {
   if (items.length === 0) {
     const shortGenreMap: Record<string, string> = {
       逆袭: '剧情',
+      霸总: '爱情',
+      穿越: '古装',
       甜宠: '爱情',
       古装: '古装',
       都市: '爱情',

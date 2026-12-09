@@ -28,6 +28,7 @@ export type IconName =
   | 'gear'
   | 'home'
   | 'music'
+  | 'drama'
   | 'menu';
 
 const PATHS: Record<IconName, ReactNode> = {
@@ -155,6 +156,18 @@ const PATHS: Record<IconName, ReactNode> = {
       d="M9 18V6.6l10-2v11.2M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm10-2.2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"
     />
   ),
+  /** 短剧：竖屏播放框 */
+  drama: (
+    <>
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M3.75 6.75A2.25 2.25 0 0 1 6 4.5h12a2.25 2.25 0 0 1 2.25 2.25v10.5A2.25 2.25 0 0 1 18 19.5H6a2.25 2.25 0 0 1-2.25-2.25V6.75Z"
+      />
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.5 9.4v5.2l4.4-2.6-4.4-2.6Z" />
+    </>
+  ),
 };
 
 export function Icon({ name, className = 'w-5 h-5' }: { name: IconName; className?: string }) {
@@ -268,25 +281,115 @@ export function NavSolidIcon({
   variant = 'black',
   className = 'w-7 h-7',
 }: {
-  name: 'clock' | 'download' | 'gear' | 'music';
-  variant?: 'black' | 'color';
+  name: 'home' | 'clock' | 'download' | 'gear' | 'music' | 'drama' | 'mine' | 'headphone';
+  variant?: 'black' | 'color' | 'outline';
   className?: string;
 }) {
   const uid = useId().replace(/:/g, '');
   const fill = variant === 'color' ? `url(#${uid}-grad)` : 'currentColor';
+
+  // 底部导航未选中态：与设计稿一致的线性图标（1.7 描边）
+  if (variant === 'outline') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden>
+        {name === 'home' && (
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M4 10.6 12 3.8l8 6.8V19a1.7 1.7 0 0 1-1.7 1.7h-3.6v-5.3H9.3v5.3H5.7A1.7 1.7 0 0 1 4 19v-8.4Z"
+          />
+        )}
+        {name === 'drama' && (
+          <>
+            <rect x="3.3" y="4.7" width="17.4" height="14.6" rx="3.6" />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 9.3v5.4l4.7-2.7-4.7-2.7Z" />
+          </>
+        )}
+        {name === 'download' && (
+          <>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M12 3.6v10.1m0 0 3.5-3.5M12 13.7 8.5 10.2" />
+            <path strokeLinecap="round" d="M4.6 16.5v1.6a2.3 2.3 0 0 0 2.3 2.3h10.2a2.3 2.3 0 0 0 2.3-2.3v-1.6" />
+          </>
+        )}
+        {name === 'mine' && (
+          <>
+            <circle cx="12" cy="7.7" r="3.9" />
+            <path strokeLinecap="round" d="M4.9 20.2c.7-3.3 3.6-5.5 7.1-5.5s6.4 2.2 7.1 5.5" />
+          </>
+        )}
+        {name === 'headphone' && (
+          <>
+            <path strokeLinecap="round" d="M4.6 15.1v-2.5a7.4 7.4 0 0 1 14.8 0v2.5" />
+            <rect x="3.1" y="13.6" width="3.4" height="5.6" rx="1.7" />
+            <rect x="17.5" y="13.6" width="3.4" height="5.6" rx="1.7" />
+          </>
+        )}
+        {name === 'music' && (
+          <>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 17.4V6.1l9-1.8v9.4" />
+            <circle cx="6.9" cy="17.9" r="2.2" />
+            <circle cx="15.9" cy="16.1" r="2.2" />
+          </>
+        )}
+        {name === 'clock' && (
+          <>
+            <circle cx="12" cy="12" r="8.6" />
+            <path strokeLinecap="round" d="M12 7.6V12l3 1.9" />
+          </>
+        )}
+        {name === 'gear' && (
+          <>
+            <circle cx="12" cy="12" r="3.1" />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M10.4 3.7h3.2l.5 2.2 1.9 1.1 2.1-.8 1.6 2.8-1.6 1.6v2.2l1.6 1.6-1.6 2.8-2.1-.8-1.9 1.1-.5 2.2h-3.2l-.5-2.2-1.9-1.1-2.1.8L4.3 15.4l1.6-1.6v-2.2l-1.6-1.6L5.9 7.2l2.1.8 1.9-1.1.5-2.2Z"
+            />
+          </>
+        )}
+      </svg>
+    );
+  }
 
   return (
     <svg className={className} viewBox="0 0 24 24" aria-hidden>
       {variant === 'color' && (
         <defs>
           <linearGradient id={`${uid}-grad`} x1="0%" y1="15%" x2="100%" y2="85%">
-            <stop offset="0%" stopColor="#2ee8b5" />
-            <stop offset="30%" stopColor="#33a8ff" />
-            <stop offset="60%" stopColor="#8b60ff" />
-            <stop offset="82%" stopColor="#f04a85" />
-            <stop offset="100%" stopColor="#ff9952" />
+            <stop offset="0%" stopColor="#b18cff" />
+            <stop offset="55%" stopColor="#c86bff" />
+            <stop offset="100%" stopColor="#ff6ba8" />
           </linearGradient>
         </defs>
+      )}
+      {name === 'home' && (
+        <path
+          fill={fill}
+          d="M11.28 3.2a1.2 1.2 0 0 1 1.44 0l7.4 5.55c.31.24.49.61.49 1v8.95a2.2 2.2 0 0 1-2.2 2.2h-3.1a1 1 0 0 1-1-1v-4.6H9.7v4.6a1 1 0 0 1-1 1h-3.1a2.2 2.2 0 0 1-2.2-2.2V9.75c0-.39.18-.76.49-1l7.39-5.55Z"
+        />
+      )}
+      {name === 'drama' && (
+        <g fill={fill}>
+          <path
+            fillRule="evenodd"
+            clipRule="evenodd"
+            d="M6.1 3.7h11.8a3.4 3.4 0 0 1 3.4 3.4v9.8a3.4 3.4 0 0 1-3.4 3.4H6.1a3.4 3.4 0 0 1-3.4-3.4V7.1a3.4 3.4 0 0 1 3.4-3.4Zm.5 2.5h10.8v11.6H6.6V6.2Z"
+          />
+          <path d="M10.3 9.1v5.8l5-2.9-5-2.9Z" />
+        </g>
+      )}
+      {name === 'mine' && (
+        <g fill={fill}>
+          <circle cx="12" cy="7.8" r="4.3" />
+          <path d="M12 13.6c4.2 0 7.6 2.3 7.6 5.1 0 1.2-.95 2.1-2.1 2.1H6.5c-1.15 0-2.1-.9-2.1-2.1 0-2.8 3.4-5.1 7.6-5.1Z" />
+        </g>
+      )}
+      {name === 'headphone' && (
+        <g fill="none" stroke={fill} strokeWidth="2.35" strokeLinecap="round">
+          <path d="M4.3 14.3v-1.8a7.7 7.7 0 0 1 15.4 0v1.8" />
+          <rect x="2.8" y="13" width="4.3" height="6.8" rx="2.15" fill={fill} stroke="none" />
+          <rect x="16.9" y="13" width="4.3" height="6.8" rx="2.15" fill={fill} stroke="none" />
+        </g>
       )}
       {name === 'music' && (
         <g fill={fill}>

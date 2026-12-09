@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { SourceManagerDrawer } from './source-manager';
 import { HistoryPanel } from './history-panel';
 import { requestShowDownloadManager } from './download-manager';
-import { Icon, LogoMark, NavSolidIcon, type IconName } from './icon';
+import { Icon, LogoMark, NavSolidIcon } from './icon';
 import { SearchHistoryDropdown, useSearchHistory } from './search-history';
 import { cn } from '@/lib/utils';
 import { useTvMode } from '@/lib/tv-mode';
@@ -32,9 +32,11 @@ interface HeaderProps {
   scrolled?: boolean;
   /** 只渲染手机端底部导航（播放页这类自带顶栏的全屏页面用） */
   bottomNavOnly?: boolean;
+  /** 顶栏只在桌面端出现（听歌/短剧/我的这类自带标题栏的页面用），手机端不占首屏高度 */
+  desktopOnly?: boolean;
 }
 
-/** 顶部导航：Logo + 搜索框（全端位于 title 栏）+ 右侧功能按钮；手机端底部 5 格 Tab 栏（首页/历史/音乐/下载/设置） */
+/** 顶部导航：Logo + 搜索框（全端位于 title 栏）+ 右侧功能按钮；手机端底部 5 格 Tab 栏（首页/短剧/听歌/下载/我的） */
 export function Header({
   showSearch = true,
   showFilter = true,
@@ -47,6 +49,7 @@ export function Header({
   transparentHome = false,
   scrolled = false,
   bottomNavOnly = false,
+  desktopOnly = false,
 }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -116,7 +119,6 @@ export function Header({
     submitSearch(text);
   };
 
-  const isHomeTabActive = pathname === '/' && !historyOpen && !settingsOpen;
 
   return (
     <>
@@ -124,6 +126,7 @@ export function Header({
       <header
         className={cn(
           'sticky top-0 z-40 transition-colors duration-200',
+          desktopOnly && 'hidden sm:block',
           transparentHome
             ? scrolled
               ? 'bg-white/95 dark:bg-[#0d1526]/95 backdrop-blur-md border-b-0'
@@ -134,7 +137,7 @@ export function Header({
         <div
           className={cn(
             'mx-auto flex items-center gap-2 sm:gap-3',
-            isTv ? 'max-w-7xl h-16 px-8' : 'max-w-6xl h-12 sm:h-14 px-3 sm:px-4'
+            isTv ? 'max-w-7xl h-16 px-8' : 'max-w-6xl h-[52px] sm:h-14 px-3 sm:px-4'
           )}
         >
           <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 p-0.5">
@@ -161,7 +164,7 @@ export function Header({
                       searchHistory.visible
                         ? 'rounded-t-xl rounded-b-none border-accent border-b-line bg-surface-raised'
                         : transparentHome
-                          ? 'rounded-full border-black/10 bg-black/5 dark:border-white/25 dark:bg-white/15 backdrop-blur-sm focus-within:border-black/30 dark:focus-within:border-white/60'
+                          ? 'rounded-full border border-white/70 bg-white shadow-[0_2px_14px_rgba(120,80,150,0.10)] dark:border-white/15 dark:bg-white/10'
                           : 'rounded-full border-line bg-chip/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/40'
                     )}
                   >
@@ -176,11 +179,11 @@ export function Header({
                       readOnly={pathname !== '/search'}
                       className={cn(
                         'flex-1 min-w-0 py-1 bg-transparent text-xs sm:text-sm focus:outline-none [&::-webkit-search-cancel-button]:appearance-none',
-                        transparentHome ? 'text-neutral-900 placeholder:text-neutral-500 dark:text-white dark:placeholder:text-white/70' : 'text-content placeholder:text-faint',
+                        transparentHome ? 'text-neutral-900 placeholder:text-neutral-400 dark:text-white dark:placeholder:text-white/70' : 'text-content placeholder:text-faint',
                         pathname !== '/search' && 'cursor-pointer'
                       )}
                       aria-label="搜索影片"
-                      placeholder="搜索电影、剧集、短剧、动漫、综艺..."
+                      placeholder="搜索电影、剧集、音乐、歌手…"
                       value={query}
                       maxLength={100}
                       onChange={(e) => {
@@ -272,9 +275,17 @@ export function Header({
                         : 'text-content hover:bg-hover'
                   )}
                 >
-                  <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-                  </svg>
+                  {transparentHome ? (
+                    <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" viewBox="0 0 24 24" aria-hidden>
+                      <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+                      <circle cx="16" cy="7" r="2.2" />
+                      <circle cx="8" cy="17" r="2.2" />
+                    </svg>
+                  ) : (
+                    <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                    </svg>
+                  )}
                   {(filterConfig?.activeCount ?? 0) > 0 && (
                     <span className="absolute -top-0.5 -right-0.5 inline-flex items-center justify-center min-w-[16px] h-[16px] px-1 rounded-full bg-accent text-on-accent text-[10px] font-bold leading-none">
                       {filterConfig?.activeCount}
@@ -301,6 +312,26 @@ export function Header({
             )}
             {isTv ? (
               <>
+                <Link
+                  href="/drama"
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors',
+                    pathname === '/drama' ? 'bg-accent text-on-accent' : 'bg-chip text-content hover:bg-hover'
+                  )}
+                >
+                  <Icon name="drama" className="w-4 h-4" />
+                  短剧
+                </Link>
+                <Link
+                  href="/music"
+                  className={cn(
+                    'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors',
+                    pathname === '/music' ? 'bg-accent text-on-accent' : 'bg-chip text-content hover:bg-hover'
+                  )}
+                >
+                  <Icon name="music" className="w-4 h-4" />
+                  听歌
+                </Link>
                 <button
                   type="button"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-chip text-sm font-medium text-content hover:bg-hover transition-colors"
@@ -328,6 +359,33 @@ export function Header({
               </>
             ) : (
               <>
+                <Link
+                  href="/drama"
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
+                    pathname === '/drama'
+                      ? 'bg-accent text-on-accent'
+                      : transparentHome
+                        ? 'text-neutral-800 hover:bg-black/5 dark:text-white/90 dark:hover:bg-white/15'
+                        : 'text-muted hover:text-content hover:bg-hover'
+                  )}
+                >
+                  短剧
+                </Link>
+                <Link
+                  href="/music"
+                  className={cn(
+                    'inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
+                    pathname === '/music'
+                      ? 'bg-accent text-on-accent'
+                      : transparentHome
+                        ? 'text-neutral-800 hover:bg-black/5 dark:text-white/90 dark:hover:bg-white/15'
+                        : 'text-muted hover:text-content hover:bg-hover'
+                  )}
+                >
+                  <Icon name="music" className="w-3.5 h-3.5" />
+                  听歌
+                </Link>
                 <IconButton label="观看历史" transparentHome={transparentHome} onClick={() => setHistoryOpen(true)}>
                   <Icon name="clock" />
                 </IconButton>
@@ -344,44 +402,46 @@ export function Header({
       </header>
       )}
 
-      {/* 手机 App 底部导航栏：无文字、放大图标，首页 / 历史 / 音乐 / 下载 / 设置 Tab 切换 */}
+      {/* 手机 App 底部导航栏：首页 / 短剧 / 听歌（中央悬浮球）/ 下载 / 我的 */}
       {!isTv && (
         <nav
           aria-label="底部导航"
           className={cn(
-            'sm:hidden fixed inset-x-0 bottom-0 z-40 border-t backdrop-blur pb-[env(safe-area-inset-bottom)]',
-            transparentHome ||
-                  pathname === '/history' ||
-                  pathname === '/downloads' ||
-                  pathname === '/settings'
-                ? 'bg-white/95 border-neutral-200 dark:bg-surface/95 dark:border-line'
-                : 'bg-surface/95 border-line'
+            'sm:hidden fixed inset-x-0 bottom-0 z-40 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_20px_rgba(70,45,120,0.06)]',
+            'dark:bg-[#0d1526]'
           )}
         >
-          <div className="grid grid-cols-4 h-14">
+          <div className="relative mx-auto grid h-[60px] grid-cols-5 items-center">
+            <BottomTabLink href="/" active={pathname === '/'} icon="home" label="首页" />
+            <BottomTabLink href="/drama" active={pathname.startsWith('/drama')} icon="drama" label="短剧" />
+            {/* 中央听歌球占用中间格，不放文字标签（与设计稿一致） */}
+            <div aria-hidden />
+            <BottomTabLink href="/downloads" active={pathname.startsWith('/downloads')} icon="download" label="下载" />
+            <BottomTabLink href="/mine" active={pathname.startsWith('/mine')} icon="mine" label="我的" />
+
+            {/* 中央悬浮听歌球：居中嵌在底栏内略微上浮 + 白边托底 + 紫粉渐变圆球与饱满白色耳机 */}
             <Link
-              href="/"
-              aria-label="首页"
-              className="flex items-center justify-center transition-transform active:scale-95"
+              href="/music"
+              aria-label="听歌"
+              className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-[54%] active:scale-95"
             >
-              <LogoMark
-                variant={pathname === '/' ? 'color' : 'black'}
-                className={cn('w-7 h-7', pathname !== '/' && 'text-black dark:text-neutral-200')}
-              />
+              <span
+                className={cn(
+                  'relative flex h-[52px] w-[52px] items-center justify-center rounded-full text-white ring-[3px] ring-white/95 dark:ring-[#0d1526]',
+                  'bg-[linear-gradient(135deg,#6f4cf6_0%,#b03bf0_48%,#ff3d92_100%)]',
+                  'shadow-[0_6px_18px_rgba(168,60,235,0.38)] transition-transform',
+                  pathname === '/music' && 'scale-105 shadow-[0_8px_22px_rgba(168,60,235,0.52)]'
+                )}
+              >
+                {pathname === '/music' && (
+                  <span
+                    className="pointer-events-none absolute -inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,47,142,0.45),rgba(169,45,240,0.28)_55%,rgba(169,45,240,0)_72%)] blur-md"
+                    aria-hidden
+                  />
+                )}
+                <NavSolidIcon name="headphone" variant="black" className="relative h-[25px] w-[25px] text-white" />
+              </span>
             </Link>
-            <BottomTabLink
-              href="/history"
-              active={pathname === '/history'}
-              icon="clock"
-              label="历史"
-            />
-            <BottomTabLink
-              href="/downloads"
-              active={pathname === '/downloads'}
-              icon="download"
-              label="下载"
-            />
-            <BottomTabLink href="/settings" active={pathname === '/settings'} icon="gear" label="设置" />
           </div>
         </nav>
       )}
@@ -430,7 +490,7 @@ function BottomTabLink({
 }: {
   href: string;
   active: boolean;
-  icon: 'clock' | 'download' | 'gear' | 'music';
+  icon: 'home' | 'drama' | 'download' | 'mine' | 'music' | 'clock' | 'gear';
   label: string;
   /** 深色页（播放页）上把未选中图标转白 */
   onDark?: boolean;
@@ -439,12 +499,24 @@ function BottomTabLink({
     <Link
       href={href}
       aria-label={label}
-      className={cn(
-        'flex items-center justify-center transition-all active:scale-95',
-        !active && (onDark ? 'text-white/85' : 'text-black dark:text-neutral-200')
-      )}
+      className="flex h-full flex-col items-center justify-center gap-[3px] transition-transform active:scale-95"
     >
-      <NavSolidIcon name={icon} variant={active ? 'color' : 'black'} className="w-7 h-7" />
+      <NavSolidIcon
+        name={icon}
+        variant={active ? 'color' : 'outline'}
+        className={cn(
+          'h-[23px] w-[23px]',
+          !active && (onDark ? 'text-white/80' : 'text-[#9aa1ab] dark:text-neutral-400')
+        )}
+      />
+      <span
+        className={cn(
+          'text-[10px] leading-none tracking-wide',
+          active ? 'font-medium text-[#8b5cf6] dark:text-[#c0a6ff]' : onDark ? 'text-white/60' : 'text-[#9aa1ab] dark:text-neutral-400'
+        )}
+      >
+        {label}
+      </span>
     </Link>
   );
 }

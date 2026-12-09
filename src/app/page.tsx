@@ -67,7 +67,6 @@ function HomeContent() {
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [input, setInput] = useState(urlQuery);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
-  const [activeCarouselCover, setActiveCarouselCover] = useState<string | null>(null);
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -257,42 +256,13 @@ function HomeContent() {
   useEffect(() => setVisibleCount(RESULT_PAGE_SIZE), [groups]);
 
   return (
-    <div className={cn('relative min-h-screen flex flex-col', !urlQuery && 'bg-white text-neutral-900 dark:bg-[#0b101a] dark:text-content')}>
-      {/* 首页顶部毛玻璃轮播图背景：浅色模式由上毛玻璃平滑过渡到纯白，深色模式过渡到深蓝黑 */}
-      {!urlQuery && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 h-[440px] sm:h-[540px] overflow-hidden z-0"
-        >
-          {activeCarouselCover ? (
-            <SmartImage
-              url={activeCarouselCover}
-              mode={imageProxyMode}
-              customProxy={customImageProxy}
-              alt=""
-              className="w-full h-full object-cover object-center scale-125 blur-2xl opacity-90 dark:opacity-95 transition-all duration-700"
-              loading="eager"
-            />
-          ) : (
-            <div className="w-full h-full bg-gradient-to-b from-sky-100 via-slate-100 to-white dark:from-slate-800 dark:via-slate-700 dark:to-[#0b101a]" />
-          )}
-          <div
-            className="absolute inset-0 dark:hidden"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(255,255,255,0.48) 0%, rgba(255,255,255,0.62) 38%, rgba(255,255,255,0.90) 78%, #ffffff 100%)',
-            }}
-          />
-          <div
-            className="hidden dark:block absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(8,14,28,0.52) 0%, rgba(8,14,28,0.34) 38%, rgba(11,16,26,0.84) 78%, #0b101a 100%)',
-            }}
-          />
-        </div>
+    <div
+      className={cn(
+        'relative min-h-screen flex flex-col',
+        !urlQuery &&
+          'bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content'
       )}
-
+    >
       <Header
         showSearch
         transparentHome={!urlQuery}
@@ -478,7 +448,6 @@ function HomeContent() {
           <RecommendSection
             filters={filters}
             scrolled={scrolled}
-            onActiveCoverChange={setActiveCarouselCover}
             onPick={(title) => {
               setInput(title);
               runSearch(title);

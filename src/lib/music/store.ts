@@ -1,0 +1,358 @@
+'use client';
+
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import type { Track } from './types';
+import { favoriteKey, trackKey } from './types';
+
+/**
+ * 全站音乐播放器状态。
+ *
+ * - 音频元素是模块级单例，切页面不会中断播放（听歌 → 短剧/我的 仍能继续听）；
+ * - 曲目播放前先解析直链：精选曲库条目按「歌名 + 歌手」现搜，失败时提示而不再空转；
+ * - 收藏、最近听过、音量、循环模式持久化到 localStorage。
+ */
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+interface MusicStore {
+  queue: Track[];
+  index: number;
+  current: Track | null;
+  playing: boolean;
+  loading: boolean;
+  trial: boolean;
+  error: string | null;
+  progress: number;
+  duration: number;
+  volume: number;
+  repeat: RepeatMode;
+  fullOpen: boolean;
+  playlistOpen: string | null;
+  favorites: string[];
+  recent: Track[];
+
+  play: (track: Track, queue?: Track[]) => void;
+  toggle: () => void;
+  next: (auto?: boolean) => void;
+  prev: () => void;
+  seek: (seconds: number) => void;
+  setVolume: (volume: number) => void;
+  cycleRepeat: () => void;
+  toggleFavorite: (track?: Track | null) => void;
+  isFavorite: (track?: Track | null) => boolean;
+  openFull: () => void;
+  closeFull: () => void;
+  openPlaylist: (id: string) => void;
+  closePlaylist: () => void;
+  clearError: () => void;
+  onEnded: () => void;
+}
+
+let audio: HTMLAudioElement | null = null;
+let resolveSeq = 0;
+
+function ensureAudio(): HTMLAudioElement | null {
+  if (typeof window === 'undefined') return null;
+  if (audio) return audio;
+  const el = new Audio();
+  el.preload = 'metadata';
+  el.volume = useMusicPlayer.getState().volume;
+  el.addEventListener('timeupdate', () => {
+    useMusicPlayer.setState({ progress: el.currentTime });
+  });
+  el.addEventListener('durationchange', () => {
+    if (Number.isFinite(el.duration) && el.duration > 0) {
+      useMusicPlayer.setState({ duration: el.duration });
+    }
+  });
+  el.addEventListener('playing', () => {
+    useMusicPlayer.setState({ playing: true, loading: false, error: null });
+  });
+  el.addEventListener('pause', () => {
+    useMusicPlayer.setState({ playing: false });
+  });
+  el.addEventListener('waiting', () => {
+    useMusicPlayer.setState({ loading: true });
+  });
+  el.addEventListener('error', () => {
+    if (!el.src) return;
+    useMusicPlayer.setState({ playing: false, loading: false, error: '音频加载失败，换一首试试' });
+  });
+  el.addEventListener('ended', () => useMusicPlayer.getState().onEnded());
+  audio = el;
+  return el;
+}
+
+function isSameTrack(a: Track, b: Track | null): boolean {
+  if (!b) return false;
+  return trackKey(a) === trackKey(b);
+}
+
+/** 通过服务端代理把「歌名 + 歌手」解析成可播放直链 */
+async function resolvePlayable(track: Track): Promise<{ track: Track; url: string; trial: boolean }> {
+  if (track.previewUrl) return { track, url: track.previewUrl, trial: true };
+
+  if (track.id) {
+    const res = await fetch(
+      `/api/music?type=url&source=${encodeURIComponent(track.source)}&id=${encodeURIComponent(track.id)}&br=320`
+    );
+    const data = (await res.json()) as { ok?: boolean; url?: string; trial?: boolean; error?: string };
+    if (data?.url) return { track, url: data.url, trial: Boolean(data.trial) };
+  }
+
+  const query = `${track.name} ${track.artist}`.trim();
+  const res = await fetch(`/api/music?type=search&source=netease&name=${encodeURIComponent(query)}&count=8`);
+  const data = (await res.json()) as {
+    ok?: boolean;
+    list?: Track[];
+    trial?: boolean;
+    error?: string;
+    source?: string;
+  };
+  const list = data?.list ?? [];
+  if (!list.length) throw new Error(data?.error || '音源暂不可用');
+
+  const normalized = (s: string) => s.replace(/[\s（(].*?[)）]/g, '').trim();
+  const hit =
+    list.find((t) => normalized(t.name) === normalized(track.name)) ??
+    list.find((t) => normalized(t.name).includes(normalized(track.name))) ??
+    list[0];
+
+  const merged: Track = { ...track, ...hit, duration: hit.duration || track.duration };
+  if (merged.previewUrl) return { track: merged, url: merged.previewUrl, trial: true };
+
+  const urlRes = await fetch(
+    `/api/music?type=url&source=${encodeURIComponent(merged.source)}&id=${encodeURIComponent(merged.id)}&br=320`
+  );
+  const urlData = (await urlRes.json()) as { ok?: boolean; url?: string; trial?: boolean; error?: string };
+  if (!urlData?.url) throw new Error(urlData?.error || '该曲目暂无可用音源');
+  return { track: merged, url: urlData.url, trial: Boolean(urlData.trial) };
+}
+
+async function loadAndPlay(track: Track) {
+  const el = ensureAudio();
+  if (!el) return;
+  const seq = ++resolveSeq;
+  useMusicPlayer.setState({
+    loading: true,
+    error: null,
+    progress: 0,
+    duration: track.duration ?? 0,
+    playing: false,
+  });
+  try {
+    const resolved = await resolvePlayable(track);
+    if (seq !== resolveSeq) return;
+
+    // 解析出的真实曲目信息回填队列，列表里也能显示封面/时长
+    useMusicPlayer.setState((state) => ({
+      current: resolved.track,
+      queue: state.queue.map((t) => (isSameTrack(t, track) ? resolved.track : t)),
+      trial: resolved.trial,
+      duration: resolved.track.duration ?? 0,
+    }));
+
+    el.src = resolved.url;
+    el.volume = useMusicPlayer.getState().volume;
+    // 兜底：某些环境（无音频输出、第三方地址被拦）里 play() 既不 resolve 也不 reject，
+    // 界面会一直停在「加载中」，这里到点后给出可操作的提示
+    const watchdog = setTimeout(() => {
+      if (seq === resolveSeq && useMusicPlayer.getState().loading) {
+        useMusicPlayer.setState({ loading: false, error: '音频加载较慢，请检查网络后重试' });
+      }
+    }, 12_000);
+    try {
+      await el.play();
+    } finally {
+      clearTimeout(watchdog);
+    }
+    if (seq !== resolveSeq) {
+      el.pause();
+      return;
+    }
+    useMusicPlayer.setState({ playing: true, loading: false });
+  } catch (err) {
+    if (seq !== resolveSeq) return;
+    const raw = err instanceof Error ? err.message : '';
+    const message = /interact|NotAllowedError/i.test(raw)
+      ? '点击播放按钮继续播放'
+      : /supported source|not supported|no supported/i.test(raw)
+        ? '当前音频格式不受支持'
+        : /音源|暂无可用|不可用/.test(raw)
+          ? raw
+          : '音频加载失败，换一首试试';
+    useMusicPlayer.setState({ loading: false, playing: false, error: message });
+  }
+}
+
+/** 持久化字段：只存用户资产（收藏/最近听过）与偏好，不存播放进度 */
+type PersistedMusic = Pick<MusicStore, 'volume' | 'repeat' | 'favorites' | 'recent'>;
+
+export const useMusicPlayer = create<MusicStore>()(
+  persist<MusicStore, [], [], PersistedMusic>(
+    (set, get) => ({
+      queue: [],
+      index: -1,
+      current: null,
+      playing: false,
+      loading: false,
+      trial: false,
+      error: null,
+      progress: 0,
+      duration: 0,
+      volume: 0.8,
+      repeat: 'all',
+      fullOpen: false,
+      playlistOpen: null,
+      favorites: [],
+      recent: [],
+
+      play: (track, queue) => {
+        const base = queue && queue.length ? queue : get().queue;
+        const inQueue = base.findIndex((t) => isSameTrack(t, track));
+        const list = inQueue >= 0 || base.length === 0 ? base : [...base, track];
+        const idx = inQueue >= 0 ? inQueue : Math.max(0, list.length - 1);
+        set((state) => ({
+          queue: list.length ? list : [track],
+          index: idx,
+          current: track,
+          error: null,
+          recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
+        }));
+        void loadAndPlay(track);
+      },
+
+      toggle: () => {
+        const el = ensureAudio();
+        const state = get();
+        if (!el) return;
+        if (!state.current) {
+          // 什么都没选：直接播最近听过或第一首推荐
+          const fallback = state.recent[0];
+          if (fallback) get().play(fallback, [fallback]);
+          return;
+        }
+        if (state.playing) {
+          el.pause();
+          set({ playing: false });
+          return;
+        }
+        if (el.src && el.src !== window.location.href) {
+          void el.play().then(
+            () => set({ playing: true, error: null }),
+            () => set({ error: '音频加载失败，换一首试试' })
+          );
+          return;
+        }
+        void loadAndPlay(state.current);
+      },
+
+      next: (auto = false) => {
+        const { queue, index, repeat } = get();
+        if (queue.length === 0) return;
+        const last = index >= queue.length - 1;
+        if (last && repeat === 'off' && auto) {
+          set({ playing: false, progress: 0 });
+          return;
+        }
+        const nextIndex = last ? 0 : index + 1;
+        const track = queue[nextIndex];
+        set((state) => ({
+          index: nextIndex,
+          current: track,
+          recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
+        }));
+        void loadAndPlay(track);
+      },
+
+      prev: () => {
+        const { queue, index, progress } = get();
+        if (queue.length === 0) return;
+        // 播放超过 3 秒先回到本曲开头（与主流播放器一致）
+        if (progress > 3) {
+          get().seek(0);
+          return;
+        }
+        const prevIndex = index <= 0 ? queue.length - 1 : index - 1;
+        const track = queue[prevIndex];
+        set({ index: prevIndex, current: track });
+        void loadAndPlay(track);
+      },
+
+      seek: (seconds) => {
+        const el = ensureAudio();
+        if (!el) return;
+        const target = Math.max(0, Math.min(seconds, el.duration || seconds));
+        try {
+          el.currentTime = target;
+          set({ progress: target });
+        } catch {
+          /* 元数据未就绪时忽略 */
+        }
+      },
+
+      setVolume: (volume) => {
+        const v = Math.max(0, Math.min(1, volume));
+        const el = ensureAudio();
+        if (el) el.volume = v;
+        set({ volume: v });
+      },
+
+      cycleRepeat: () =>
+        set((state) => ({
+          repeat: state.repeat === 'all' ? 'one' : state.repeat === 'one' ? 'off' : 'all',
+        })),
+
+      toggleFavorite: (track) => {
+        const target = track ?? get().current;
+        if (!target) return;
+        const key = favoriteKey(target);
+        set((state) => ({
+          favorites: state.favorites.includes(key)
+            ? state.favorites.filter((k) => k !== key)
+            : [key, ...state.favorites],
+        }));
+      },
+
+      isFavorite: (track) => {
+        const target = track ?? get().current;
+        if (!target) return false;
+        return get().favorites.includes(favoriteKey(target));
+      },
+
+      openFull: () => set({ fullOpen: true }),
+      closeFull: () => set({ fullOpen: false }),
+      openPlaylist: (id) => set({ playlistOpen: id }),
+      closePlaylist: () => set({ playlistOpen: null }),
+      clearError: () => set({ error: null }),
+
+      onEnded: () => {
+        const { repeat } = get();
+        if (repeat === 'one') {
+          get().seek(0);
+          const el = ensureAudio();
+          void el?.play();
+          return;
+        }
+        get().next(true);
+      },
+    }),
+    {
+      name: 'libretv-music-player',
+      skipHydration: true,
+      partialize: (state) => ({
+        volume: state.volume,
+        repeat: state.repeat,
+        favorites: state.favorites,
+        recent: state.recent,
+      }),
+    }
+  )
+);
+
+/** 在客户端挂载后恢复本地状态（收藏/最近听过/音量） */
+export function hydrateMusicPlayer(): void {
+  if (typeof window === 'undefined') return;
+  void useMusicPlayer.persist.rehydrate();
+}

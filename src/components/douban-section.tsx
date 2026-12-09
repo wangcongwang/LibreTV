@@ -208,6 +208,22 @@ function DoubanView({
     retry: false,
   });
 
+  // 首页「动漫综艺」横版卡片：单独拉动画 + 综艺，按热度交替合并
+  const animeQuery = useQuery({
+    queryKey: ['home-anime-variety', filterYearRange],
+    enabled: type === 'home',
+    staleTime: 5 * 60_000,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const base = { country: '', yearRange: filterYearRange, genre: '', sort: 'T' };
+      const [anime, variety] = await Promise.all([
+        api.douban('tv', '动画', 0, 10, signal, base),
+        api.douban('tv', '综艺', 0, 10, signal, base),
+      ]);
+      return { items: interleaveDoubanItems(anime.items, variety.items, 10) };
+    },
+  });
+
   const query = useInfiniteQuery({
     queryKey: [
       'douban-scroll',
@@ -269,7 +285,7 @@ function DoubanView({
 
   useEffect(() => {
     const target = loadMoreRef.current;
-    if (!target || !hasNextPage || isFetching || isFetchNextPageError || typeof IntersectionObserver === 'undefined') return;
+    if (type === 'home' || !target || !hasNextPage || isFetching || isFetchNextPageError || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver((entries) => {
       if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage({ cancelRefetch: false });
     }, { rootMargin: '600px 0px' });
@@ -348,15 +364,15 @@ function DoubanView({
         <div
           className={cn(
             'sticky z-30 transition-colors duration-200',
-            scrolled ? 'bg-white/95 dark:bg-[#0d1526]/95 backdrop-blur-md' : 'bg-transparent',
+            scrolled ? 'bg-white/80 dark:bg-[#0d1526]/90 backdrop-blur-md' : 'bg-transparent',
             isTv
               ? 'top-[63px] -mx-8 px-8 py-2 mb-3'
-              : 'top-[47px] sm:top-[55px] pt-[1px] -mx-3 px-3 sm:-mx-4 sm:px-4 pb-2 mb-2.5'
+              : 'top-[52px] sm:top-[55px] pt-[1px] -mx-3 px-3 sm:-mx-4 sm:px-4 pb-1.5 mb-2'
           )}
         >
-          <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'grid grid-cols-6 items-baseline sm:inline-flex sm:gap-2')}>
+          <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'grid grid-cols-6 items-center sm:inline-flex sm:gap-2')}>
             <TypeButton active={type === 'home'} isTv={isTv} onClick={() => switchType('home')}>
-              首页
+              推荐
             </TypeButton>
             <TypeButton active={type === 'movie'} isTv={isTv} onClick={() => switchType('movie')}>
               电影
@@ -398,7 +414,9 @@ function DoubanView({
                   className={cn(
                     'shrink-0 rounded-full font-medium transition-colors',
                     isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                    c.id === activeId ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                    c.id === activeId
+                      ? 'bg-[#8b6bff] text-white shadow-[0_4px_12px_rgba(139,107,255,0.32)]'
+                      : 'bg-white/70 text-neutral-600 hover:text-neutral-900 dark:bg-white/10 dark:text-white/70'
                   )}
                   onClick={() => selectCategory(c)}
                 >
@@ -414,7 +432,9 @@ function DoubanView({
                   className={cn(
                     'shrink-0 rounded-full font-medium transition-colors',
                     isTv ? 'px-4 py-2 text-sm' : 'px-3 py-1.5 text-xs',
-                    t === tag ? 'bg-accent text-on-accent' : 'text-muted hover:text-content'
+                    t === tag
+                      ? 'bg-[#8b6bff] text-white shadow-[0_4px_12px_rgba(139,107,255,0.32)]'
+                      : 'bg-white/70 text-neutral-600 hover:text-neutral-900 dark:bg-white/10 dark:text-white/70'
                   )}
                   onClick={() => setTag(t)}
                 >
@@ -426,43 +446,54 @@ function DoubanView({
         </div>
       )}
 
-      {query.isError && items.length === 0 ? (
-        <div className="text-center text-sm text-faint py-8">
-          <p>推荐内容加载失败</p>
-          <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>重试</button>
-        </div>
-      ) : query.isLoading ? (
-        <GridSkeleton />
-      ) : items.length === 0 ? (
-        <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>
+      {type === 'home' && !custom ? (
+        <HomeFeed
+          items={items}
+          animeItems={animeQuery.data?.items ?? []}
+          loading={query.isLoading}
+          onPick={onPick}
+        />
       ) : (
-        <div
-          data-recommendation-grid
-          className={cn(
-            'grid',
-            isTv ? 'grid-cols-5 lg:grid-cols-6 gap-4' : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-3 gap-y-4 sm:gap-3'
-          )}
-        >
-          {items.map((item) => (
-            <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
-          ))}
-        </div>
-      )}
-      {items.length > 0 && (
-        <div ref={loadMoreRef} data-recommendation-more className="flex justify-center text-sm text-muted py-6">
-          {query.isFetchingNextPage ? (
-            <ColorfulLoader size="md" label="正在加载更多推荐..." />
-          ) : query.isFetchNextPageError ? (
-            <div role="status">
-              <p>加载更多失败，已加载内容仍可浏览</p>
-              <button className="btn-ghost btn-sm mt-2" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>重试加载更多</button>
+        <>
+          {query.isError && items.length === 0 ? (
+            <div className="text-center text-sm text-faint py-8">
+              <p>推荐内容加载失败</p>
+              <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>重试</button>
             </div>
-          ) : query.hasNextPage ? (
-            <button className="btn-ghost btn-sm" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>加载更多</button>
+          ) : query.isLoading ? (
+            <GridSkeleton />
+          ) : items.length === 0 ? (
+            <p className="text-center text-sm text-faint py-8">该分类暂无推荐内容</p>
           ) : (
-            <p role="status">已显示全部 {items.length} 部推荐</p>
+            <div
+              data-recommendation-grid
+              className={cn(
+                'grid',
+                isTv ? 'grid-cols-5 lg:grid-cols-6 gap-4' : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-3 gap-y-4 sm:gap-3'
+              )}
+            >
+              {items.map((item) => (
+                <DoubanCard key={item.id} item={item} onClick={() => onPick(item.title)} />
+              ))}
+            </div>
           )}
-        </div>
+          {items.length > 0 && (
+            <div ref={loadMoreRef} data-recommendation-more className="flex justify-center text-sm text-muted py-6">
+              {query.isFetchingNextPage ? (
+                <ColorfulLoader size="md" label="正在加载更多推荐..." />
+              ) : query.isFetchNextPageError ? (
+                <div role="status">
+                  <p>加载更多失败，已加载内容仍可浏览</p>
+                  <button className="btn-ghost btn-sm mt-2" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>重试加载更多</button>
+                </div>
+              ) : query.hasNextPage ? (
+                <button className="btn-ghost btn-sm" onClick={() => void query.fetchNextPage({ cancelRefetch: false })}>加载更多</button>
+              ) : (
+                <p role="status">已显示全部 {items.length} 部推荐</p>
+              )}
+            </div>
+          )}
+        </>
       )}
     </section>
   );
@@ -477,13 +508,12 @@ function toHighResCover(url?: string): string | undefined {
   );
 }
 
-/** 当前分类热播剧轮播图：圆角矩形、2:1 宽高比（高度为宽度的一半）、高清满幅裁切 */
+/** 当前分类热播剧轮播图：横向吸附滑动，右侧露出下一张的一角（对应设计稿的 peek 效果） */
 function CategoryCarousel({
   items,
   loading,
   categoryLabel,
   onPick,
-  onActiveCoverChange,
 }: {
   items: DoubanItem[];
   loading: boolean;
@@ -496,10 +526,26 @@ function CategoryCarousel({
   const customImageProxy = useAppStore((s) => s.customImageProxy);
   const [index, setIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const railRef = useRef<HTMLDivElement>(null);
   const touchStartX = useRef<number | null>(null);
+
+  const step = () => {
+    const rail = railRef.current;
+    const first = rail?.children[0] as HTMLElement | undefined;
+    return first ? first.offsetWidth + 12 : 0;
+  };
+
+  const scrollToIndex = (i: number, smooth = true) => {
+    const rail = railRef.current;
+    const s = step();
+    if (!rail || !s) return;
+    rail.scrollTo({ left: i * s, behavior: smooth ? 'smooth' : 'auto' });
+  };
 
   useEffect(() => {
     setIndex(0);
+    scrollToIndex(0, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoryLabel, items.length]);
 
   useEffect(() => {
@@ -510,141 +556,121 @@ function CategoryCarousel({
     return () => clearInterval(timer);
   }, [paused, items.length]);
 
-  const safeIdx = items.length > 0 ? index % items.length : 0;
-  const active = items[safeIdx];
-  const highResCover = active ? toHighResCover(active.cover) : undefined;
-
   useEffect(() => {
-    onActiveCoverChange?.(highResCover ?? null);
-  }, [highResCover, onActiveCoverChange]);
+    scrollToIndex(index);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
 
   if (loading && items.length === 0) {
-    return <div className="mb-3 w-full aspect-[2/1] rounded-2xl bg-black/15 animate-pulse" />;
+    return <div className="mb-4 w-full aspect-[1.9/1] rounded-[22px] bg-black/10 animate-pulse" />;
   }
-  if (items.length === 0 || !active) return null;
-
-  const prev = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIndex((i) => (i - 1 + items.length) % items.length);
-  };
-  const next = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setIndex((i) => (i + 1) % items.length);
-  };
+  if (items.length === 0) return null;
 
   return (
-    <div
-      className="relative mb-3 w-full aspect-[2/1] rounded-2xl overflow-hidden border border-white/20 bg-slate-950 select-none cursor-pointer group shadow-lg"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
-      onTouchStart={(e) => {
-        setPaused(true);
-        touchStartX.current = e.touches[0]?.clientX ?? null;
-      }}
-      onTouchEnd={(e) => {
-        setPaused(false);
-        const start = touchStartX.current;
-        const end = e.changedTouches[0]?.clientX;
-        touchStartX.current = null;
-        if (start != null && end != null && Math.abs(end - start) > 36) {
-          if (end < start) setIndex((i) => (i + 1) % items.length);
-          else setIndex((i) => (i - 1 + items.length) % items.length);
-        }
-      }}
-      onClick={() => onPick(active.title)}
-      role="region"
-      aria-label={`${categoryLabel}热播推荐轮播`}
-    >
-      {/* 高清主海报：完整填满圆角矩形，偏中上部裁切保留人物与主视觉 */}
-      {highResCover && (
-        <SmartImage
-          key={`poster-${active.id}`}
-          url={highResCover}
-          mode={imageProxyMode}
-          customProxy={customImageProxy}
-          alt={active.title}
-          className="absolute inset-0 w-full h-full object-cover object-[50%_22%] transition-transform duration-700 group-hover:scale-[1.03]"
-          loading="eager"
-        />
-      )}
-      {/* 预加载下一张，避免自动轮播切换瞬间露出黑色底 */}
-      {items.length > 1 &&
-        (() => {
-          const nextItem = items[(safeIdx + 1) % items.length];
-          const nextCover = nextItem ? toHighResCover(nextItem.cover) : undefined;
-          if (!nextCover || nextCover === highResCover) return null;
-          return (
-            <SmartImage
-              key={`preload-${nextItem.id}`}
-              url={nextCover}
-              mode={imageProxyMode}
-              customProxy={customImageProxy}
-              alt=""
-              className="absolute inset-0 w-full h-full object-cover object-[50%_22%] opacity-0 pointer-events-none"
-              loading="eager"
-            />
-          );
-        })()}
+    <div className="relative mb-4 select-none">
       <div
-        aria-hidden
-        className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent"
-      />
-
-      {/* 底部信息叠加层：剧集名称 + 星级评分紧随其后（无蓝色标签与立即前往按钮） */}
-      <div className="relative z-10 h-full flex flex-col justify-end p-4 sm:p-5 md:p-6">
-        <div className="flex items-baseline gap-2.5 flex-wrap pr-12">
-          <h3 className="text-xl sm:text-2xl md:text-3xl font-bold text-white line-clamp-1 leading-tight drop-shadow">
-            {active.title}
-          </h3>
-          {active.rating && (
-            <span className="shrink-0 inline-flex items-center gap-0.5 text-amber-300 text-sm sm:text-base font-semibold drop-shadow">
-              ★ {active.rating}
-            </span>
-          )}
-        </div>
+        ref={railRef}
+        className="flex snap-x snap-mandatory gap-3 overflow-x-auto pb-1 no-scrollbar"
+        onMouseEnter={() => setPaused(true)}
+        onMouseLeave={() => setPaused(false)}
+        onTouchStart={(e) => {
+          setPaused(true);
+          touchStartX.current = e.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={() => {
+          setPaused(false);
+          touchStartX.current = null;
+        }}
+        onScroll={() => {
+          const rail = railRef.current;
+          const s = step();
+          if (!rail || !s) return;
+          const near = Math.round(rail.scrollLeft / s);
+          if (near !== index && near >= 0 && near < items.length) setIndex(near);
+        }}
+      >
+        {items.map((item, i) => {
+          const cover = toHighResCover(item.cover);
+          return (
+            <div
+              key={item.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => onPick(item.title)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onPick(item.title);
+                }
+              }}
+              className="relative aspect-[1.85/1] w-full shrink-0 snap-start sm:aspect-[2.7/1] cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
+            >
+              {cover && (
+                <SmartImage
+                  url={cover}
+                  mode={imageProxyMode}
+                  customProxy={customImageProxy}
+                  alt={item.title}
+                  className="absolute inset-0 h-full w-full object-cover object-[50%_24%]"
+                  loading={i === 0 ? 'eager' : 'lazy'}
+                />
+              )}
+              <div
+                aria-hidden
+                className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.08)_0%,rgba(0,0,0,0)_32%,rgba(0,0,0,0.62)_72%,rgba(0,0,0,0.88)_100%)]"
+              />
+              <div
+                aria-hidden
+                className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.68)_0%,rgba(0,0,0,0.24)_46%,rgba(0,0,0,0)_74%)]"
+              />
+              <div className="absolute inset-x-0 bottom-0 p-4 pr-16">
+                <p className="text-[15px] font-bold leading-[1.25] text-white drop-shadow">
+                  {categoryLabel === '综合热播' ? (
+                    <>
+                      热门院线
+                      <br />
+                      独家首播
+                    </>
+                  ) : (
+                    <>
+                      {categoryLabel}热播
+                      <br />
+                      精选推荐
+                    </>
+                  )}
+                </p>
+                <div className="mt-1.5 flex items-baseline gap-2">
+                  <h3 className="line-clamp-1 text-[21px] font-bold leading-tight text-white drop-shadow">
+                    {item.title}
+                  </h3>
+                  {item.rating && item.rating !== '0' && (
+                    <span className="shrink-0 text-[13px] font-semibold text-[#ffc94d]">★ {item.rating}</span>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* 左右切换箭头（桌面/TV 悬停显示） */}
       {items.length > 1 && (
-        <>
-          <button
-            type="button"
-            onClick={prev}
-            aria-label="上一张"
-            className="hidden sm:flex items-center justify-center absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 text-white/90 hover:bg-black/75 opacity-0 group-hover:opacity-100 transition-opacity"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            onClick={next}
-            aria-label="下一张"
-            className="hidden sm:flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 text-white/90 hover:bg-black/75 opacity-0 group-hover:opacity-100 transition-opacity"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-          <div
-            className="absolute bottom-2 right-3 sm:right-5 z-20 flex items-center gap-1.5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {items.map((it, i) => (
-              <button
-                key={it.id}
-                type="button"
-                aria-label={`切换到第 ${i + 1} 张：${it.title}`}
-                onClick={() => setIndex(i)}
-                className={cn(
-                  'h-1.5 rounded-full transition-all',
-                  i === safeIdx ? 'w-4 bg-accent' : 'w-1.5 bg-white/40 hover:bg-white/70'
-                )}
-              />
-            ))}
-          </div>
-        </>
+        <div className="absolute bottom-3 right-4 z-10 flex items-center gap-1.5">
+          {items.slice(0, 8).map((it, i) => (
+            <button
+              key={it.id}
+              type="button"
+              aria-label={`切换到第 ${i + 1} 张：${it.title}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIndex(i);
+              }}
+              className={cn(
+                'h-1.5 rounded-full transition-all',
+                i === index % 8 ? 'w-4 bg-white' : 'w-1.5 bg-white/40'
+              )}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -766,6 +792,221 @@ function ChipButton({ active, onClick, children }: { active: boolean; onClick: (
   );
 }
 
+/** 首页推荐：热门推荐 / 动漫综艺 / 热播精选 三行横向卡片（对应设计稿的首页布局） */
+function HomeFeed({
+  items,
+  animeItems,
+  loading,
+  onPick,
+}: {
+  items: DoubanItem[];
+  animeItems: DoubanItem[];
+  loading: boolean;
+  onPick: (title: string) => void;
+}) {
+  const [openRow, setOpenRow] = useState<'hot' | 'anime' | 'picks' | null>(null);
+
+  if (loading && items.length === 0) {
+    return (
+      <div className="space-y-6">
+        {[0, 1].map((row) => (
+          <div key={row} className="space-y-3">
+            <div className="h-4 w-20 rounded bg-black/10 dark:bg-white/10" />
+            <div className="flex gap-3">
+              {[0, 1, 2, 3].map((i) => (
+                <div key={i} className="aspect-[2/3] w-[96px] shrink-0 rounded-xl bg-black/5 dark:bg-white/10 animate-pulse" />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  const hot = items.slice(0, 12);
+  const picks = items.slice(12, 24);
+  if (hot.length === 0) return <p className="py-8 text-center text-sm text-faint">该分类暂无推荐内容</p>;
+
+  return (
+    <div className="space-y-6">
+      <FeedRow
+        title="热门推荐"
+        expanded={openRow === 'hot'}
+        onToggle={() => setOpenRow((v) => (v === 'hot' ? null : 'hot'))}
+      >
+        <PosterRail items={hot} onPick={onPick} expanded={openRow === 'hot'} />
+      </FeedRow>
+
+      {(animeItems.length > 0 || loading) && (
+        <FeedRow
+          title="动漫综艺"
+          expanded={openRow === 'anime'}
+          onToggle={() => setOpenRow((v) => (v === 'anime' ? null : 'anime'))}
+        >
+          <LandscapeRail items={animeItems} onPick={onPick} expanded={openRow === 'anime'} />
+        </FeedRow>
+      )}
+
+      {picks.length > 0 && (
+        <FeedRow
+          title="热播精选"
+          expanded={openRow === 'picks'}
+          onToggle={() => setOpenRow((v) => (v === 'picks' ? null : 'picks'))}
+        >
+          <PosterRail items={picks} onPick={onPick} expanded={openRow === 'picks'} />
+        </FeedRow>
+      )}
+    </div>
+  );
+}
+
+function FeedRow({
+  title,
+  expanded,
+  onToggle,
+  children,
+}: {
+  title: string;
+  expanded: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <section>
+      <div className="mb-2.5 flex items-center justify-between">
+        <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900 dark:text-white">{title}</h2>
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex items-center gap-0.5 text-[11px] text-neutral-400 active:opacity-60"
+        >
+          {expanded ? '收起' : '查看更多'}
+          <svg className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+            <path strokeLinecap="round" strokeLinejoin="round" d={expanded ? 'M18 15l-6-6-6 6' : 'M9 5l7 7-7 7'} />
+          </svg>
+        </button>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** 竖版海报卡：封面 + 右下角评分（无图时显示片名兜底） */
+function PosterTile({ item, onClick }: { item: DoubanItem; onClick: () => void }) {
+  const mode = useAppStore((s) => s.imageProxyMode);
+  const customProxy = useAppStore((s) => s.customImageProxy);
+  const [failed, setFailed] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={item.title}
+      title={item.title}
+      className="group w-full text-left active:scale-[0.97]"
+    >
+      <div className="relative aspect-[3/4] overflow-hidden rounded-[12px] bg-[linear-gradient(150deg,#efe8ff,#ffe3ee)] shadow-[0_6px_16px_rgba(60,40,110,0.10)]">
+        {item.cover && !failed ? (
+          <SmartImage
+            url={item.cover}
+            mode={mode}
+            customProxy={customProxy}
+            alt={item.title}
+            className="h-full w-full object-cover"
+            onExhausted={() => setFailed(true)}
+          />
+        ) : (
+          <span className="flex h-full w-full items-center justify-center p-2 text-center text-[13px] font-semibold text-[#7c5cff]">
+            {item.title}
+          </span>
+        )}
+        {item.rating && item.rating !== '0' && (
+          <span className="absolute bottom-1.5 right-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-[#ffc94d] backdrop-blur-sm">
+            ★ {item.rating}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+/** 横版综艺/动漫卡：16:10 + 底部居中白色胶囊标题 */
+function LandscapeTile({ item, onClick }: { item: DoubanItem; onClick: () => void }) {
+  const mode = useAppStore((s) => s.imageProxyMode);
+  const customProxy = useAppStore((s) => s.customImageProxy);
+  return (
+    <button type="button" onClick={onClick} className="group w-full text-left active:scale-[0.98]">
+      <div className="relative aspect-[16/10] overflow-hidden rounded-[14px] bg-slate-900 shadow-[0_6px_18px_rgba(60,40,110,0.14)]">
+        {item.cover && (
+          <SmartImage
+            url={item.cover}
+            mode={mode}
+            customProxy={customProxy}
+            alt={item.title}
+            className="h-full w-full object-cover"
+          />
+        )}
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_45%,rgba(0,0,0,0.45)_100%)]" />
+        <span className="absolute bottom-2 left-2 right-2 flex justify-center">
+          <span className="max-w-full truncate rounded-md bg-white/92 px-2 py-0.5 text-[11px] font-semibold text-neutral-900 shadow-sm backdrop-blur-sm dark:bg-black/75 dark:text-white">
+            {item.title}
+          </span>
+        </span>
+      </div>
+    </button>
+  );
+}
+
+function PosterRail({ items, onPick, expanded }: { items: DoubanItem[]; onPick: (t: string) => void; expanded: boolean }) {
+  if (expanded) {
+    return (
+      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-6">
+        {items.map((item) => (
+          <PosterTile key={item.id} item={item} onClick={() => onPick(item.title)} />
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="-mx-3 flex gap-2.5 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:px-0">
+      {items.map((item) => (
+        <div key={item.id} className="w-[104px] shrink-0 sm:w-[126px]">
+          <PosterTile item={item} onClick={() => onPick(item.title)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LandscapeRail({ items, onPick, expanded }: { items: DoubanItem[]; onPick: (t: string) => void; expanded: boolean }) {
+  if (items.length === 0) {
+    return (
+      <div className="flex gap-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="aspect-video w-[144px] shrink-0 rounded-[14px] bg-black/5 dark:bg-white/10 animate-pulse" />
+        ))}
+      </div>
+    );
+  }
+  if (expanded) {
+    return (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {items.map((item) => (
+          <LandscapeTile key={item.id} item={item} onClick={() => onPick(item.title)} />
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:px-0">
+      {items.map((item) => (
+        <div key={item.id} className="w-[144px] shrink-0 sm:w-[176px]">
+          <LandscapeTile item={item} onClick={() => onPick(item.title)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function TypeButton({
   active,
   isTv,
@@ -780,20 +1021,26 @@ function TypeButton({
   return (
     <button
       className={cn(
-        'transition-all duration-150 text-center bg-transparent border-0',
-        isTv ? 'px-4 py-1.5' : 'py-1.5 sm:px-3',
+        'relative transition-colors duration-150 text-center bg-transparent border-0',
+        isTv ? 'px-4 py-1.5' : 'py-2 sm:px-3',
         active
           ? isTv
             ? 'text-xl font-bold text-neutral-900 dark:text-white'
-            : 'text-lg sm:text-xl font-bold text-neutral-900 dark:text-white'
+            : 'text-[14px] font-semibold text-neutral-900 dark:text-white'
           : isTv
             ? 'text-base font-medium text-neutral-900/60 hover:text-neutral-900 dark:text-white/70 dark:hover:text-white'
-            : 'text-sm sm:text-base font-medium text-neutral-900/60 hover:text-neutral-900 dark:text-white/70 dark:hover:text-white'
+            : 'text-[14px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-white/60 dark:hover:text-white'
       )}
       onClick={onClick}
       aria-pressed={active}
     >
       {children}
+      {active && !isTv && (
+        <span
+          aria-hidden
+          className="absolute -bottom-0.5 left-1/2 h-[3px] w-4 -translate-x-1/2 rounded-full bg-[linear-gradient(90deg,#b18cff,#ff6ba8)]"
+        />
+      )}
     </button>
   );
 }
