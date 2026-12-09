@@ -37,6 +37,8 @@ interface HeaderProps {
   bottomNavOnly?: boolean;
   /** 顶栏只在桌面端出现（听歌/短剧/我的这类自带标题栏的页面用），手机端不占首屏高度 */
   desktopOnly?: boolean;
+  /** 隐藏手机端底部导航（设置这类二级页面用） */
+  hideBottomNav?: boolean;
 }
 
 /** 顶部导航：Logo + 搜索框（全端位于 title 栏）+ 右侧功能按钮；手机端底部 5 格 Tab 栏（首页/短剧/听歌/下载/我的） */
@@ -53,6 +55,7 @@ export function Header({
   scrolled = false,
   bottomNavOnly = false,
   desktopOnly = false,
+  hideBottomNav = false,
 }: HeaderProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -408,7 +411,7 @@ export function Header({
       )}
 
       {/* 手机 App 底部导航栏：首页 / 短剧 / 听歌（中央悬浮球）/ 下载 / 我的 */}
-      {!isTv && (
+      {!isTv && !hideBottomNav && (
         <nav
           aria-label="底部导航"
           className={cn(

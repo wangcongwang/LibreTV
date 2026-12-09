@@ -61,7 +61,7 @@ export interface DownloadTaskEntry {
   url: string;
   title: string;
   /** 输出格式 */
-  format: 'TS' | 'MP4';
+  format: 'TS' | 'MP4' | 'MP3';
   status: DownloadStatus;
   /**
    * 是否已确认落盘：FS Access 直写为 true；内存聚合只能「发起」浏览器下载、

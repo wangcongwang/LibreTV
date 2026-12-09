@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Header } from '@/components/header';
 import { Switch } from '@/components/settings-shared';
 import { ConfirmDialog } from '@/components/confirm-dialog';
@@ -27,6 +28,7 @@ interface VersionInfo {
 }
 
 export default function SettingsPage() {
+  const router = useRouter();
   const store = useAppStore();
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
@@ -118,10 +120,28 @@ export default function SettingsPage() {
         className="pointer-events-none absolute inset-x-0 top-0 h-[210px] sm:h-[250px] z-0 bg-gradient-to-b from-sky-100/80 via-indigo-50/40 to-transparent dark:from-[#0d1526]/95 dark:via-[#13203c]/60 dark:to-transparent"
       />
 
-      <Header showSearch transparentHome scrolled={scrolled} />
+      <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav transparentHome scrolled={scrolled} />
 
-      <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-24 sm:py-6 space-y-5">
-        <h1 className="text-xl font-bold text-neutral-900 dark:text-white">设置</h1>
+      {/* 手机端吸顶标题栏：只有标题和返回，不带搜索 */}
+      <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef4ff]/96 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:hidden dark:border-white/10 dark:bg-[#0d1526]/90">
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
+          <button
+            type="button"
+            onClick={() => router.back()}
+            aria-label="返回"
+            className="-ml-1 flex h-8 w-8 items-center justify-center rounded-full text-neutral-700 active:scale-95 dark:text-white"
+          >
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
+          <h1 className="text-[17px] font-semibold tracking-tight text-neutral-900 dark:text-white">设置</h1>
+          <span className="h-8 w-8" aria-hidden />
+        </div>
+      </header>
+
+      <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-10 sm:py-6 space-y-5">
+        <h1 className="hidden text-xl font-bold text-neutral-900 sm:block dark:text-white">设置</h1>
 
         {/* 分组 1：播放设置 */}
         <SettingsGroup title="播放设置">

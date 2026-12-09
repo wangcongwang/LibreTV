@@ -3,12 +3,13 @@
 import { useEffect, useState } from 'react';
 import { playlistById } from '@/lib/music/catalog';
 import { useMusicPlayer } from '@/lib/music/store';
+import { useUserPlaylists } from '@/lib/music/user-playlists';
 import { favoriteKey, formatDuration, trackKey } from '@/lib/music/types';
+import { SmartImage } from '@/components/smart-image';
 import { CoverArt } from './cover-art';
 import { cn } from '@/lib/utils';
 import {
   ChevronDownIcon,
-  DownloadIcon,
   HeartIcon,
   MoreIcon,
   PauseIcon,
@@ -31,7 +32,11 @@ export function PlaylistSheet() {
   const toggleFavorite = useMusicPlayer((s) => s.toggleFavorite);
 
   const [order, setOrder] = useState<string[] | null>(null);
-  const playlist = playlistId ? playlistById(playlistId) : undefined;
+  const userPlaylists = useUserPlaylists((s) => s.playlists);
+  // 精选歌单与「我创建的歌单」共用同一个浮层
+  const playlist = playlistId
+    ? playlistById(playlistId) ?? userPlaylists.find((p) => p.id === playlistId)
+    : undefined;
 
   useEffect(() => {
     if (!playlistId) return;
@@ -71,30 +76,36 @@ export function PlaylistSheet() {
             <ChevronDownIcon className="h-5 w-5 rotate-90" />
           </button>
           <h2 className="text-[15px] font-semibold text-neutral-900 dark:text-content">歌单详情</h2>
-          <button
-            type="button"
-            aria-label="收藏歌单"
-            onClick={() => toggleFavorite(tracks[0])}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-black/5 text-neutral-800 active:scale-95 dark:bg-white/10 dark:text-white"
-          >
-            <HeartIcon className="h-4 w-4" filled={Boolean(tracks[0] && favorites.includes(favoriteKey(tracks[0])))} />
-          </button>
+          <div className="h-9 w-9" aria-hidden />
         </div>
 
         {/* 歌单信息 */}
         <div className="px-4 pt-3">
           <div className="flex items-start gap-3.5">
             <div className="h-[92px] w-[92px] shrink-0 overflow-hidden rounded-2xl shadow-[0_10px_24px_rgba(70,50,120,0.22)]">
-              <CoverArt seed={playlist.id} motif={playlist.motif} className="h-full w-full" />
+              {playlist.tracks[0]?.cover ? (
+                <SmartImage
+                  url={playlist.tracks[0].cover}
+                  mode="direct"
+                  alt={playlist.name}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <CoverArt
+                  seed={playlist.tracks[0] ? playlist.tracks[0].album || playlist.tracks[0].name : playlist.id}
+                  motif={playlist.tracks[0] ? undefined : playlist.motif}
+                  className="h-full w-full"
+                />
+              )}
             </div>
             <div className="min-w-0 flex-1 pt-0.5">
               <h1 className="text-[17px] font-semibold leading-snug text-neutral-900 dark:text-content">{playlist.name}</h1>
               <p className="mt-1 text-[11px] text-neutral-500 dark:text-muted">
-                {playlist.tracks.length} 首 · 播放 {playlist.plays || '—'}
+                {playlist.tracks.length} 首 · 播放 {'plays' in playlist ? playlist.plays || '—' : '—'}
               </p>
               <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-neutral-500 dark:text-muted">
                 <span className="h-4 w-4 overflow-hidden rounded-full bg-gradient-to-br from-[#b18cff] to-[#ff6ba8]" />
-                {playlist.owner || '影小集音乐'}
+                {'owner' in playlist ? playlist.owner || '影小集音乐' : '我'}
               </p>
               {playlist.desc && (
                 <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-neutral-500 dark:text-muted">{playlist.desc}</p>
@@ -106,33 +117,37 @@ export function PlaylistSheet() {
           <div className="mt-4 flex items-center gap-2">
             <button
               type="button"
+              disabled={tracks.length === 0}
               onClick={() => (isCurrentList ? toggle() : play(tracks[0], tracks))}
-              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] text-[13px] font-medium text-white shadow-[0_8px_20px_rgba(139,107,255,0.32)] active:scale-[0.98]"
+              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] text-[13px] font-medium text-white shadow-[0_8px_20px_rgba(139,107,255,0.32)] active:scale-[0.98] disabled:opacity-45 disabled:shadow-none"
             >
               {isCurrentList && playing ? <PauseIcon className="h-4 w-4" /> : <PlayIcon className="h-4 w-4" />}
               {isCurrentList && playing ? '暂停播放' : `播放全部（${tracks.length}）`}
             </button>
             <button
               type="button"
+              disabled={tracks.length === 0}
               onClick={() => {
                 const shuffled = [...playlist.tracks].sort(() => Math.random() - 0.5);
                 setOrder(shuffled.map((t) => trackKey(t)));
                 play(shuffled[0], shuffled);
               }}
-              className="flex h-10 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-3.5 text-[12px] text-neutral-700 active:scale-[0.98] dark:border-line dark:bg-surface dark:text-content"
+              className="flex h-10 items-center justify-center gap-1.5 rounded-full border border-black/10 bg-white px-3.5 text-[12px] text-neutral-700 active:scale-[0.98] disabled:opacity-45 dark:border-line dark:bg-surface dark:text-content"
             >
               <ShuffleIcon className="h-4 w-4" />
               随机
             </button>
-            <button
-              type="button"
-              aria-label="下载歌单"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-black/10 bg-white text-neutral-600 active:scale-95 dark:border-line dark:bg-surface dark:text-content"
-            >
-              <DownloadIcon className="h-4 w-4" />
-            </button>
           </div>
         </div>
+
+        {tracks.length === 0 && (
+          <div className="mx-4 mt-6 rounded-2xl border border-dashed border-black/10 bg-white/70 px-5 py-8 text-center dark:border-line dark:bg-surface/70">
+            <p className="text-[13px] font-medium text-neutral-700 dark:text-content">这个歌单还是空的</p>
+            <p className="mt-1.5 text-[11.5px] leading-relaxed text-neutral-400">
+              去听歌页挑几首喜欢的歌，之后会支持直接加进自建歌单。
+            </p>
+          </div>
+        )}
 
         {/* 曲目列表 */}
         <ul className="mt-4 px-2">
@@ -156,7 +171,11 @@ export function PlaylistSheet() {
                       {active && playing ? '♪' : String(i + 1).padStart(2, '0')}
                     </span>
                     <span className="h-10 w-10 shrink-0 overflow-hidden rounded-lg">
-                      <CoverArt seed={track.album || track.name} className="h-full w-full" />
+                      {track.cover ? (
+                        <SmartImage url={track.cover} mode="direct" alt={track.name} className="h-full w-full object-cover" />
+                      ) : (
+                        <CoverArt seed={track.album || track.name} className="h-full w-full" />
+                      )}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className={cn('block truncate text-[13px]', active ? 'font-medium text-[#7c5cff]' : 'text-neutral-900 dark:text-content')}>

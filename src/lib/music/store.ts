@@ -30,6 +30,7 @@ interface MusicStore {
   fullOpen: boolean;
   playlistOpen: string | null;
   favorites: string[];
+  favoriteTracks: Track[];
   recent: Track[];
 
   play: (track: Track, queue?: Track[]) => void;
@@ -46,6 +47,8 @@ interface MusicStore {
   openPlaylist: (id: string) => void;
   closePlaylist: () => void;
   clearError: () => void;
+  removeRecent: (track: Track) => void;
+  clearRecent: () => void;
   stop: () => void;
   onEnded: () => void;
 }
@@ -91,7 +94,7 @@ function isSameTrack(a: Track, b: Track | null): boolean {
 }
 
 /** 通过服务端代理把「歌名 + 歌手」解析成可播放直链 */
-async function resolvePlayable(track: Track): Promise<{ track: Track; url: string; trial: boolean }> {
+export async function resolvePlayable(track: Track): Promise<{ track: Track; url: string; trial: boolean }> {
   if (track.previewUrl) return { track, url: track.previewUrl, trial: true };
 
   if (track.id) {
@@ -188,7 +191,7 @@ async function loadAndPlay(track: Track) {
 }
 
 /** 持久化字段：只存用户资产（收藏/最近听过）与偏好，不存播放进度 */
-type PersistedMusic = Pick<MusicStore, 'volume' | 'repeat' | 'favorites' | 'recent'>;
+type PersistedMusic = Pick<MusicStore, 'volume' | 'repeat' | 'favorites' | 'favoriteTracks' | 'recent'>;
 
 export const useMusicPlayer = create<MusicStore>()(
   persist<MusicStore, [], [], PersistedMusic>(
@@ -207,6 +210,7 @@ export const useMusicPlayer = create<MusicStore>()(
       fullOpen: false,
       playlistOpen: null,
       favorites: [],
+      favoriteTracks: [],
       recent: [],
 
       play: (track, queue) => {
@@ -309,11 +313,17 @@ export const useMusicPlayer = create<MusicStore>()(
         const target = track ?? get().current;
         if (!target) return;
         const key = favoriteKey(target);
-        set((state) => ({
-          favorites: state.favorites.includes(key)
-            ? state.favorites.filter((k) => k !== key)
-            : [key, ...state.favorites],
-        }));
+        set((state) => {
+          const exists = state.favorites.includes(key);
+          return {
+            favorites: exists
+              ? state.favorites.filter((k) => k !== key)
+              : [key, ...state.favorites],
+            favoriteTracks: exists
+              ? state.favoriteTracks.filter((t) => favoriteKey(t) !== key)
+              : [target, ...state.favoriteTracks.filter((t) => favoriteKey(t) !== key)],
+          };
+        });
       },
 
       isFavorite: (track) => {
@@ -327,6 +337,9 @@ export const useMusicPlayer = create<MusicStore>()(
       openPlaylist: (id) => set({ playlistOpen: id }),
       closePlaylist: () => set({ playlistOpen: null }),
       clearError: () => set({ error: null }),
+      removeRecent: (track) =>
+        set((state) => ({ recent: state.recent.filter((t) => !isSameTrack(t, track)) })),
+      clearRecent: () => set({ recent: [] }),
 
       stop: () => {
         resolveSeq += 1;
@@ -370,6 +383,7 @@ export const useMusicPlayer = create<MusicStore>()(
         volume: state.volume,
         repeat: state.repeat,
         favorites: state.favorites,
+        favoriteTracks: state.favoriteTracks,
         recent: state.recent,
       }),
     }

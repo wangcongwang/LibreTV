@@ -14,6 +14,7 @@ import {
   playlistById,
 } from '@/lib/music/catalog';
 import { useMusicPlayer } from '@/lib/music/store';
+import { useUserPlaylists } from '@/lib/music/user-playlists';
 import { favoriteKey, formatDuration, trackKey, type Track } from '@/lib/music/types';
 import { CoverArt } from './cover-art';
 import { SmartImage } from '@/components/smart-image';
@@ -68,7 +69,19 @@ export function MusicHome() {
   const [remoteError, setRemoteError] = useState('');
   const [history, setHistory] = useState<string[]>([]);
   const [category, setCategory] = useState(MUSIC_CATEGORIES[0].id);
+  const [scrolled, setScrolled] = useState(false);
+  const [searchExpanded, setSearchExpanded] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const y = window.scrollY;
+      setScrolled((prev) => (y > 40 ? true : y < 16 ? false : prev));
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   const play = useMusicPlayer((s) => s.play);
   const openPlaylist = useMusicPlayer((s) => s.openPlaylist);
@@ -77,9 +90,11 @@ export function MusicHome() {
   const toggle = useMusicPlayer((s) => s.toggle);
   const favorites = useMusicPlayer((s) => s.favorites);
   const toggleFavorite = useMusicPlayer((s) => s.toggleFavorite);
+  const myPlaylists = useUserPlaylists((s) => s.playlists);
 
   const q = query.trim();
   const searching = q.length > 0;
+  const showFullSearch = !scrolled || searchExpanded || searching || focused;
 
   // 搜索历史：本地保存最近 8 条，供聚焦搜索框时快速回填
   useEffect(() => {
@@ -235,48 +250,76 @@ export function MusicHome() {
     <div className="min-h-screen bg-[linear-gradient(180deg,#fdf4ec_0%,#fbf5fa_24%,#f9f7fd_56%,#ffffff_100%)] pb-52 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      {/* 顶部：标题 + 常驻搜索框（同短剧页）+ 分区 Tab / 搜索结果范围 */}
+      {/* 顶部：标题 + 可缩放搜索框（上滑缩放到右上角图标）+ 分区 Tab / 搜索结果范围 */}
       <header className="sticky top-0 z-30 bg-[#fdf5ef]/85 px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/85">
         <div className="mx-auto w-full max-w-3xl">
-          <h1 className="text-[22px] font-bold tracking-tight">听歌</h1>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-[22px] font-bold tracking-tight">听歌</h1>
+            <button
+              type="button"
+              aria-label="展开搜索"
+              onClick={() => {
+                setSearchExpanded(true);
+                requestAnimationFrame(() => searchRef.current?.focus());
+              }}
+              className={cn(
+                'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/5 bg-white/90 text-neutral-600 shadow-[0_2px_10px_rgba(60,40,110,0.08)] transition-all duration-300 ease-out active:scale-95 dark:border-line dark:bg-surface dark:text-content',
+                showFullSearch ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'
+              )}
+            >
+              <SearchIcon className="h-4 w-4" />
+            </button>
+          </div>
 
-          <form
-            className="relative mt-2.5 flex h-10 w-full items-center gap-2 rounded-full border border-black/5 bg-white pl-3.5 pr-2.5 shadow-[0_2px_12px_rgba(60,40,110,0.06)] dark:border-line dark:bg-surface"
-            onSubmit={(e) => {
-              e.preventDefault();
-              commitSearch(q);
-              searchRef.current?.blur();
-            }}
-          >
-            <SearchIcon className="h-4 w-4 shrink-0 text-neutral-400" />
-            <input
-              ref={searchRef}
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              placeholder="搜索歌曲、歌手、歌单..."
-              aria-label="搜索歌曲、歌手、歌单"
-              enterKeyHint="search"
-              className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-neutral-900 outline-none placeholder:text-neutral-400 [&::-webkit-search-cancel-button]:appearance-none dark:text-content"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="清空搜索"
-                onClick={() => {
-                  setQuery('');
-                  searchRef.current?.focus();
-                }}
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-black/[0.07] text-neutral-500 dark:bg-white/10 dark:text-white/70"
-              >
-                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
-                  <path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
-                </svg>
-              </button>
+          <div
+            className={cn(
+              'origin-top-right transition-all duration-300 ease-out',
+              showFullSearch
+                ? 'mt-2.5 max-h-12 scale-100 opacity-100'
+                : 'pointer-events-none mt-0 max-h-0 -translate-y-2 scale-90 overflow-hidden opacity-0'
             )}
-          </form>
+          >
+            <form
+              className="relative flex h-10 w-full items-center gap-2 rounded-full border border-black/5 bg-white pl-3.5 pr-2.5 shadow-[0_2px_12px_rgba(60,40,110,0.06)] dark:border-line dark:bg-surface"
+              onSubmit={(e) => {
+                e.preventDefault();
+                commitSearch(q);
+                searchRef.current?.blur();
+              }}
+            >
+              <SearchIcon className="h-4 w-4 shrink-0 text-neutral-400" />
+              <input
+                ref={searchRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => {
+                  setFocused(false);
+                  if (!query.trim()) setSearchExpanded(false);
+                }}
+                placeholder="搜索歌曲、歌手、歌单..."
+                aria-label="搜索歌曲、歌手、歌单"
+                enterKeyHint="search"
+                className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-neutral-900 outline-none placeholder:text-neutral-400 [&::-webkit-search-cancel-button]:appearance-none dark:text-content"
+              />
+              {query && (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  onClick={() => {
+                    setQuery('');
+                    searchRef.current?.focus();
+                  }}
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-black/[0.07] text-neutral-500 dark:bg-white/10 dark:text-white/70"
+                >
+                  <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+                    <path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              )}
+            </form>
+          </div>
 
           {searching ? (
             <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
@@ -461,7 +504,27 @@ export function MusicHome() {
             </Section>
           </div>
         ) : tab === 'playlist' ? (
-          <div className="space-y-3">
+          <div className="space-y-4">
+            {myPlaylists.length > 0 && (
+              <Section title="我创建的歌单">
+                <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
+                  {myPlaylists.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => openPlaylist(p.id)}
+                      className="w-[108px] shrink-0 text-left active:scale-[0.98]"
+                    >
+                      <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
+                        <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
+                      </div>
+                      <p className="mt-1.5 truncate text-[12.5px] font-medium">{p.name}</p>
+                      <p className="mt-0.5 text-[10px] text-neutral-400">{p.tracks.length} 首 · 我创建</p>
+                    </button>
+                  ))}
+                </div>
+              </Section>
+            )}
             <div className="grid grid-cols-2 gap-3">
               {PLAYLISTS.map((p) => (
                 <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="text-left active:scale-[0.98]">
