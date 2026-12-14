@@ -176,6 +176,7 @@ export function CastPanel({
 
   const control = async (device: CastDevice, action: 'play' | 'pause' | 'stop') => {
     setBusyId(device.id);
+    const startPos = action === 'play' && !live ? (getPosition?.() ?? 0) : 0;
     setError('');
     setMessage('');
     const castUrl = toAbsoluteMediaUrl(mediaUrl);
@@ -223,6 +224,9 @@ export function CastPanel({
           watchPath,
           isNative: Boolean(bridge),
           mode: castMode,
+          startPosition: startPos,
+          startedAt: Date.now(),
+          paused: false,
         });
         getVideoPrefetcher().stop();
         getNextEpisodePrefetcher().stop();
@@ -421,11 +425,16 @@ export function CastPanel({
   );
 }
 
-/** 全局悬浮投屏状态条：点击可返回正在投屏的视频，右侧可一键停止 */
+/** 全局悬浮投屏状态条：点击可返回正在投屏的视频；展开可直接遥控（播放/暂停、±15s、音量） */
 export function GlobalCastBanner() {
   const activeCast = useCastSession((s) => s.activeCast);
   const setActiveCast = useCastSession((s) => s.setActiveCast);
   const [stopping, setStopping] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [volume, setVolume] = useState(50);
+  const [error, setError] = useState('');
+  const [, forceTick] = useState(0);
 
   // 切回前台时同步原生保活服务状态，若已在通知栏/锁屏停止投屏则自动清理状态条
   useEffect(() => {
@@ -444,7 +453,43 @@ export function GlobalCastBanner() {
     };
   }, [activeCast?.isNative, setActiveCast]);
 
+  // 展开遥控时按秒刷新本地推算的进度
+  useEffect(() => {
+    if (!expanded || !activeCast || activeCast.paused) return;
+    const timer = setInterval(() => forceTick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, [expanded, activeCast]);
+
+  // 音量滑杆渐停后下发
+  useEffect(() => {
+    if (!expanded || !activeCast || activeCast.isNative) return;
+    const timer = setTimeout(() => {
+      void postJson('/api/cast/control', {
+        deviceId: activeCast.deviceId,
+        action: 'volume',
+        volume,
+      }).catch(() => undefined);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [volume, expanded, activeCast]);
+
   if (!activeCast) return null;
+
+  const currentPosition = (() => {
+    const base = activeCast.startPosition ?? 0;
+    if (activeCast.paused || !activeCast.startedAt) return base;
+    return base + Math.max(0, (Date.now() - activeCast.startedAt) / 1000);
+  })();
+
+  const fmt = (sec: number) => {
+    const total = Math.max(0, Math.floor(sec));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const mm = String(m).padStart(2, '0');
+    const ss = String(s).padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  };
 
   const stop = async () => {
     setStopping(true);
@@ -463,26 +508,130 @@ export function GlobalCastBanner() {
     }
   };
 
+  const send = async (action: 'pause' | 'resume' | 'seek', position?: number) => {
+    setBusy(true);
+    setError('');
+    try {
+      await postJson('/api/cast/control', {
+        deviceId: activeCast.deviceId,
+        action,
+        position,
+      });
+      if (action === 'pause') {
+        setActiveCast({ ...activeCast, startPosition: currentPosition, startedAt: Date.now(), paused: true });
+      } else if (action === 'resume') {
+        setActiveCast({ ...activeCast, startPosition: currentPosition, startedAt: Date.now(), paused: false });
+      } else if (typeof position === 'number') {
+        setActiveCast({ ...activeCast, startPosition: position, startedAt: Date.now(), paused: activeCast.paused });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '遥控失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div className="fixed bottom-16 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-30 flex items-center gap-2.5 rounded-xl border border-line bg-surface-raised/95 backdrop-blur px-3 py-2 shadow-lg">
-      <Link href={activeCast.watchPath || '/'} className="flex min-w-0 flex-1 items-center gap-2.5">
-        <span className="inline-block w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
-        <div className="min-w-0 flex-1">
-          <p className="truncate text-xs font-medium text-content">正在投屏：{activeCast.title}</p>
-          <p className="truncate text-[10px] text-muted">
-            {activeCast.deviceName}
-            {activeCast.mode === 'proxy' ? ' · 后台中转保活中' : ' · 电视直连（熄屏不影响）'}
-          </p>
+    <div className="fixed bottom-16 sm:bottom-4 left-3 right-3 sm:left-auto sm:right-4 sm:max-w-sm z-30">
+      {expanded && !activeCast.isNative && (
+        <div className="mb-2 rounded-2xl border border-line bg-surface-raised/95 px-3 py-2.5 shadow-lg backdrop-blur">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[11px] text-muted">遥控 · {fmt(currentPosition)}</p>
+            <button type="button" className="text-[11px] text-muted" onClick={() => setExpanded(false)}>
+              收起
+            </button>
+          </div>
+          <div className="flex items-center justify-center gap-5">
+            <button
+              type="button"
+              aria-label="后退15秒"
+              disabled={busy}
+              onClick={() => void send('seek', Math.max(0, currentPosition - 15))}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-chip text-content active:scale-95 disabled:opacity-40"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                <path d="M11 5 5 11l6 6M19 5l-6 6 6 6" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              aria-label={activeCast.paused ? '继续播放' : '暂停'}
+              disabled={busy}
+              onClick={() => void send(activeCast.paused ? 'resume' : 'pause')}
+              className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-br from-[#8b6bff] to-[#ff6ba8] text-white shadow-[0_6px_16px_rgba(139,107,255,0.35)] active:scale-95 disabled:opacity-50"
+            >
+              {activeCast.paused ? (
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
+                  <path d="M8 5.5v13a1 1 0 0 0 1.53.85l10-6.5a1 1 0 0 0 0-1.7l-10-6.5A1 1 0 0 0 8 5.5Z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
+                  <rect x="6" y="5" width="4" height="14" rx="1.2" />
+                  <rect x="14" y="5" width="4" height="14" rx="1.2" />
+                </svg>
+              )}
+            </button>
+            <button
+              type="button"
+              aria-label="前进15秒"
+              disabled={busy}
+              onClick={() => void send('seek', currentPosition + 15)}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-chip text-content active:scale-95 disabled:opacity-40"
+            >
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
+                <path d="m13 5 6 6-6 6M5 5l6 6-6 6" />
+              </svg>
+            </button>
+          </div>
+          <div className="mt-2.5 flex items-center gap-2">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0 text-muted" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M4 9.5v5h3.5L13 19V5L7.5 9.5H4Z" />
+              <path strokeLinecap="round" d="M16.5 9a4.5 4.5 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11" />
+            </svg>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={volume}
+              onChange={(e) => setVolume(Number(e.target.value))}
+              aria-label="电视音量"
+              className="h-1.5 flex-1 accent-[#8b6bff]"
+            />
+            <span className="w-7 shrink-0 text-right text-[11px] tabular-nums text-muted">{volume}</span>
+          </div>
+          {error && <p className="mt-1.5 text-[11px] text-danger">{error}</p>}
         </div>
-      </Link>
-      <button
-        type="button"
-        className="btn-ghost btn-sm shrink-0 !text-xs"
-        disabled={stopping}
-        onClick={() => void stop()}
-      >
-        {stopping ? '停止中…' : '停止'}
-      </button>
+      )}
+
+      <div className="flex items-center gap-2.5 rounded-xl border border-line bg-surface-raised/95 backdrop-blur px-3 py-2 shadow-lg">
+        <Link href={activeCast.watchPath || '/'} className="flex min-w-0 flex-1 items-center gap-2.5">
+          <span className="inline-block w-2 h-2 rounded-full bg-accent animate-pulse shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-content">正在投屏：{activeCast.title}</p>
+            <p className="truncate text-[10px] text-muted">
+              {activeCast.deviceName}
+              {activeCast.mode === 'proxy' ? ' · 后台中转保活中' : ' · 电视直连（熄屏不影响）'}
+            </p>
+          </div>
+        </Link>
+        {!activeCast.isNative && (
+          <button
+            type="button"
+            className="btn-ghost btn-sm shrink-0 !text-xs"
+            onClick={() => setExpanded((v) => !v)}
+          >
+            遥控
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn-ghost btn-sm shrink-0 !text-xs"
+          disabled={stopping}
+          onClick={() => void stop()}
+        >
+          {stopping ? '停止中…' : '停止'}
+        </button>
+      </div>
     </div>
   );
 }

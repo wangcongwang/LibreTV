@@ -19,6 +19,8 @@ export interface CastDevice {
   /** AVTransport 控制地址 */
   controlUrl: string;
   serviceType: string;
+  /** RenderingControl 控制地址（音量遥控用，部分设备没有） */
+  volumeUrl?: string;
   host: string;
 }
 
@@ -63,6 +65,7 @@ export function getCastDevice(id: string): CastDevice | null {
     location: device.location,
     controlUrl: device.controlUrl,
     serviceType: device.serviceType,
+    volumeUrl: device.volumeUrl,
     host: device.host,
   };
 }
@@ -99,28 +102,35 @@ function xmlText(xml: string, tag: string): string | null {
 function parseRenderer(xml: string, location: string): Omit<CastDevice, 'id'> | null {
   const name = xmlText(xml, 'friendlyName') || '未知设备';
   const services = xml.match(/<service>[\s\S]*?<\/service>/gi) ?? [];
+  let transport: { controlUrl: string; serviceType: string } | null = null;
+  let volumeUrl: string | undefined;
   for (const service of services) {
     const type = xmlText(service, 'serviceType');
     const control = xmlText(service, 'controlURL');
-    if (!type || !/^urn:schemas-upnp-org:service:AVTransport:[12]$/i.test(type) || !control) {
+    if (!type || !control) continue;
+    let controlUrl: URL;
+    try {
+      controlUrl = new URL(control, location);
+    } catch {
       continue;
     }
-    try {
-      const controlUrl = new URL(control, location);
-      if (controlUrl.protocol !== 'http:' && controlUrl.protocol !== 'https:') return null;
-      const base = new URL(location);
-      return {
-        name: name.slice(0, 80),
-        location,
-        controlUrl: controlUrl.href,
-        serviceType: type,
-        host: base.hostname,
-      };
-    } catch {
-      return null;
+    if (controlUrl.protocol !== 'http:' && controlUrl.protocol !== 'https:') continue;
+    if (!transport && /^urn:schemas-upnp-org:service:AVTransport:[12]$/i.test(type)) {
+      transport = { controlUrl: controlUrl.href, serviceType: type };
+    } else if (!volumeUrl && /^urn:schemas-upnp-org:service:RenderingControl:[12]$/i.test(type)) {
+      volumeUrl = controlUrl.href;
     }
   }
-  return null;
+  if (!transport) return null;
+  const base = new URL(location);
+  return {
+    name: name.slice(0, 80),
+    location,
+    controlUrl: transport.controlUrl,
+    serviceType: transport.serviceType,
+    volumeUrl,
+    host: base.hostname,
+  };
 }
 
 async function describeDevice(location: string): Promise<Omit<CastDevice, 'id'> | null> {
@@ -194,7 +204,12 @@ function clock(seconds: number): string {
   return [h, m, s].map((n) => String(n).padStart(2, '0')).join(':');
 }
 
-async function soap(device: CastDevice, action: string, actionBody: string): Promise<void> {
+async function soapTo(
+  target: { controlUrl: string; serviceType: string },
+  action: string,
+  actionBody: string
+): Promise<void> {
+  const device = { controlUrl: target.controlUrl, serviceType: target.serviceType };
   const envelope = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
 <s:Body>${actionBody}</s:Body></s:Envelope>`;
@@ -226,6 +241,10 @@ async function soap(device: CastDevice, action: string, actionBody: string): Pro
       `设备拒绝 ${action} (HTTP ${res.status}${code ? `, code=${code}` : ''}${detail ? `, ${detail}` : ''}${snippet ? `, ${snippet}` : ''})`
     );
   }
+}
+
+async function soap(device: CastDevice, action: string, actionBody: string): Promise<void> {
+  return soapTo(device, action, actionBody);
 }
 
 export interface CastPlayOptions {
@@ -335,5 +354,40 @@ export async function castStop(device: CastDevice): Promise<void> {
     device,
     'Stop',
     `<u:Stop xmlns:u="${device.serviceType}"><InstanceID>0</InstanceID></u:Stop>`
+  );
+}
+
+/** 继续播放（不重新 SetAVTransportURI，电视停在原进度） */
+export async function castResume(device: CastDevice): Promise<void> {
+  await soap(
+    device,
+    'Play',
+    `<u:Play xmlns:u="${device.serviceType}"><InstanceID>0</InstanceID><Speed>1</Speed></u:Play>`
+  );
+}
+
+/** 跳转到指定秒数 */
+export async function castSeek(device: CastDevice, seconds: number): Promise<void> {
+  const target = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(target / 3600);
+  const m = Math.floor((target % 3600) / 60);
+  const sec = target % 60;
+  const clock = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  await soap(
+    device,
+    'Seek',
+    `<u:Seek xmlns:u="${device.serviceType}"><InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>${clock}</Target></u:Seek>`
+  );
+}
+
+/** 设置电视音量（0-100），设备没有 RenderingControl 时返回明确错误 */
+export async function castSetVolume(device: CastDevice, volume: number): Promise<void> {
+  if (!device.volumeUrl) throw new Error('该设备不支持音量遥控');
+  const value = Math.min(100, Math.max(0, Math.round(volume)));
+  const renderingType = 'urn:schemas-upnp-org:service:RenderingControl:1';
+  await soapTo(
+    { controlUrl: device.volumeUrl, serviceType: renderingType },
+    'SetVolume',
+    `<u:SetVolume xmlns:u="${renderingType}"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>${value}</DesiredVolume></u:SetVolume>`
   );
 }

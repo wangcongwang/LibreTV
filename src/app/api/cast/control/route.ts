@@ -6,10 +6,11 @@ export const dynamic = 'force-dynamic';
 
 interface CastControlBody {
   deviceId?: string;
-  action?: 'play' | 'pause' | 'stop';
+  action?: 'play' | 'pause' | 'resume' | 'seek' | 'volume' | 'stop';
   url?: string;
   title?: string;
   position?: number;
+  volume?: number;
 }
 
 export async function POST(req: Request) {
@@ -49,6 +50,21 @@ export async function POST(req: Request) {
       case 'pause':
         await dlna.castPause(device);
         break;
+      case 'resume':
+        await dlna.castResume(device);
+        break;
+      case 'seek': {
+        const position = Number(body.position);
+        if (!Number.isFinite(position) || position < 0) return jsonError('缺少跳转位置', 400);
+        await dlna.castSeek(device, position);
+        break;
+      }
+      case 'volume': {
+        const volume = Number(body.volume);
+        if (!Number.isFinite(volume)) return jsonError('缺少音量值', 400);
+        await dlna.castSetVolume(device, volume);
+        break;
+      }
       case 'stop':
         await dlna.castStop(device);
         break;

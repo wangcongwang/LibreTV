@@ -10,6 +10,7 @@ import { SmartImage } from '@/components/smart-image';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
 import { useTrackDownload } from './use-track-download';
+import { TrackActionSheet } from './track-action-sheet';
 import {
   ChevronDownIcon,
   DownloadIcon,
@@ -53,6 +54,7 @@ export function PlayerScreen() {
   const play = useMusicPlayer((s) => s.play);
 
   const [queueOpen, setQueueOpen] = useState(false);
+  const [actionOpen, setActionOpen] = useState(false);
   const [lyricOpen, setLyricOpen] = useState(false);
   const [lines, setLines] = useState<LyricLine[]>([]);
   const [lyricLoading, setLyricLoading] = useState(false);
@@ -330,6 +332,18 @@ export function PlayerScreen() {
             </button>
             <button
               type="button"
+              aria-label="加入歌单"
+              disabled={!current}
+              onClick={() => setActionOpen(true)}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-white/75 active:scale-95 disabled:opacity-40"
+            >
+              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+                <path d="M4 7h10M4 12h10M4 17h6" />
+                <path d="M18 10v8M14 14h8" />
+              </svg>
+            </button>
+            <button
+              type="button"
               aria-label="定时关闭"
               onClick={handleCycleSleep}
               className={cn('relative flex h-8 w-8 items-center justify-center rounded-full active:scale-95', sleepMinutes > 0 ? 'text-[#a78bfa]' : 'text-white/75')}
@@ -437,6 +451,9 @@ export function PlayerScreen() {
           </button>
         </div>
       </div>
+
+      {/* 加入歌单浮层 */}
+      <TrackActionSheet track={actionOpen ? current : null} onClose={() => setActionOpen(false)} />
 
       {/* 队列抽屉 */}
       {queueOpen && (
