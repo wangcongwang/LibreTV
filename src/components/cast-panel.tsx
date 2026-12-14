@@ -83,6 +83,17 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return data;
 }
 
+/** 电视只能接受绝对地址：把站内代理路径 / 协议相对地址补全 */
+function toAbsoluteMediaUrl(url: string): string {
+  const raw = url.trim();
+  if (!raw) return raw;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (typeof window === 'undefined') return raw;
+  if (raw.startsWith('//')) return `${window.location.protocol}${raw}`;
+  if (raw.startsWith('/')) return `${window.location.origin}${raw}`;
+  return raw;
+}
+
 // 缓存最近一次扫描到的局域网设备，二次打开投屏面板时秒出列表
 let cachedDevices: CastDevice[] = [];
 
@@ -167,6 +178,7 @@ export function CastPanel({
     setBusyId(device.id);
     setError('');
     setMessage('');
+    const castUrl = toAbsoluteMediaUrl(mediaUrl);
     try {
       const bridge = getNativeBridge();
       if (action === 'play' && activeCast && activeCast.deviceId !== device.id) {
@@ -184,7 +196,7 @@ export function CastPanel({
         const position = action === 'play' && !live ? (getPosition?.() ?? 0) : 0;
         const raw =
           action === 'play'
-            ? bridge.play(device.id, mediaUrl, title, position)
+            ? bridge.play(device.id, castUrl, title, position)
             : action === 'pause'
               ? bridge.pause(device.id)
               : bridge.stop(device.id);
@@ -195,7 +207,7 @@ export function CastPanel({
         await postJson('/api/cast/control', {
           deviceId: device.id,
           action,
-          url: action === 'play' ? mediaUrl : undefined,
+          url: action === 'play' ? castUrl : undefined,
           title: action === 'play' ? title : undefined,
           position: action === 'play' && !live ? (getPosition?.() ?? 0) : 0,
         });

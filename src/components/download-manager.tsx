@@ -63,8 +63,11 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   const [tasks, setTasks] = useState<DownloadTaskEntry[]>([]);
   const [capability, setCapability] = useState<'fs-access' | 'memory'>('memory');
   const [chunkCache, setChunkCache] = useState(true);
-  // 默认关闭经服务器中转下载，所有下载任务直连源站
-  const proxy = false;
+  // 经服务器中转下载：源站跨域/防盗链导致直连卡住时的兜底，偏好持久化
+  const [proxy, setProxy] = useState(false);
+  useEffect(() => {
+    setProxy(loadDownloadSettings().proxy);
+  }, []);
   const running = useRef(new Map<string, RunningHandle>());
   /**
    * 排队中、尚未移交给 runDownloadJob 的保存目标。按 taskId 分槽，避免并发入队时
@@ -491,6 +494,22 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   return (
     <Drawer open={isOpen} onClose={onClose} title="下载管理" width="max-w-lg">
       <div className="space-y-3">
+        <label className="flex items-center justify-between gap-3 rounded-xl bg-chip/60 px-3 py-2 text-xs text-muted">
+          <span className="min-w-0">
+            <span className="block font-medium text-content">服务器中转（兼容模式）</span>
+            <span className="block text-[11px] text-faint">直连一直不动或失败时打开：分片经本站转发，兼容防盗链与跨域源</span>
+          </span>
+          <input
+            type="checkbox"
+            className="h-4 w-4 shrink-0 accent-[var(--accent)]"
+            checked={proxy}
+            onChange={(e) => {
+              const next = saveDownloadSettings({ proxy: e.target.checked });
+              setProxy(next.proxy);
+              toast(next.proxy ? '已开启服务器中转，新任务生效' : '已关闭服务器中转，新任务直连源站', 'info');
+            }}
+          />
+        </label>
         {tasks.length === 0 && (
           <div className="py-10 text-center text-sm text-faint">
             暂无下载任务。在播放页点击「下载本集」开始。
@@ -505,7 +524,9 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
                   {t.format.toUpperCase()} · {entryLabel(t)}
                   {t.status === 'downloading'
                     ? t.unit === 'byte'
-                      ? ` · ${formatBytes(t.finished)}${t.total > 0 ? `/${formatBytes(t.total)}` : ''}`
+                      ? t.total > 0
+                        ? ` · ${formatBytes(t.finished)}/${formatBytes(t.total)}`
+                        : ` · 已获取 ${formatBytes(t.finished)}（总计未知，仍在接收）`
                       : t.total > 0
                         ? ` · ${t.finished}/${t.total} 分片`
                         : ''
@@ -566,14 +587,21 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
                   : '暂存内容已随页面刷新丢失，需要整集重新下载。'}
               </p>
             )}
-            {(t.status === 'downloading' || t.status === 'paused' || t.status === 'completed') && t.total > 0 && (
-              <div className="h-1.5 rounded-full bg-chip overflow-hidden">
-                <div
-                  className="h-full bg-accent transition-all"
-                  style={{ width: `${t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : 0}%` }}
-                />
-              </div>
-            )}
+            {(t.status === 'downloading' || t.status === 'paused' || t.status === 'completed') &&
+              (t.total > 0 ? (
+                <div className="h-1.5 rounded-full bg-chip overflow-hidden">
+                  <div
+                    className="h-full bg-accent transition-all"
+                    style={{ width: `${Math.min(100, Math.round((t.finished / t.total) * 100))}%` }}
+                  />
+                </div>
+              ) : (
+                t.status === 'downloading' && (
+                  <div className="h-1.5 rounded-full bg-chip overflow-hidden">
+                    <div className="h-full w-1/3 rounded-full bg-accent animate-pulse" />
+                  </div>
+                )
+              ))}
           </div>
         ))}
       </div>

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { guardRequest, jsonError } from '@/lib/api-guard';
-import { castPause, castPlay, castStop, getCastDevice } from '@/lib/dlna';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -25,7 +24,16 @@ export async function POST(req: Request) {
   }
 
   if (!body.deviceId) return jsonError('缺少设备 id', 400);
-  const device = getCastDevice(body.deviceId);
+
+  // 运行时动态加载：云端/边缘函数没有 node:dgram 时也能返回可读错误而不是 500
+  let dlna: typeof import('@/lib/dlna');
+  try {
+    dlna = await import('@/lib/dlna');
+  } catch {
+    return jsonError('当前运行环境不支持投屏（需部署在电视同一局域网），请改用 App 内投屏', 501);
+  }
+
+  const device = dlna.getCastDevice(body.deviceId);
   if (!device) return jsonError('设备已离线，请重新扫描', 410);
 
   try {
@@ -35,20 +43,22 @@ export async function POST(req: Request) {
           return jsonError('当前地址不是直链，无法投屏；请换用可直接访问的片源', 400);
         }
         const position = Number.isFinite(body.position) ? Math.max(0, Number(body.position)) : 0;
-        await castPlay(device, { url: body.url, title: body.title, position });
+        await dlna.castPlay(device, { url: body.url, title: body.title, position });
         break;
       }
       case 'pause':
-        await castPause(device);
+        await dlna.castPause(device);
         break;
       case 'stop':
-        await castStop(device);
+        await dlna.castStop(device);
         break;
       default:
         return jsonError('不支持的操作', 400);
     }
     return NextResponse.json({ success: true, device: device.name });
   } catch (err) {
-    return jsonError(err instanceof Error ? err.message : '投屏失败', 502);
+    const message = err instanceof Error ? err.message : '投屏失败';
+    // 设备拒绝时把设备返回的 HTTP 状态保留在文案里，前端直接展示，便于判断是格式不兼容还是地址不可达
+    return jsonError(message, 502);
   }
 }

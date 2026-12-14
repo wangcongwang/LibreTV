@@ -217,8 +217,13 @@ async function soap(device: CastDevice, action: string, actionBody: string): Pro
       text.match(/<faultstring>([\s\S]*?)<\/faultstring>/i)?.[1]?.trim() ||
       '';
     const code = text.match(/<errorCode>([\s\S]*?)<\/errorCode>/i)?.[1]?.trim() || '';
+    // 有些电视只回一个空 500，把响应里可读的文字截一小段带出来，便于判断原因
+    const snippet =
+      !code && !detail
+        ? text.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+        : '';
     throw new Error(
-      `设备拒绝 ${action} (HTTP ${res.status}${code ? `, code=${code}` : ''}${detail ? `, ${detail}` : ''})`
+      `设备拒绝 ${action} (HTTP ${res.status}${code ? `, code=${code}` : ''}${detail ? `, ${detail}` : ''}${snippet ? `, ${snippet}` : ''})`
     );
   }
 }

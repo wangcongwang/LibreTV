@@ -178,14 +178,45 @@ function decrypt(buf: Buffer, key: Buffer, iv?: Buffer, seq = 0): Buffer {
   }
 }
 
+const SEGMENT_CONCURRENCY = 4;
+
 async function* produceSegments(segments: Segment[]): AsyncGenerator<Buffer> {
   if (segments[0]?.map) yield await fetchBuffer(segments[0].map);
-  for (const seg of segments) {
+
+  // 预取：维持 4 个分片在途、按顺序吐给响应流。
+  // 纯串行时每片一个 RTT，长剧集下载看起来像卡住；并发后吞吐取决于带宽。
+  const fetchOne = async (seg: Segment): Promise<Buffer> => {
     let buf = await fetchBuffer(seg.uri, seg.range);
     if (seg.key) {
       const keyBuf = await getKey(seg.key.uri);
       buf = decrypt(buf, keyBuf, seg.key.iv, seg.seq);
     }
+    return buf;
+  };
+
+  const pending = new Map<number, Promise<Buffer>>();
+  let launched = 0;
+  const fill = () => {
+    while (launched < segments.length && pending.size < SEGMENT_CONCURRENCY) {
+      const index = launched++;
+      const task = fetchOne(segments[index]);
+      // 先挂一个空 catch，避免后面某个任务先失败时触发 unhandledRejection
+      task.catch(() => {});
+      pending.set(index, task);
+    }
+  };
+
+  fill();
+  for (let i = 0; i < segments.length; i++) {
+    const task = pending.get(i);
+    if (!task) {
+      fill();
+      yield await fetchOne(segments[i]);
+      continue;
+    }
+    pending.delete(i);
+    const buf = await task;
+    fill();
     yield buf;
   }
 }

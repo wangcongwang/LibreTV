@@ -157,6 +157,8 @@ export function PlayerShell({
   const [castTarget, setCastTarget] = useState<HTMLElement | null>(null);
   // 起播前的品牌占位图（沿用旧版 nomedia 素材），实际开始播放后隐藏
   const [showPoster, setShowPoster] = useState(true);
+  // 竖屏全屏：保持竖屏铺满整个屏幕，不触发系统横屏全屏
+  const [portraitFull, setPortraitFull] = useState(false);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // 始终持有最新 props/回调，避免重建播放器
@@ -174,6 +176,38 @@ export function PlayerShell({
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
     onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, nowPlaying,
   };
+
+  // 竖屏全屏：锁住页面滚动、尽量锁定竖屏方向，Esc / 系统全屏切换时退出
+  useEffect(() => {
+    if (!portraitFull) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const orientation = screen.orientation as
+      | (ScreenOrientation & { lock?: (o: string) => Promise<void>; unlock?: () => void })
+      | undefined;
+    try {
+      orientation?.lock?.('portrait')?.catch(() => {});
+    } catch {
+      /* 部分浏览器不支持方向锁定，保持竖屏铺满即可 */
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPortraitFull(false);
+    };
+    window.addEventListener('keydown', onKey);
+    const raf = requestAnimationFrame(() => {
+      if (artRef.current) artRef.current.controls.show = true;
+    });
+    return () => {
+      cancelAnimationFrame(raf);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+      try {
+        orientation?.unlock?.();
+      } catch {
+        /* 忽略 */
+      }
+    };
+  }, [portraitFull]);
 
   /** 上报实测画质：多次上报取大值由调用方决定，这里只管把拿到的高度传出去 */
   const reportQuality = (height: number) => {
@@ -623,6 +657,27 @@ export function PlayerShell({
           tooltip: '投屏',
           click: () => setCastOpen(true),
         },
+        {
+          // 竖屏全屏：短剧多为 9:16 竖版，进系统全屏会被转成横屏，这里保持竖屏铺满
+          name: 'portrait-full',
+          index: 14,
+          position: 'left',
+          html: '<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24"><path fill="currentColor" d="M15.2 2H8.8A3.8 3.8 0 0 0 5 5.8v12.4A3.8 3.8 0 0 0 8.8 22h6.4a3.8 3.8 0 0 0 3.8-3.8V5.8A3.8 3.8 0 0 0 15.2 2Zm2 16.2a2 2 0 0 1-2 2H8.8a2 2 0 0 1-2-2V5.8a2 2 0 0 1 2-2h6.4a2 2 0 0 1 2 2v12.4Z"/><path fill="currentColor" d="M11.3 17.3h1.4v1.4h-1.4z"/></svg>',
+          tooltip: '竖屏全屏',
+          click: () => {
+            const art = artRef.current;
+            // 已在系统/网页全屏时先退出，避免两套全屏互相限制
+            if (art?.fullscreen) {
+              art.fullscreen = false;
+              return;
+            }
+            if (art?.fullscreenWeb) {
+              art.fullscreenWeb = false;
+              return;
+            }
+            setPortraitFull((v) => !v);
+          },
+        },
       ],
       customType: {
         m3u8: (video: HTMLVideoElement, mediaUrl: string) => {
@@ -699,6 +754,9 @@ export function PlayerShell({
     // 全屏切换 / 播放器尺寸变化会重建控件，色带随之被清掉，这里补一次重绘
     art.on('fullscreen', renderSkipMarks);
     art.on('fullscreenWeb', renderSkipMarks);
+    // 进入系统/网页全屏时收起竖屏全屏，避免两套全屏叠在一起
+    art.on('fullscreen', () => setPortraitFull(false));
+    art.on('fullscreenWeb', () => setPortraitFull(false));
     art.on('resize', renderSkipMarks);
 
     /**
@@ -1178,8 +1236,21 @@ export function PlayerShell({
   }, [adFilter]);
 
   return (
-    <div className="relative w-full h-full">
+    <div className={portraitFull ? 'drama-portrait-full relative h-full w-full' : 'relative h-full w-full'}>
       <div ref={containerRef} className="w-full h-full" style={{ WebkitTouchCallout: 'none' }} />
+      {portraitFull && (
+        <button
+          type="button"
+          aria-label="退出竖屏全屏"
+          onClick={() => setPortraitFull(false)}
+          className="absolute right-3 top-[max(12px,env(safe-area-inset-top))] z-20 flex items-center gap-1 rounded-full bg-black/55 px-3 py-1.5 text-[11px] font-medium text-white backdrop-blur-md active:scale-95"
+        >
+          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+            <path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
+          </svg>
+          退出竖屏
+        </button>
+      )}
       {showPoster && !error && (
         <div
           className="absolute inset-0 bg-black pointer-events-none"

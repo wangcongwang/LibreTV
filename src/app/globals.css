@@ -314,6 +314,23 @@ body {
   opacity: 0.75;
 }
 
+/* 播放中从听歌球向外扩散的水波 */
+.music-orb-ripple {
+  border: 2px solid rgba(196, 92, 255, 0.55);
+  animation: music-orb-ripple 2.2s ease-out infinite;
+}
+
+@keyframes music-orb-ripple {
+  0% {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
 @keyframes libretv-eq {
   0%,
   100% {
@@ -394,4 +411,91 @@ body {
 
 .music-sheet {
   animation: music-sheet-in 0.26s cubic-bezier(0.22, 0.7, 0.3, 1);
+}
+
+/* ---------- 短剧：搜索雷达/流光骨架、竖屏全屏 ---------- */
+@keyframes drama-scan {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.drama-sweep {
+  background: conic-gradient(
+    from 0deg,
+    rgba(139, 107, 255, 0) 0deg,
+    rgba(139, 107, 255, 0.05) 40deg,
+    rgba(139, 107, 255, 0.75) 92deg,
+    rgba(56, 189, 248, 0.6) 140deg,
+    rgba(139, 107, 255, 0) 210deg
+  );
+  -webkit-mask: radial-gradient(closest-side, transparent 56%, #000 58%);
+  mask: radial-gradient(closest-side, transparent 56%, #000 58%);
+  animation: drama-scan 1.15s linear infinite;
+}
+
+@keyframes drama-ring {
+  0% {
+    transform: scale(0.62);
+    opacity: 0.9;
+  }
+  100% {
+    transform: scale(1.85);
+    opacity: 0;
+  }
+}
+
+.drama-ring {
+  animation: drama-ring 2.2s cubic-bezier(0.22, 0.7, 0.3, 1) infinite;
+}
+
+@keyframes drama-wave {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.drama-wave {
+  transform-origin: bottom;
+  animation: drama-wave 0.85s ease-in-out infinite;
+}
+
+@keyframes drama-shimmer {
+  0% {
+    background-position: -180% 0;
+  }
+  100% {
+    background-position: 180% 0;
+  }
+}
+
+.drama-shimmer {
+  background-image: linear-gradient(
+    100deg,
+    rgba(139, 107, 255, 0.07) 20%,
+    rgba(139, 107, 255, 0.18) 36%,
+    rgba(56, 189, 248, 0.14) 48%,
+    rgba(139, 107, 255, 0.07) 64%
+  );
+  background-size: 220% 100%;
+  animation: drama-shimmer 1.5s linear infinite;
+}
+
+/* 竖屏全屏：保持竖屏铺满、不旋转屏幕 */
+.drama-portrait-full {
+  position: fixed !important;
+  inset: 0;
+  z-index: 130;
+  width: 100vw;
+  height: 100dvh;
+  background: #000;
+}
+
+.drama-portrait-full .art-video-player,
+.drama-portrait-full .art-video-player .art-video {
+  border-radius: 0 !important;
 }

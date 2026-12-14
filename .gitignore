@@ -17,3 +17,6 @@ android-packages/*.apk.idsig
 .zcode/
 .codebuddy/
 generated-images/
+# 影小集 release 签名（勿提交）
+android-native/keystore.properties
+android-native/keystore/

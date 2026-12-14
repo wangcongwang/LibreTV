@@ -435,26 +435,41 @@ export function Header({
             >
               <span className="relative flex h-[58px] w-[58px] items-center justify-center rounded-full bg-white/90 shadow-[0_-2px_12px_rgba(60,40,110,0.08)] backdrop-blur-xl dark:bg-[#0d1526]/95">
                 {musicPlaying && (
-                  <span
-                    className="music-orb-glow pointer-events-none absolute -inset-1 rounded-full blur-[5px]"
-                    aria-hidden
-                  />
+                  <>
+                    <span
+                      className="music-orb-glow pointer-events-none absolute -inset-1 rounded-full blur-[5px]"
+                      aria-hidden
+                    />
+                    <span className="music-orb-ripple pointer-events-none absolute inset-0 rounded-full" aria-hidden />
+                    <span
+                      className="music-orb-ripple pointer-events-none absolute inset-0 rounded-full"
+                      style={{ animationDelay: '1.1s' }}
+                      aria-hidden
+                    />
+                  </>
                 )}
                 {musicPlaying && musicCurrent ? (
-                  <span className="relative h-[48px] w-[48px] overflow-hidden rounded-full bg-[#1a1230] shadow-[0_6px_18px_rgba(164,60,244,0.42)] ring-2 ring-white/85 dark:ring-white/20">
-                    <span className="animate-disc block h-full w-full">
-                      {musicCurrent.cover ? (
-                        <SmartImage
-                          url={musicCurrent.cover}
-                          mode="direct"
-                          alt={musicCurrent.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <CoverArt seed={musicCurrent.album || musicCurrent.name} className="h-full w-full" />
-                      )}
+                  <>
+                    <span className="relative h-[48px] w-[48px] overflow-hidden rounded-full bg-[#1a1230] shadow-[0_6px_18px_rgba(164,60,244,0.42)] ring-2 ring-white/85 dark:ring-white/20">
+                      <span className="animate-disc block h-full w-full">
+                        {musicCurrent.cover ? (
+                          <SmartImage
+                            url={musicCurrent.cover}
+                            mode="direct"
+                            alt={musicCurrent.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <CoverArt seed={musicCurrent.album || musicCurrent.name} className="h-full w-full" />
+                        )}
+                      </span>
                     </span>
-                  </span>
+                    <span className="pointer-events-none absolute bottom-0 left-1/2 flex -translate-x-1/2 items-end gap-[2px] rounded-full bg-[#121826]/90 px-[5px] py-[3px]">
+                      <span className="music-eq h-[5px] w-[2px] rounded-full bg-white" />
+                      <span className="music-eq h-[8px] w-[2px] rounded-full bg-white" style={{ animationDelay: '160ms' }} />
+                      <span className="music-eq h-[6px] w-[2px] rounded-full bg-white" style={{ animationDelay: '320ms' }} />
+                    </span>
+                  </>
                 ) : (
                   <span
                     className={cn(
