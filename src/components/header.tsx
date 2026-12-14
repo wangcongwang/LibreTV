@@ -148,9 +148,25 @@ export function Header({
             isTv ? 'max-w-7xl h-16 px-8' : 'max-w-6xl h-[52px] sm:h-14 px-3 sm:px-4'
           )}
         >
-          <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 p-0.5">
-            <LogoMark variant="color" className={isTv ? 'w-8 h-8' : 'w-7 h-7'} />
-          </Link>
+          {pathname === '/search' ? (
+            <button
+              type="button"
+              aria-label="返回"
+              onClick={() => {
+                if (window.history.length > 1) router.back();
+                else router.push('/');
+              }}
+              className="flex shrink-0 items-center justify-center rounded-full p-1.5 text-content transition-colors hover:bg-hover active:scale-95"
+            >
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </button>
+          ) : (
+            <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 p-0.5">
+              <LogoMark variant="color" className={isTv ? 'w-8 h-8' : 'w-7 h-7'} />
+            </Link>
+          )}
 
           {showSearch && (
             <div className="flex items-center gap-1.5 sm:gap-2 flex-1 min-w-0 sm:max-w-xl">
@@ -262,6 +278,16 @@ export function Header({
                   />
                 )}
               </div>
+
+              {pathname === '/search' && (
+                <button
+                  type="button"
+                  onClick={() => submitSearch(query)}
+                  className="h-8 shrink-0 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-3 text-xs font-semibold text-white shadow-[0_4px_12px_rgba(139,107,255,0.35)] transition-transform active:scale-95 sm:h-9 sm:px-4 sm:text-sm"
+                >
+                  搜索
+                </button>
+              )}
 
               {(showFilter || filterConfig) && (
                 <button
