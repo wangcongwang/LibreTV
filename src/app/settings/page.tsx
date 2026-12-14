@@ -131,24 +131,40 @@ export default function SettingsPage() {
 
       {/* 手机端吸顶标题栏：只有标题和返回，不带搜索 */}
       <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef4ff]/96 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:hidden dark:border-white/10 dark:bg-[#0d1526]/90">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-1.5">
           <button
             type="button"
             onClick={() => router.back()}
             aria-label="返回"
-            className="-ml-1 flex h-8 w-8 items-center justify-center rounded-full text-neutral-700 active:scale-95 dark:text-white"
+            className="-ml-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-700 active:scale-95 dark:text-white"
           >
             <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
-          <h1 className="text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">设置</h1>
-          <span className="h-8 w-8" aria-hidden />
+          <div className="min-w-0">
+            <h1 className="text-[22px] font-bold leading-tight tracking-tight text-neutral-900 dark:text-content">设置</h1>
+            <p className="mt-0.5 text-[11.5px] text-neutral-400 dark:text-muted">播放、下载与通知</p>
+          </div>
         </div>
       </header>
 
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-10 sm:py-6 space-y-5">
         <h1 className="hidden text-center text-xl font-bold text-neutral-900 sm:block dark:text-white">设置</h1>
+
+        {/* 顶部偏好卡：与安卓 SettingsScreen 一致 */}
+        <section className="relative overflow-hidden rounded-[20px] bg-[linear-gradient(135deg,#5b6cf9_0%,#8b6bff_45%,#ff6ba8_100%)] px-4 py-4 shadow-[0_10px_26px_rgba(120,80,220,0.28)]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[17px] font-bold text-white">影小集偏好设置</p>
+              <p className="mt-1 text-[11.5px] leading-4 text-white/80">所有设置只保存在本机，随时可以调整</p>
+            </div>
+            <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur">
+              v{process.env.APP_VERSION || '2.25.165'}
+            </span>
+          </div>
+          <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/15 blur-2xl" />
+        </section>
 
         {/* 分组 1：播放设置 */}
         <SettingsGroup title="播放设置">
@@ -473,7 +489,7 @@ export default function SettingsPage() {
 function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section aria-label={title}>
-      <h2 className="px-1 mb-2 text-xs font-semibold text-muted">{title}</h2>
+      <h2 className="px-1 mb-2 text-[12.5px] font-semibold text-muted">{title}</h2>
       <div className="rounded-2xl bg-card border border-line shadow-sm divide-y divide-line overflow-hidden">
         {children}
       </div>
@@ -495,8 +511,8 @@ function SettingToggleRow({
   return (
     <div className="flex items-center justify-between gap-3 px-4 py-3.5">
       <div className="min-w-0">
-        <div className="text-sm font-medium text-content">{title}</div>
-        <div className="text-xs text-muted mt-0.5 truncate">{subtitle}</div>
+        <div className="text-[15px] font-semibold text-content">{title}</div>
+        <div className="text-[12.5px] text-muted mt-0.5 truncate">{subtitle}</div>
       </div>
       <Switch checked={checked} onChange={onChange} label={title} />
     </div>
@@ -538,7 +554,7 @@ function SettingActionRow({
             </span>
           )}
         </div>
-        <div className="text-xs text-muted mt-0.5 truncate">{subtitle}</div>
+        <div className="text-[12.5px] text-muted mt-0.5 truncate">{subtitle}</div>
       </div>
       <button
         type="button"
