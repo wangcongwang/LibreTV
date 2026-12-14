@@ -1,7 +1,7 @@
 // LibreTV 本地资源与页面缓存 Service Worker
-const STATIC_CACHE = 'libretv-static-v2';
-const PAGE_CACHE = 'libretv-pages-v2';
-const API_CACHE = 'libretv-api-v2';
+const STATIC_CACHE = 'libretv-static-v3';
+const PAGE_CACHE = 'libretv-pages-v3';
+const API_CACHE = 'libretv-api-v3';
 
 const PRECACHE_URLS = [
   '/',
@@ -93,7 +93,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. 页面 HTML / RSC 导航：Stale-While-Revalidate
+  // 3. 页面 HTML / RSC 导航：Network-First（保证部署后刷新即最新，断网再回退缓存）
   if (
     req.mode === 'navigate' ||
     url.pathname === '/' ||
@@ -108,14 +108,15 @@ self.addEventListener('fetch', (event) => {
   ) {
     event.respondWith(
       caches.open(PAGE_CACHE).then(async (cache) => {
-        const cached = await cache.match(req);
-        const networkPromise = fetch(req)
-          .then((res) => {
-            if (res && res.ok) cache.put(req, res.clone());
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkPromise;
+        try {
+          const fresh = await fetch(req);
+          if (fresh && fresh.ok) cache.put(req, fresh.clone());
+          return fresh;
+        } catch {
+          const cached = await cache.match(req);
+          if (cached) return cached;
+          throw new Error('offline');
+        }
       })
     );
   }

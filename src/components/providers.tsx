@@ -26,9 +26,18 @@ export function Providers({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
-    }
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    let reloading = false;
+    // 新版本 Service Worker 接管后自动刷新一次，避免部署后仍看到旧页面
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    });
+    void navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => reg.update().catch(() => undefined))
+      .catch(() => undefined);
   }, []);
 
   // store 配置了 skipHydration：等挂载后再读 localStorage，
