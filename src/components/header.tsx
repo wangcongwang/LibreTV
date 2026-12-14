@@ -444,7 +444,7 @@ export function Header({
         <nav
           aria-label="底部导航"
           className={cn(
-            'fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(70,45,120,0.06)]',
+            'fixed inset-x-0 bottom-0 z-40 rounded-t-[20px] bg-white/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_26px_rgba(70,45,120,0.08)]',
             'dark:border-t dark:border-white/10 dark:bg-[#0d1526]/85 dark:backdrop-blur-xl'
           )}
         >

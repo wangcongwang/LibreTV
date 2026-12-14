@@ -90,6 +90,12 @@ body {
   html.dark {
     background: #060a12;
   }
+  html,
+  body {
+    /* App 手感：禁止浏览器下拉回弹，避免滚动穿透到页面外 */
+    overscroll-behavior-y: none;
+  }
+
   body {
     max-width: 520px;
     margin-inline: auto;
