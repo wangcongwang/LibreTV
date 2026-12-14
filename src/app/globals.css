@@ -171,7 +171,7 @@ body {
     }
   }
   .app-page-enter {
-    animation: app-page-in 0.22s ease-out both;
+    animation: app-page-in 0.22s ease-out;
   }
   @media (prefers-reduced-motion: reduce) {
     .app-page-enter {

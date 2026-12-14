@@ -27,6 +27,8 @@ function classifyHistoryKind(entry: HistoryEntry): 'video' | 'drama' {
  */
 export default function MinePage() {
   const history = useLiveQuery(() => db.history.orderBy('timestamp').reverse().limit(6).toArray(), []);
+  const historyCount = useLiveQuery(() => db.history.count(), []) ?? 0;
+  const downloadCount = useLiveQuery(() => db.downloads.count(), []) ?? 0;
   const favorites = useMusicPlayer((s) => s.favorites);
   const favoriteTracks = useMusicPlayer((s) => s.favoriteTracks);
   const recent = useMusicPlayer((s) => s.recent);
@@ -129,6 +131,51 @@ export default function MinePage() {
       </header>
 
       <main className="mx-auto w-full max-w-3xl space-y-6 px-4">
+        {/* 2x2 快捷功能卡片：与安卓 MineScreen 一致 */}
+        <section className="grid grid-cols-2 gap-2.5 pt-1">
+          <MineShortcutCard
+            href="/downloads"
+            title="本地下载"
+            subtitle={`${downloadCount} 个任务`}
+            tint="#8b5cf6"
+            icon={
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-[18px] w-[18px]" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16" />
+              </svg>
+            }
+          />
+          <MineShortcutCard
+            href="/history"
+            title="最近播放"
+            subtitle={`${historyCount + recent.length} 条记录`}
+            tint="#3b82f6"
+            icon={
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-[18px] w-[18px]" aria-hidden>
+                <circle cx="12" cy="12" r="9" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2" />
+              </svg>
+            }
+          />
+          <MineShortcutCard
+            href="/favorites"
+            title="我的收藏"
+            subtitle={`${favorites.length} 首歌曲`}
+            tint="#ec4899"
+            icon={<HeartIcon className="h-[18px] w-[18px]" />}
+          />
+          <MineShortcutCard
+            href="/music"
+            title="听歌排行"
+            subtitle="热歌榜 / 新歌榜"
+            tint="#f59e0b"
+            icon={
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-[18px] w-[18px]" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 19V9m5 10V5m5 14v-7m5 7V8" />
+              </svg>
+            }
+          />
+        </section>
+
         {/* 我的收藏通栏入口卡片 */}
         <section className="pt-1">
           <Link
@@ -488,5 +535,39 @@ function UserPlaylistRow({
       </span>
       <ChevronRightIcon className="h-4 w-4 shrink-0 text-neutral-300 dark:text-muted" />
     </button>
+  );
+}
+
+
+/** 我的页 2x2 快捷卡：左侧彩色图标、右侧标题与数量，与安卓 MineShortcutCard 对齐 */
+function MineShortcutCard({
+  href,
+  title,
+  subtitle,
+  tint,
+  icon,
+}: {
+  href: string;
+  title: string;
+  subtitle: string;
+  tint: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="flex items-center gap-3 rounded-2xl border border-black/[0.04] bg-white px-3.5 py-3.5 shadow-[0_4px_14px_rgba(60,40,110,0.05)] transition-transform active:scale-[0.97] dark:border-line dark:bg-surface dark:shadow-none"
+    >
+      <span
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
+        style={{ backgroundColor: tint, boxShadow: `0 4px 12px ${tint}45` }}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block truncate text-[14px] font-semibold text-neutral-900 dark:text-content">{title}</span>
+        <span className="mt-0.5 block truncate text-[11.5px] text-neutral-400 dark:text-muted">{subtitle}</span>
+      </span>
+    </Link>
   );
 }

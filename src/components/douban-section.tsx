@@ -370,7 +370,7 @@ function DoubanView({
               : 'top-[52px] sm:top-[55px] pt-[1px] -mx-3 px-3 sm:-mx-4 sm:px-4 pb-1.5 mb-2'
           )}
         >
-          <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'grid grid-cols-6 items-center sm:inline-flex sm:gap-2')}>
+          <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden')}>
             <TypeButton active={type === 'home'} isTv={isTv} onClick={() => switchType('home')}>
               推荐
             </TypeButton>
@@ -469,7 +469,7 @@ function DoubanView({
               data-recommendation-grid
               className={cn(
                 'grid',
-                isTv ? 'grid-cols-5 lg:grid-cols-6 gap-4' : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-3 gap-y-4 sm:gap-3'
+                isTv ? 'grid-cols-5 lg:grid-cols-6 gap-4' : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-2.5 gap-y-3.5 sm:gap-3'
               )}
             >
               {items.map((item) => (
@@ -1006,26 +1006,20 @@ function TypeButton({
   return (
     <button
       className={cn(
-        'relative transition-colors duration-150 text-center bg-transparent border-0',
-        isTv ? 'px-4 py-1.5' : 'py-2 sm:px-3',
+        'relative shrink-0 text-center transition-all active:scale-95',
+        isTv ? 'rounded-full px-4 py-1.5' : 'rounded-full px-3.5 py-[7px] text-[12.5px]',
         active
           ? isTv
-            ? 'text-xl font-bold text-neutral-900 dark:text-white'
-            : 'text-[14px] font-semibold text-neutral-900 dark:text-white'
+            ? 'bg-[#8b6bff] text-lg font-bold text-white'
+            : 'bg-[#8b6bff] font-semibold text-white shadow-[0_4px_12px_rgba(139,107,255,0.28)]'
           : isTv
-            ? 'text-base font-medium text-neutral-900/60 hover:text-neutral-900 dark:text-white/70 dark:hover:text-white'
-            : 'text-[14px] font-medium text-neutral-500 hover:text-neutral-900 dark:text-white/60 dark:hover:text-white'
+            ? 'bg-white/70 text-base font-medium text-neutral-900/60 dark:bg-white/10 dark:text-white/70'
+            : 'bg-white/85 font-medium text-neutral-500 shadow-[0_1px_4px_rgba(60,40,110,0.06)] dark:bg-white/10 dark:text-white/60'
       )}
       onClick={onClick}
       aria-pressed={active}
     >
       {children}
-      {active && !isTv && (
-        <span
-          aria-hidden
-          className="absolute -bottom-0.5 left-1/2 h-[3px] w-4 -translate-x-1/2 rounded-full bg-[linear-gradient(90deg,#b18cff,#ff6ba8)]"
-        />
-      )}
     </button>
   );
 }
