@@ -41,6 +41,11 @@ import {
   db,
 } from '@/lib/db';
 import { cn, formatTime } from '@/lib/utils';
+import {
+  compactEpisodeLabel,
+  episodeLabelOf,
+  resolveEpisodeUnit,
+} from '@/lib/episode';
 
 /**
  * 播放页（唯一入口，替代旧版 watch.html → player.html 跳转链）。
@@ -120,6 +125,13 @@ function WatchContent() {
 
   const episodes = useMemo(() => detailQuery.data?.episodes ?? [], [detailQuery.data]);
   const videoTitle = titleParam || detailQuery.data?.videoInfo?.title || '未知视频';
+  // 综艺按「期」、其余按「集」；期号优先用片源的更新日期
+  const epNames = useMemo(() => detailQuery.data?.episodeNames ?? [], [detailQuery.data]);
+  const epUnit = resolveEpisodeUnit(detailQuery.data?.videoInfo?.typeName, videoTitle);
+  const labelOf = useCallback(
+    (index: number) => episodeLabelOf(epUnit, index, epNames[index]),
+    [epUnit, epNames]
+  );
 
   // 当前播放地址：优先取剧集列表中的当前集，其次直连 URL 参数
   const currentUrl = useMemo(() => {
@@ -188,6 +200,8 @@ function WatchContent() {
         pic: detailQuery.data?.videoInfo?.cover,
         episodeIndex: currentIndex,
         totalEpisodes: episodes.length,
+        typeName: detailQuery.data?.videoInfo?.typeName,
+        episodeName: epNames[currentIndex],
         playbackPosition: 0,
         duration: 0,
         timestamp: Date.now(),
@@ -303,7 +317,7 @@ function WatchContent() {
             <h1 className="text-[15px] font-semibold text-neutral-900 dark:text-content truncate">{videoTitle}</h1>
             <p className="text-[11px] text-neutral-500 dark:text-faint truncate">
               {source.name}
-              {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} 集`}
+              {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} ${epUnit}`}
             </p>
           </div>
           <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
@@ -314,7 +328,7 @@ function WatchContent() {
                 enqueueDownload({
                   url: currentUrl,
                   // 多集才带集数后缀；单集影片（含电影）文件名就是纯标题
-                  title: `${videoTitle}${episodes.length > 1 ? ` 第${currentIndex + 1}集` : ''}`,
+                  title: `${videoTitle}${episodes.length > 1 ? ` ${labelOf(currentIndex)}` : ''}`,
                   format: 'MP4',
                   pic: detailQuery.data?.videoInfo?.cover,
                   watchUrl: `/watch?${searchParams.toString()}`,
@@ -344,7 +358,7 @@ function WatchContent() {
                   url={currentUrl}
                   title={videoTitle}
                   nowPlaying={{
-                    title: episodes.length > 1 ? `${videoTitle} 第${currentIndex + 1}集` : videoTitle,
+                    title: episodes.length > 1 ? `${videoTitle} ${labelOf(currentIndex)}` : videoTitle,
                     artist: source?.name ?? '影小集',
                     album: source?.name ?? '影小集',
                     artwork: detailQuery.data?.videoInfo?.cover
@@ -466,7 +480,7 @@ function WatchContent() {
           <aside className="h-fit rounded-2xl border border-black/[0.04] bg-white/95 p-3.5 shadow-[0_6px_20px_rgba(60,40,110,0.06)] dark:border-line dark:bg-surface dark:shadow-none">
             <div className="mb-3 flex items-center justify-between gap-2">
               <h2 className="text-[15px] font-bold tracking-tight text-neutral-900 dark:text-content">
-                剧集列表{episodes.length > 0 && `（${episodes.length}）`}
+                剧集列表{episodes.length > 0 && `（${episodes.length}${epUnit}）`}
               </h2>
               {episodes.length > 1 && (
                 <button
@@ -495,6 +509,7 @@ function WatchContent() {
                   <EpisodeButton
                     key={realIndex}
                     index={realIndex}
+                    label={compactEpisodeLabel(labelOf(realIndex))}
                     active={realIndex === currentIndex}
                     onClick={() => goEpisode(realIndex)}
                   />
@@ -522,7 +537,18 @@ function WatchContent() {
 }
 
 /** 集数按钮：激活时自动滚动进可视区（长剧列表） */
-function EpisodeButton({ index, active, onClick }: { index: number; active: boolean; onClick: () => void }) {
+function EpisodeButton({
+  index,
+  label,
+  active,
+  onClick,
+}: {
+  index: number;
+  label?: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  const text = label ?? String(index + 1);
   const ref = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -540,7 +566,7 @@ function EpisodeButton({ index, active, onClick }: { index: number; active: bool
       )}
       onClick={onClick}
     >
-      {index + 1}
+      <span className={cn(text.length > 8 && 'text-[10.5px]')}>{text}</span>
     </button>
   );
 }

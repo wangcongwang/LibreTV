@@ -18,6 +18,7 @@ import {
 } from '@/lib/db';
 import { useMusicPlayer } from '@/lib/music/store';
 import { favoriteKey, formatDuration, trackKey, type Track } from '@/lib/music/types';
+import { compactEpisodeLabel, episodeLabelOf, resolveEpisodeUnit } from '@/lib/episode';
 import { buildWatchUrl, cn, formatRelativeTime, formatTime } from '@/lib/utils';
 import { useToast } from '@/components/toast';
 import { resolveSource, useAppStore } from '@/lib/store';
@@ -509,8 +510,12 @@ function UnifiedHistoryRow({
       : entry.totalEpisodes > 0
         ? Math.min(100, Math.max(8, Math.round(((entry.episodeIndex + 1) / entry.totalEpisodes) * 100)))
         : 0;
+  const histUnit = resolveEpisodeUnit(entry.typeName, entry.title);
+  const histLabel = entry.episodeName
+    ? compactEpisodeLabel(episodeLabelOf(histUnit, entry.episodeIndex, entry.episodeName))
+    : `第${entry.episodeIndex + 1}${histUnit}`;
   const displayTitle =
-    entry.totalEpisodes > 1 ? `${entry.title} · 第${entry.episodeIndex + 1}集` : entry.title;
+    entry.totalEpisodes > 1 ? `${entry.title} · ${histLabel}` : entry.title;
   const durationMinutes = entry.duration > 0 ? Math.max(1, Math.round(entry.duration / 60)) : 0;
 
   return (
@@ -591,7 +596,7 @@ function UnifiedHistoryRow({
           {entry.totalEpisodes > 1 ? (
             <>
               <span className="text-[11px] tabular-nums text-neutral-400">
-                第{entry.episodeIndex + 1}/{entry.totalEpisodes}集
+                第{entry.episodeIndex + 1}/{entry.totalEpisodes}{histUnit}
               </span>
               <span className="mt-1 h-[3px] w-11 overflow-hidden rounded-full bg-black/[0.08] dark:bg-white/15">
                 <span

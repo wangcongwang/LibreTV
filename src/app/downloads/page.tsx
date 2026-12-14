@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useRouter } from 'next/navigation';
 import { Header } from '@/components/header';
@@ -14,6 +14,12 @@ import { SmartImage } from '@/components/smart-image';
 import { TrackActionSheet } from '@/components/music/track-action-sheet';
 import { resolveSource, useAppStore } from '@/lib/store';
 import { buildWatchUrl, cn, formatBytes } from '@/lib/utils';
+import {
+  compactEpisodeLabel,
+  resolveEpisodeUnit,
+  seriesTitleOf,
+  varietyLabelInTitle,
+} from '@/lib/episode';
 
 type CategoryKey = 'all' | 'video' | 'music' | 'drama';
 
@@ -141,6 +147,13 @@ export default function DownloadsPage() {
     return tasks;
   }, [category, grouped, tasks]);
 
+  const deleteFolder = async (folder: DownloadFolder) => {
+    for (const item of folder.items) {
+      dispatchDownloadAction('cancel', item);
+      await db.downloads.delete(item.id);
+    }
+  };
+
   const handleBatchDelete = async () => {
     if (selectedIds.length === 0) return;
     const toDelete = tasks.filter((t) => selectedIds.includes(t.id));
@@ -159,35 +172,7 @@ export default function DownloadsPage() {
     { id: 'drama', label: '短剧', count: grouped.drama.length, icon: 'drama' },
   ];
 
-  const renderSection = (
-    title: string,
-    catKey: Exclude<CategoryKey, 'all'>,
-    items: DownloadTaskEntry[],
-    limit?: number
-  ) => {
-    if (items.length === 0) return null;
-    const shown = limit ? items.slice(0, limit) : items;
-    return (
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between px-0.5">
-          <h2 className="text-[15px] font-bold tracking-tight text-neutral-900 dark:text-content">
-            {title} ({items.length})
-          </h2>
-          {limit && items.length > limit && (
-            <button
-              type="button"
-              onClick={() => setCategory(catKey)}
-              className="flex items-center gap-0.5 text-[12px] text-neutral-400 active:opacity-60"
-            >
-              <span>查看全部</span>
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
-            </button>
-          )}
-        </div>
-        <div className="space-y-2.5">
-          {shown.map((t) => {
+  const renderTaskRow = (t: DownloadTaskEntry) => {
             const cat = classifyTask(t);
             const pct = t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : 0;
             const byBytes = t.unit === 'byte';
@@ -220,6 +205,10 @@ export default function DownloadsPage() {
                     : undefined)
                 : undefined;
             const selected = selectedIds.includes(t.id);
+            // 文件夹里只显示本集相对名（第12集 / 第20261212期），剧名交给文件夹标题
+            const series = seriesTitleOf(t.title);
+            const tail = t.title.slice(series.length).trim();
+            const displayTitle = cat === 'music' ? t.title : tail || t.title;
             const canPlayVideo = cat !== 'music' && Boolean(videoWatchUrl || t.url);
 
             return (
@@ -290,7 +279,7 @@ export default function DownloadsPage() {
                 {/* 中间信息 */}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[14px] font-semibold text-neutral-900 dark:text-content">
-                    {track ? track.name : t.title}
+                    {track ? track.name : displayTitle}
                   </p>
                   <p className="mt-0.5 truncate text-[11.5px] text-neutral-400">
                     {track
@@ -450,7 +439,46 @@ export default function DownloadsPage() {
                 )}
               </div>
             );
-          })}
+  };
+
+  const renderSection = (
+    title: string,
+    catKey: Exclude<CategoryKey, 'all'>,
+    items: DownloadTaskEntry[],
+    limit?: number
+  ) => {
+    if (items.length === 0) return null;
+    const shown = limit ? items.slice(0, limit) : items;
+    return (
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-0.5">
+          <h2 className="text-[15px] font-bold tracking-tight text-neutral-900 dark:text-content">
+            {title} ({items.length})
+          </h2>
+          {limit && items.length > limit && (
+            <button
+              type="button"
+              onClick={() => setCategory(catKey)}
+              className="flex items-center gap-0.5 text-[12px] text-neutral-400 active:opacity-60"
+            >
+              <span>查看全部</span>
+              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          )}
+        </div>
+        <div className="space-y-2.5">
+          {catKey === 'music'
+            ? shown.map((t) => <Fragment key={t.id}>{renderTaskRow(t)}</Fragment>)
+            : buildDownloadFolders(shown).map((folder) => (
+                <DownloadFolderCard
+                  key={folder.key}
+                  folder={folder}
+                  onDeleteAll={() => void deleteFolder(folder)}
+                  renderRow={renderTaskRow}
+                />
+              ))}
         </div>
       </section>
     );
@@ -624,6 +652,133 @@ export default function DownloadsPage() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface DownloadFolder {
+  key: string;
+  title: string;
+  unit: '集' | '期';
+  items: DownloadTaskEntry[];
+  newest: number;
+}
+
+/** 同一部剧的多集合并成一个文件夹：优先按 watchUrl 的 source+id，其次按剧名 */
+function buildDownloadFolders(items: DownloadTaskEntry[]): DownloadFolder[] {
+  const map = new Map<string, DownloadTaskEntry[]>();
+  for (const t of items) {
+    let key = '';
+    if (t.watchUrl) {
+      try {
+        const u = new URL(t.watchUrl, 'https://local.invalid');
+        const source = u.searchParams.get('source');
+        const id = u.searchParams.get('id');
+        if (source && id) key = `w:${source}:${id}`;
+      } catch {
+        /* 忽略非法 watchUrl */
+      }
+    }
+    if (!key) key = `t:${seriesTitleOf(t.title)}`;
+    const list = map.get(key) ?? [];
+    list.push(t);
+    map.set(key, list);
+  }
+  return [...map.entries()]
+    .map(([key, list]) => {
+      const title = seriesTitleOf(list[0].title);
+      const unit: '集' | '期' = list.some((t) => varietyLabelInTitle(t.title))
+        ? '期'
+        : resolveEpisodeUnit(undefined, title);
+      const sorted = [...list].sort((a, b) => a.createdAt - b.createdAt);
+      return { key, title, unit, items: sorted, newest: Math.max(...list.map((t) => t.createdAt)) };
+    })
+    .sort((a, b) => b.newest - a.newest);
+}
+
+/** 剧集文件夹卡片：默认折叠，点开看本剧各集 */
+function DownloadFolderCard({
+  folder,
+  renderRow,
+  onDeleteAll,
+}: {
+  folder: DownloadFolder;
+  renderRow: (t: DownloadTaskEntry) => React.ReactNode;
+  onDeleteAll: () => void;
+}) {
+  const [open, setOpen] = useState(folder.items.length === 1);
+  const done = folder.items.filter((t) => t.status === 'completed').length;
+  const running = folder.items.filter((t) => t.status === 'downloading').length;
+  const waiting = folder.items.filter((t) => t.status === 'waiting').length;
+  const paused = folder.items.filter((t) => t.status === 'paused' || t.status === 'error').length;
+  const cover = folder.items.find((t) => t.pic)?.pic;
+
+  const labelOf = (t: DownloadTaskEntry) => {
+    const variety = varietyLabelInTitle(t.title);
+    if (variety) return compactEpisodeLabel(variety);
+    const series = seriesTitleOf(t.title);
+    const tail = t.title.slice(series.length).trim();
+    return tail || t.title;
+  };
+
+  return (
+    <div className="overflow-hidden rounded-2xl bg-white/95 shadow-[0_2px_12px_rgba(40,30,80,0.04)] dark:bg-surface">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-3 p-2.5 text-left active:opacity-80"
+      >
+        <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-neutral-100 dark:bg-white/10">
+          {cover ? (
+            <SmartImage url={cover} mode="direct" alt={folder.title} className="h-full w-full object-cover" />
+          ) : (
+            <CoverArt seed={folder.title} className="h-full w-full" />
+          )}
+          <span className="absolute bottom-0 right-0 rounded-tl-lg bg-black/60 px-1.5 py-[1px] text-[9px] font-medium text-white">
+            {folder.items.length}
+            {folder.unit}
+          </span>
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[14px] font-semibold text-neutral-900 dark:text-content">{folder.title}</p>
+          <p className="mt-0.5 truncate text-[11.5px] text-neutral-400">
+            共 {folder.items.length} {folder.unit}
+            {done > 0 && ` · 已下载 ${done}`}
+            {running > 0 && ` · 下载中 ${running}`}
+            {waiting > 0 && ` · 等待下载 ${waiting}`}
+            {paused > 0 && ` · 暂停 ${paused}`}
+          </p>
+        </div>
+        <svg
+          className={cn('h-4 w-4 shrink-0 text-neutral-400 transition-transform', open && 'rotate-90')}
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={2}
+          aria-hidden
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+      {open && (
+        <div className="space-y-2 border-t border-black/[0.04] p-2.5 dark:border-white/10">
+          {folder.items.map((t) => (
+            <Fragment key={t.id}>{renderRow(t)}</Fragment>
+          ))}
+          <div className="flex items-center justify-between pt-0.5">
+            <span className="text-[11px] text-neutral-400">
+              {labelOf(folder.items[0])} — {labelOf(folder.items[folder.items.length - 1])}
+            </span>
+            <button
+              type="button"
+              onClick={onDeleteAll}
+              className="text-[11.5px] font-medium text-rose-500 active:opacity-70"
+            >
+              删除整部（{folder.items.length} {folder.unit}）
+            </button>
           </div>
         </div>
       )}

@@ -51,6 +51,33 @@ export function parseSearchList(
  * 部分源（如量子 lziapi、非凡 ffzy）第一条线路是网页中转页（…/share/xxx，不可播），
  * 真实 m3u8 在后面的线路里，因此优先取包含 m3u8 直链的线路；均无 m3u8 时回退第一条。
  */
+export interface EpisodeEntry {
+  name: string;
+  url: string;
+}
+
+/** 与 extractEpisodesFromPlayUrl 同一套线路选择，但保留每集的原始名 */
+export function extractEpisodeEntriesFromPlayUrl(playUrl: string): EpisodeEntry[] {
+  if (!playUrl) return [];
+  const groups = playUrl
+    .split('$$$')
+    .map((group) =>
+      group
+        .split('#')
+        .map((ep) => {
+          const parts = ep.split('$');
+          if (parts.length <= 1) return null;
+          const url = parts[1].trim();
+          if (!url.startsWith('http://') && !url.startsWith('https://')) return null;
+          return { name: parts[0].trim(), url } satisfies EpisodeEntry;
+        })
+        .filter((entry): entry is EpisodeEntry => entry !== null)
+    )
+    .filter((eps) => eps.length > 0);
+  if (groups.length === 0) return [];
+  return groups.find((eps) => eps.some((entry) => entry.url.includes('.m3u8'))) ?? groups[0];
+}
+
 export function extractEpisodesFromPlayUrl(playUrl: string): string[] {
   if (!playUrl) return [];
   const groups = playUrl
@@ -86,12 +113,15 @@ export function parseDetail(
     throw new Error('获取到的详情内容无效');
   }
   const vod = d.list[0];
-  let episodes = extractEpisodesFromPlayUrl(String(vod.vod_play_url ?? ''));
-  if (episodes.length === 0) {
-    episodes = extractM3u8FromText(String(vod.vod_content ?? ''));
+  let entries = extractEpisodeEntriesFromPlayUrl(String(vod.vod_play_url ?? ''));
+  if (entries.length === 0) {
+    entries = extractM3u8FromText(String(vod.vod_content ?? '')).map((url) => ({ name: '', url }));
   }
+  const episodes = entries.map((entry) => entry.url);
+  const episodeNames = entries.map((entry) => entry.name);
   return {
     episodes,
+    episodeNames,
     videoInfo: {
       title: str(vod.vod_name),
       cover: str(vod.vod_pic),

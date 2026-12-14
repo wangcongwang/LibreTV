@@ -25,6 +25,10 @@ export interface HistoryEntry {
   totalEpisodes: number;
   playbackPosition: number;
   duration: number;
+  /** 片源类型（综艺/动漫/电视剧…），用于「集 / 期」文案 */
+  typeName?: string;
+  /** 当前这一期的片源原始名（如「20261212第4期」） */
+  episodeName?: string;
   timestamp: number;
 }
 

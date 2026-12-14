@@ -42,6 +42,8 @@ export interface VideoInfo {
 
 export interface VideoDetail {
   episodes: string[];
+  /** 每集在片源里的原始名（如「第20261212期」「第12集」），用来做期号/集号文案 */
+  episodeNames?: string[];
   videoInfo: VideoInfo;
 }
 

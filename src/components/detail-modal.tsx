@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import type { SearchResultItem, VideoDetail } from '@/lib/types';
 import { buildWatchUrl, cn, formatTime } from '@/lib/utils';
+import { compactEpisodeLabel, episodeLabelOf, resolveEpisodeUnit } from '@/lib/episode';
 import { formatRemarks } from '@/lib/remarks';
 import { SmartImage } from './smart-image';
 import { useAppStore, resolveSource } from '@/lib/store';
@@ -132,6 +133,10 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
   const info = detail?.videoInfo;
+  // 综艺按「期」，其余按「集」；期号优先用片源的更新日期
+  const epNames = detail?.episodeNames ?? [];
+  const epUnit = resolveEpisodeUnit(info?.typeName || item.typeName, item.name);
+  const labelOf = (index: number) => episodeLabelOf(epUnit, index, epNames[index]);
   const targetEpisodeIndex = resumeInfo && detail && resumeInfo.episodeIndex < detail.episodes.length
     ? resumeInfo.episodeIndex
     : 0;
@@ -159,7 +164,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
       }
     }
     if (typeof pos === 'number' && pos > 3) {
-      toast(`继续播放第 ${index + 1} 集 · 上次看到 ${formatTime(pos)}`, 'info');
+      toast(`继续播放${labelOf(index)} · 上次看到 ${formatTime(pos)}`, 'info');
     }
     router.push(
       buildWatchUrl({
@@ -200,7 +205,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
     if (!epUrl) return;
     enqueueDownload({
       url: epUrl,
-      title: `${item.name}${detail.episodes.length > 1 ? ` 第${targetEpisodeIndex + 1}集` : ''}`,
+      title: `${item.name}${detail.episodes.length > 1 ? ` ${labelOf(targetEpisodeIndex)}` : ''}`,
       format: 'MP4',
       pic: info?.cover || item.pic,
       watchUrl: buildWatchUrl({
@@ -378,7 +383,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                   <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                     <path d="M8 5.14v14l11-7-11-7z" />
                   </svg>
-                  {resumeInfo ? `继续第${targetEpisodeIndex + 1}集` : '立即播放'}
+                  {resumeInfo ? `继续${compactEpisodeLabel(labelOf(targetEpisodeIndex))}` : '立即播放'}
                 </button>
                 <button
                   type="button"
@@ -407,7 +412,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
               {resumeInfo && resumeInfo.episodeIndex < detail.episodes.length && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8b6bff]/25 bg-[#8b6bff]/[0.06] px-3.5 py-2.5 dark:bg-[#8b6bff]/10">
                   <p className="min-w-0 text-[12px] font-medium text-neutral-800 dark:text-content">
-                    上次看到：第 {resumeInfo.episodeIndex + 1} 集
+                    上次看到：{labelOf(resumeInfo.episodeIndex)}
                     {resumeInfo.position > 3 ? ` · ${formatTime(resumeInfo.position)}` : ''}
                   </p>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -474,7 +479,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                               : 'border border-black/[0.06] bg-black/[0.02] text-neutral-700 hover:bg-[#efeaff]/60 dark:border-line dark:bg-white/5 dark:text-content'
                           )}
                         >
-                          {detail.episodes.length === 1 ? '正片' : `第${realIndex + 1}集`}
+                          {detail.episodes.length === 1 ? '正片' : compactEpisodeLabel(labelOf(realIndex))}
                         </button>
                       );
                     })}
