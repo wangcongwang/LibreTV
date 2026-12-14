@@ -27,17 +27,27 @@ export function Providers({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
-    let reloading = false;
-    // 新版本 Service Worker 接管后自动刷新一次，避免部署后仍看到旧页面
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloading) return;
-      reloading = true;
-      window.location.reload();
-    });
-    void navigator.serviceWorker
-      .register('/sw.js', { updateViaCache: 'none' })
-      .then((reg) => reg.update().catch(() => undefined))
-      .catch(() => undefined);
+    // 不再使用 Service Worker 缓存页面：部署后普通刷新必须立刻看到新版本。
+    // 旧版本注册过的 Worker 与页面缓存在这里一次性清掉，然后自动刷新一次。
+    const FLAG = 'libretv-sw-purged-v1';
+    void (async () => {
+      try {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        if (!regs.length) return;
+        const hadController = Boolean(navigator.serviceWorker.controller);
+        await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
+        const keys = await caches.keys();
+        await Promise.all(
+          keys.filter((key) => key.startsWith('libretv-')).map((key) => caches.delete(key))
+        );
+        if (hadController && !sessionStorage.getItem(FLAG)) {
+          sessionStorage.setItem(FLAG, '1');
+          window.location.reload();
+        }
+      } catch {
+        /* 清缓存失败也不阻塞页面 */
+      }
+    })();
   }, []);
 
   // store 配置了 skipHydration：等挂载后再读 localStorage，

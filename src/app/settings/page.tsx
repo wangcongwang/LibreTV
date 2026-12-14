@@ -27,6 +27,13 @@ interface VersionInfo {
   macUrl: string | null;
 }
 
+function formatBuildStamp(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const store = useAppStore();
@@ -354,11 +361,14 @@ export default function SettingsPage() {
           <SettingActionRow
             title="版本更新"
             subtitle={
-              versionInfo
+              (versionInfo
                 ? versionInfo.hasUpdate
                   ? `当前 v${versionInfo.currentVersion} · 发现新版本 v${versionInfo.latestVersion}`
                   : `当前 v${versionInfo.currentVersion} · 已是最新版本`
-                : `当前版本 v${process.env.APP_VERSION || '2.24.3'}`
+                : `当前版本 v${process.env.APP_VERSION || '2.24.3'}`) +
+              (process.env.NEXT_PUBLIC_BUILD_STAMP
+                ? ` · 构建 ${formatBuildStamp(process.env.NEXT_PUBLIC_BUILD_STAMP)}`
+                : '')
             }
             badge={
               versionInfo?.hasUpdate
