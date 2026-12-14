@@ -365,7 +365,7 @@ export default function SettingsPage() {
                 ? versionInfo.hasUpdate
                   ? `当前 v${versionInfo.currentVersion} · 发现新版本 v${versionInfo.latestVersion}`
                   : `当前 v${versionInfo.currentVersion} · 已是最新版本`
-                : `当前版本 v${process.env.APP_VERSION || '2.24.3'}`) +
+                : `当前版本 v${process.env.APP_VERSION || '2.25.165'}`) +
               (process.env.NEXT_PUBLIC_BUILD_STAMP
                 ? ` · 构建 ${formatBuildStamp(process.env.NEXT_PUBLIC_BUILD_STAMP)}`
                 : '')
