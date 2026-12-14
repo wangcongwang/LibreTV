@@ -163,8 +163,11 @@ export function Header({
               </svg>
             </button>
           ) : (
-            <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 p-0.5">
+            <Link href="/" aria-label="影小集 首页" className="flex items-center gap-1.5 shrink-0 p-0.5">
               <LogoMark variant="color" className={isTv ? 'w-8 h-8' : 'w-7 h-7'} />
+              <span className={cn('font-bold tracking-tight text-neutral-900 dark:text-white', isTv ? 'text-lg' : 'text-[16px]')}>
+                影小集
+              </span>
             </Link>
           )}
 
@@ -331,7 +334,7 @@ export function Header({
           )}
 
           {/* TV 端 / 桌面 / 平板：遥控器友好顶栏（TV 端带文字标签，方便遥控器定位） */}
-          <nav className={cn('items-center gap-1 ml-auto shrink-0', isTv ? 'flex gap-2' : 'hidden sm:flex')}>
+          <nav className={cn('items-center gap-1 ml-auto shrink-0', isTv ? 'flex gap-2' : 'hidden')}>
             {isTv && (
               <Link
                 href="/"
@@ -441,7 +444,7 @@ export function Header({
         <nav
           aria-label="底部导航"
           className={cn(
-            'sm:hidden fixed inset-x-0 bottom-0 z-40 bg-white pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(70,45,120,0.06)]',
+            'fixed inset-x-0 bottom-0 z-40 bg-white/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_24px_rgba(70,45,120,0.06)]',
             'dark:border-t dark:border-white/10 dark:bg-[#0d1526]/85 dark:backdrop-blur-xl'
           )}
         >

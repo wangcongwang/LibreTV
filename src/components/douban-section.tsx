@@ -859,7 +859,7 @@ function FeedRow({
   return (
     <section>
       <div className="mb-2.5 flex items-center justify-between">
-        <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900 dark:text-white">{title}</h2>
+        <h2 className="text-[18px] font-bold tracking-tight text-neutral-900 dark:text-white">{title}</h2>
         <button
           type="button"
           onClick={onToggle}

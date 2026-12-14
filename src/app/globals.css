@@ -71,9 +71,45 @@ body {
   @apply bg-page text-content antialiased;
 }
 
+/* 与安卓版一致：首页暖紫渐变底（亮色）/ 深蓝黑（暗色） */
+body {
+  background: linear-gradient(180deg, #eef2ff 0%, #f7f3fc 22%, #fcfbfd 48%, #ffffff 100%) fixed;
+}
+
 /* 暗色主题：模拟旧版 .page-bg 的深蓝黑纵向渐变 */
 .dark body {
   background: linear-gradient(180deg, rgb(11 16 26), rgb(20 28 41)) fixed;
+}
+
+/* 桌面端也按手机 App 呈现：中间一条 520px 的「手机屏」，两侧留出桌面底色 */
+@media (min-width: 640px) {
+  html {
+    background: #e7ebf3;
+  }
+  .dark html,
+  html.dark {
+    background: #060a12;
+  }
+  body {
+    max-width: 520px;
+    margin-inline: auto;
+    min-height: 100dvh;
+    box-shadow:
+      0 0 0 1px rgba(20, 28, 41, 0.06),
+      0 24px 60px rgba(40, 30, 80, 0.14);
+  }
+  /* 固定底栏跟随 App 框收窄 */
+  nav[aria-label='底部导航'] {
+    left: 50% !important;
+    right: auto !important;
+    width: 100% !important;
+    max-width: 520px;
+    transform: translateX(-50%);
+  }
+  /* 给底部导航留出安全距离 */
+  main {
+    padding-bottom: 96px !important;
+  }
 }
 
 body {
@@ -87,7 +123,8 @@ body {
 
 @layer components {
   .card {
-    @apply bg-card border border-line rounded-lg overflow-hidden transition-all duration-200;
+    @apply bg-card border border-line/70 rounded-[18px] overflow-hidden transition-all duration-200;
+    box-shadow: 0 6px 20px rgba(60, 40, 110, 0.06);
   }
   .btn {
     @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
