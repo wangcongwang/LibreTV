@@ -1618,7 +1618,7 @@ public class MainActivity extends Activity {
         // 针对华为鸿蒙 7.0（及卓易通容器）的后台冻结机制，无论直连还是中转模式，
         // 投屏期间均挂载完整的媒体播放前台服务与保活锁，防止切后台或息屏后被冻结卡住。
         try {
-            Intent intent = new Intent(this, CastKeepAliveService.class);
+            final Intent intent = new Intent(this, CastKeepAliveService.class);
             intent.setAction(CastKeepAliveService.ACTION_START);
             intent.putExtra("title", title == null ? "影小集" : title);
             intent.putExtra("proxy_mode", proxyMode);
@@ -1629,6 +1629,23 @@ public class MainActivity extends Activity {
             }
         } catch (Exception e) {
             Log.e(TAG, "启动投屏保活服务失败: " + e.getMessage(), e);
+            // 从 JS 桥后台线程拉起前台服务在部分机型上会被后台启动限制拦截，
+            // 切回主线程再补一次，避免保活服务根本没起来。
+            runOnUiThread(() -> {
+                try {
+                    final Intent retry = new Intent(this, CastKeepAliveService.class);
+                    retry.setAction(CastKeepAliveService.ACTION_START);
+                    retry.putExtra("title", title == null ? "影小集" : title);
+                    retry.putExtra("proxy_mode", proxyMode);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(retry);
+                    } else {
+                        startService(retry);
+                    }
+                } catch (Exception e2) {
+                    Log.e(TAG, "主线程重试启动保活服务仍失败: " + e2.getMessage(), e2);
+                }
+            });
         }
         // 非华为设备直连模式不弹窗打扰；华为/鸿蒙或本地中转模式需确保通知与电池白名单已放行
         if (!proxyMode && !isHuaweiOrHonor()) return;
@@ -1802,6 +1819,7 @@ public class MainActivity extends Activity {
         private final Handler heartbeatHandler = new Handler(Looper.getMainLooper());
         private String currentTitle = "正在投屏";
         private int heartbeatTick = 0;
+        private int stoppedStateCount = 0;
         private final Runnable heartbeatTask = new Runnable() {
             @Override
             public void run() {
@@ -1825,8 +1843,17 @@ public class MainActivity extends Activity {
                         castProxyExecutor.submit(() -> {
                             try {
                                 String state = queryTransportState(d);
-                                if ("STOPPED".equalsIgnoreCase(state) || "NO_MEDIA_PRESENT".equalsIgnoreCase(state)) {
-                                    heartbeatHandler.post(() -> stopAllAndSelf(false));
+                                boolean stopped = "STOPPED".equalsIgnoreCase(state)
+                                        || "NO_MEDIA_PRESENT".equalsIgnoreCase(state);
+                                // 单次返回 STOPPED 可能只是切分片/起播瞬间的瞬态，连续两次才认定电视真的停了，
+                                // 避免一次误判就把保活锁、中转和前台服务全部释放导致后台卡死。
+                                if (stopped) {
+                                    stoppedStateCount++;
+                                    if (stoppedStateCount >= 2) {
+                                        heartbeatHandler.post(() -> stopAllAndSelf(false));
+                                    }
+                                } else {
+                                    stoppedStateCount = 0;
                                 }
                             } catch (Exception ignored) { }
                         });
@@ -1887,6 +1914,7 @@ public class MainActivity extends Activity {
             proxyMode = intent != null ? intent.getBooleanExtra("proxy_mode", activeCastUsingProxy) : activeCastUsingProxy;
             running = true;
             heartbeatTick = 0;
+            stoppedStateCount = 0;
             ensureChannel();
             ensureMediaSession(title);
 
@@ -1960,6 +1988,7 @@ public class MainActivity extends Activity {
             running = false;
             proxyMode = false;
             activeCastUsingProxy = false;
+            stoppedStateCount = 0;
             heartbeatHandler.removeCallbacks(heartbeatTask);
             if (sendTvStop) {
                 final Device d = activeCastDevice;

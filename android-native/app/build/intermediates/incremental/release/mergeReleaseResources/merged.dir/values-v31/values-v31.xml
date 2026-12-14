@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Yingxiaoji" parent="Theme.Yingxiaoji.Base">
+        <item name="android:windowSplashScreenBackground">#0B1220</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/logo_splash_safe</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0B1220</item>
+        <item name="android:windowSplashScreenAnimationDuration">300</item>
+        <item name="android:windowBackground">@drawable/launch_background</item>
+    </style>
+</resources>

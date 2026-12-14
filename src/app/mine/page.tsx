@@ -109,10 +109,10 @@ export default function MinePage() {
   ].slice(0, 3);
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] pb-44 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-transparent pb-44 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      <header className="sticky top-0 z-30 bg-[#eef3ff]/96 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-6 dark:bg-[#0b101a]/88">
+      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-6 dark:bg-[#0b101a]/88">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
           <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
           <Link

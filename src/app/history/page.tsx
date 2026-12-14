@@ -169,11 +169,11 @@ export default function HistoryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_26%,#fcfbfd_54%,#ffffff_100%)] pb-10 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-transparent pb-10 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
       {/* 吸顶顶栏：返回 + 观看历史 + 管理 */}
-      <header className="sticky top-0 z-30 bg-[#eef2ff]/90 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:pt-5 dark:bg-[#0b101a]/90">
+      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:pt-5 dark:bg-[#0b101a]/90">
         <div className="mx-auto w-full max-w-3xl">
           <div className="grid grid-cols-[40px_1fr_40px] items-center">
             <button

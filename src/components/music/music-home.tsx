@@ -280,11 +280,11 @@ export function MusicHome() {
   const isCurrent = (track: Track) => Boolean(current && trackKey(current) === trackKey(track));
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#fdf4ec_0%,#fbf5fa_24%,#f9f7fd_56%,#ffffff_100%)] pb-52 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-transparent pb-52 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
       {/* 顶部：标题 + 常驻搜索框 + 分区 Tab / 搜索结果范围 */}
-      <header className="sticky top-0 z-30 bg-[#fdf5ef]/85 px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/85">
+      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/85">
         <div className="mx-auto w-full max-w-3xl">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">

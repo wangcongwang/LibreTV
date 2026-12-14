@@ -1,0 +1,2 @@
+-keep class com.yingxiaoji.app.data.model.** { *; }
+-dontwarn okhttp3.**

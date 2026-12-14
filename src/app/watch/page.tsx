@@ -306,7 +306,7 @@ function WatchContent() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen flex flex-col bg-transparent text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef3ff]/90 backdrop-blur-xl dark:border-white/10 dark:bg-[#0b101a]/88">
         <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 grid grid-cols-[1fr_minmax(0,2fr)_1fr] items-center gap-2">
           <div className="flex items-center gap-1">

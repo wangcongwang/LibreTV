@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">影小集</string>
+    <string name="notification_channel_music">音乐播放</string>
+    <string name="notch_accessibility_desc">仅用于让顶部音乐胶囊在鸿蒙系统的挖孔区域可以点击。不会读取屏幕内容，也不会监听其他应用。</string>
+</resources>

@@ -260,7 +260,7 @@ function HomeContent() {
       className={cn(
         'relative min-h-screen flex flex-col',
         !urlQuery &&
-          'bg-[linear-gradient(180deg,#eef2ff_0%,#f7f3fc_22%,#fcfbfd_48%,#ffffff_100%)] text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content'
+          'bg-transparent text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content'
       )}
     >
       <Header

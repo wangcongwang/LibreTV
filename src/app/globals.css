@@ -127,18 +127,19 @@ body {
     box-shadow: 0 6px 20px rgba(60, 40, 110, 0.06);
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm transition-all active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed;
     /* 统一焦点环：键盘用户可见，与 .input 同一规格 */
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40;
   }
   .btn-primary {
-    @apply btn bg-accent text-on-accent hover:bg-accent-hover;
+    @apply btn text-white shadow-[0_6px_16px_rgba(139,107,255,0.32)];
+    background-image: linear-gradient(135deg, #8b6bff 0%, #ff6ba8 100%);
   }
   .btn-ghost {
-    @apply btn bg-chip text-muted hover:bg-hover hover:text-content border border-line;
+    @apply btn bg-white/85 text-muted hover:text-content border border-line/70 dark:bg-white/10 dark:border-white/10;
   }
   .input {
-    @apply bg-chip border border-line rounded-md px-3 py-2 text-sm text-content placeholder:text-faint;
+    @apply bg-white border border-line/60 rounded-2xl px-4 py-2.5 text-sm text-content placeholder:text-faint shadow-[0_2px_10px_rgba(60,40,110,0.04)] dark:bg-white/10 dark:border-white/10 dark:shadow-none;
     @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:border-accent;
   }
   .tag {
@@ -150,8 +151,28 @@ body {
   }
   /* 胶囊控件（筛选、分类标签）：统一内边距与圆角 */
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] transition-colors;
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition-colors bg-white/80 shadow-[0_1px_4px_rgba(60,40,110,0.06)] dark:bg-white/10 dark:shadow-none;
   }
+  /* 页面切换动效：所有路由统一淡入上移，贴近 App 的转场手感 */
+  @keyframes app-page-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .app-page-enter {
+    animation: app-page-in 0.22s ease-out both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .app-page-enter {
+      animation: none;
+    }
+  }
+
   .scrollbar-thin::-webkit-scrollbar {
     width: 6px;
     height: 6px;

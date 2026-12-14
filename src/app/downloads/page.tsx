@@ -485,11 +485,11 @@ export default function DownloadsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#f1edff_0%,#f7f5fc_26%,#ffffff_100%)] pb-28 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-transparent pb-28 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} transparentHome scrolled={scrolled} />
 
       {/* 吸顶顶栏：本地下载 + 管理 */}
-      <header className="sticky top-0 z-30 bg-[#f3f0ff]/85 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:bg-transparent sm:pt-5 dark:bg-[#0b101a]/85">
+      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:bg-transparent sm:pt-5 dark:bg-[#0b101a]/85">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
           <h1 className="text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">本地下载</h1>
 

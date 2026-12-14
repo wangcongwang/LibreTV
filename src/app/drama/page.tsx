@@ -260,10 +260,10 @@ export default function DramaPage() {
     setExpanded((prev) => ({ ...prev, [key]: !prev[key] }));
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#ece7fa_0%,#f7f3fd_18%,#fbfaff_45%,#ffffff_100%)] pb-44 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-transparent pb-44 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      <header className="sticky top-0 z-30 bg-[#f5f2fd]/88 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/88">
+      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/88">
         <div className="mx-auto w-full max-w-3xl">
           {/* 标题行：页面下滑后，搜索框会缩小并停靠到这一行右端 */}
           <div className="flex h-11 items-center">

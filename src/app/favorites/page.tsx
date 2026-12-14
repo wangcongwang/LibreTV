@@ -37,10 +37,10 @@ export default function FavoritesPage() {
   const isCurrent = (t: Track) => Boolean(current && trackKey(current) === trackKey(t));
 
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#fdf4ec_0%,#fbf5fa_26%,#f9f7fd_56%,#ffffff_100%)] pb-24 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-transparent pb-24 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
-      <header className="sticky top-0 z-30 bg-[#fdf5ef]/90 px-4 pb-2.5 pt-[max(14px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-6 dark:bg-[#0b101a]/88">
+      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-6 dark:bg-[#0b101a]/88">
         <div className="mx-auto grid w-full max-w-3xl grid-cols-[40px_1fr_40px] items-center">
           <button
             type="button"
