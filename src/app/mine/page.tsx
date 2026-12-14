@@ -176,45 +176,6 @@ export default function MinePage() {
           />
         </section>
 
-        {/* 我的收藏通栏入口卡片 */}
-        <section className="pt-1">
-          <Link
-            href="/favorites"
-            className="flex items-center gap-3.5 rounded-2xl border border-black/[0.05] bg-white px-4 py-3.5 shadow-[0_4px_16px_rgba(60,40,110,0.05)] transition-transform active:scale-[0.99] dark:border-line dark:bg-surface dark:shadow-none"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#ec4899] text-white shadow-[0_4px_12px_rgba(236,72,153,0.28)]">
-              <HeartIcon className="h-5 w-5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] font-semibold text-neutral-900 dark:text-content">
-                我的收藏
-              </span>
-              <span className="mt-0.5 block truncate text-[12px] text-neutral-400 dark:text-muted">
-                {favorites.length > 0 ? `${favorites.length} 首已收藏歌曲` : '暂无收藏歌曲'}
-              </span>
-            </span>
-            {favoriteTracks.length > 0 ? (
-              <span className="flex shrink-0 items-center -space-x-2">
-                {favoriteTracks.slice(0, 3).map((t, idx) => (
-                  <span
-                    key={`${t.name}-${idx}`}
-                    className="h-7 w-7 overflow-hidden rounded-lg border border-white bg-[#1a1230] shadow-sm dark:border-[#141c29]"
-                  >
-                    {t.cover ? (
-                      <SmartImage url={t.cover} mode={imageMode} alt={t.name} className="h-full w-full object-cover" />
-                    ) : (
-                      <CoverArt seed={t.album || t.name} className="h-full w-full" />
-                    )}
-                  </span>
-                ))}
-              </span>
-            ) : (
-              <span className="shrink-0 text-[12px] text-neutral-400 dark:text-muted">查看全部</span>
-            )}
-            <ChevronRightIcon className="h-4 w-4 shrink-0 text-neutral-300 dark:text-muted" />
-          </Link>
-        </section>
-
         {/* 我创建的歌单：右上角创建入口，长按条目可删除 */}
         <section>
           <div className="mb-2.5 flex items-center justify-between">
