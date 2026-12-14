@@ -41,6 +41,16 @@ export async function downloadMusicTrack(track: Track): Promise<{ ok: boolean; e
   const id = `music_${trackKey(track)}_${now}`;
   const title = `${track.name}${track.artist ? ` - ${track.artist}` : ''}`;
 
+  // 已下载过就不再重复下载（安卓端同规则），直接复用下载管理里的记录
+  try {
+    const existing = await db.downloads.toArray();
+    if (existing.some((item) => item.title === title && item.status === 'completed')) {
+      return { ok: true };
+    }
+  } catch {
+    /* 读库失败时照常下载 */
+  }
+
   const entry: DownloadTaskEntry = {
     id,
     url: '',
