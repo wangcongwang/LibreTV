@@ -281,7 +281,7 @@ function SearchPageContent() {
               {Array.from({ length: 3 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="w-[82vw] sm:w-[320px] shrink-0 rounded-2xl border border-line bg-surface p-3.5 space-y-3"
+                  className="w-[296px] shrink-0 rounded-2xl border border-line bg-surface p-3.5 space-y-3"
                 >
                   <div className="h-5 w-24 rounded bg-chip animate-pulse" />
                   {Array.from({ length: 6 }).map((__, i) => (
@@ -302,7 +302,7 @@ function SearchPageContent() {
                 <section
                   key={board.id}
                   aria-label={board.title}
-                  className="w-[82vw] sm:w-[330px] shrink-0 snap-start rounded-2xl border border-line bg-surface p-3.5 shadow-sm"
+                  className="w-[296px] shrink-0 snap-start rounded-2xl border border-line bg-surface p-3.5"
                 >
                   <div className="flex items-baseline gap-1.5 mb-3">
                     <h2 className={cn('text-base font-bold', board.accent)}>{board.title}</h2>
