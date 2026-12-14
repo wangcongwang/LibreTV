@@ -50,6 +50,7 @@ RSYNC_OPTS=(
   --exclude '.env'
   --exclude '.deploy.env'
   --exclude 'tsconfig.tsbuildinfo'
+  --exclude 'android-native/'
   --exclude 'android-packages/build/'
   --exclude 'android-packages/*.apk'
   --exclude 'mac-packages/build/dmg/'
