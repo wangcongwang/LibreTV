@@ -567,7 +567,7 @@ function CategoryCarousel({
   if (items.length === 0) return null;
 
   return (
-    <div className="relative mb-4 select-none">
+    <div className="relative mb-4 select-none px-3.5 sm:px-0">
       <div
         ref={railRef}
         className="flex snap-x snap-mandatory gap-0 overflow-x-auto pb-1 no-scrollbar"
