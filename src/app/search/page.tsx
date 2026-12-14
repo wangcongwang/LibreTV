@@ -171,10 +171,23 @@ function SearchPageContent() {
   useEffect(() => setVisibleCount(RESULT_PAGE_SIZE), [groups]);
 
   return (
-    <div className="min-h-screen bg-page text-content flex flex-col">
+    <div className="min-h-screen bg-transparent text-content flex flex-col">
       {/* 顶部搜索栏：输入框 + 取消按钮 */}
-      <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur border-b border-line">
-        <div className="max-w-6xl mx-auto h-14 px-3 sm:px-4 flex items-center gap-2.5">
+      <header className="sticky top-0 z-40 bg-white/72 backdrop-blur-xl dark:bg-[#0b101a]/85">
+        <div className="mx-auto flex h-[52px] w-full max-w-3xl items-center gap-2 px-3.5">
+          <button
+            type="button"
+            aria-label="返回"
+            onClick={() => {
+              if (window.history.length > 1) router.back();
+              else router.push('/');
+            }}
+            className="-ml-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-700 active:scale-95 dark:text-content"
+          >
+            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+          </button>
           <div ref={searchHistory.containerRef} className="relative flex-1 min-w-0">
             <form
               className="w-full"
@@ -249,19 +262,13 @@ function SearchPageContent() {
 
           <button
             type="button"
-            className="shrink-0 px-2 py-1 text-sm font-medium text-content hover:text-accent transition-colors"
+            disabled={!input.trim()}
+            className="shrink-0 rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-[13px] py-1.5 text-[13px] font-semibold text-white disabled:opacity-45"
             onClick={() => {
-              if (urlQuery) {
-                setInput('');
-                router.replace('/search', { scroll: false });
-              } else if (window.history.length > 1) {
-                router.back();
-              } else {
-                router.push('/');
-              }
+              if (input.trim()) runSearch(input);
             }}
           >
-            取消
+            搜索
           </button>
         </div>
       </header>

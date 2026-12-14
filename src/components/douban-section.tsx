@@ -217,10 +217,10 @@ function DoubanView({
     queryFn: async ({ signal }) => {
       const base = { country: '', yearRange: filterYearRange, genre: '', sort: 'T' };
       const [anime, variety] = await Promise.all([
-        api.douban('tv', '动画', 0, 10, signal, base),
-        api.douban('tv', '综艺', 0, 10, signal, base),
+        api.douban('tv', '动画', 0, 12, signal, base),
+        api.douban('tv', '综艺', 0, 12, signal, base),
       ]);
-      return { items: interleaveDoubanItems(anime.items, variety.items, 10) };
+      return { items: interleaveDoubanItems(anime.items, variety.items, 20) };
     },
   });
 
@@ -282,6 +282,14 @@ function DoubanView({
   const items = useMemo(() => mergeRecommendationPages(query.data?.pages ?? []), [query.data]);
   const carouselItems = useMemo(() => (carouselQuery.data?.items ?? []).slice(0, 10), [carouselQuery.data]);
   const { hasNextPage, isFetching, isFetchNextPageError, fetchNextPage } = query;
+
+  // 首页与安卓一致：一次拉满 200 条（热门推荐 100 + 热播精选 100）
+  useEffect(() => {
+    if (type !== 'home') return;
+    if ((query.data?.pages.length ?? 0) >= 4) return;
+    if (!hasNextPage || isFetching || isFetchNextPageError) return;
+    void fetchNextPage({ cancelRefetch: false });
+  }, [type, query.data?.pages.length, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
   useEffect(() => {
     const target = loadMoreRef.current;
@@ -367,7 +375,7 @@ function DoubanView({
             scrolled ? 'bg-white dark:bg-[#0d1526]/90 dark:backdrop-blur-md' : 'bg-transparent',
             isTv
               ? 'top-[63px] -mx-8 px-8 py-2 mb-3'
-              : 'top-[52px] sm:top-[55px] pt-[1px] -mx-3 px-3 sm:-mx-4 sm:px-4 pb-1.5 mb-2'
+              : 'top-[52px] sm:top-[55px] pt-[1px] -mx-3.5 px-3.5 sm:-mx-4 sm:px-4 py-1 mb-1'
           )}
         >
           <div className={cn(isTv ? 'flex flex-wrap gap-2 items-baseline' : 'flex items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden')}>
@@ -532,7 +540,10 @@ function CategoryCarousel({
   const step = () => {
     const rail = railRef.current;
     const first = rail?.children[0] as HTMLElement | undefined;
-    return first ? first.offsetWidth + 12 : 0;
+    const second = rail?.children[1] as HTMLElement | undefined;
+    if (!first) return 0;
+    // 用相邻两卡的偏移差算步长，宽度/间距变化时都不会漂移
+    return second ? second.offsetLeft - first.offsetLeft : first.offsetWidth;
   };
 
   const scrollToIndex = (i: number, smooth = true) => {
@@ -789,7 +800,10 @@ function HomeFeed({
   loading: boolean;
   onPick: (title: string) => void;
 }) {
-  const [openRow, setOpenRow] = useState<'hot' | 'anime' | 'picks' | null>(null);
+  // 与安卓一致：三个区块默认展开为大网格，点“收起”切成横滑行
+  const [expanded, setExpanded] = useState({ hot: true, anime: true, picks: true });
+  const toggle = (key: 'hot' | 'anime' | 'picks') =>
+    setExpanded((v) => ({ ...v, [key]: !v[key] }));
 
   if (loading && items.length === 0) {
     return (
@@ -797,9 +811,9 @@ function HomeFeed({
         {[0, 1].map((row) => (
           <div key={row} className="space-y-3">
             <div className="h-4 w-20 rounded bg-black/10 dark:bg-white/10" />
-            <div className="flex gap-3">
-              {[0, 1, 2, 3].map((i) => (
-                <div key={i} className="aspect-[2/3] w-[96px] shrink-0 rounded-xl bg-black/5 dark:bg-white/10 animate-pulse" />
+            <div className="grid grid-cols-3 gap-x-2.5 gap-y-3">
+              {[0, 1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="aspect-[3/4] rounded-xl bg-black/5 dark:bg-white/10 animate-pulse" />
               ))}
             </div>
           </div>
@@ -808,39 +822,87 @@ function HomeFeed({
     );
   }
 
-  const hot = items.slice(0, 12);
-  const picks = items.slice(12, 24);
+  const hot = items.slice(0, 100);
+  const picks = items.slice(100, 200);
   if (hot.length === 0) return <p className="py-8 text-center text-sm text-faint">该分类暂无推荐内容</p>;
 
   return (
-    <div className="space-y-6">
-      <FeedRow
-        title="热门推荐"
-        expanded={openRow === 'hot'}
-        onToggle={() => setOpenRow((v) => (v === 'hot' ? null : 'hot'))}
-      >
-        <PosterRail items={hot} onPick={onPick} expanded={openRow === 'hot'} />
+    <div className="space-y-5">
+      <FeedRow title="热门推荐" expanded={expanded.hot} onToggle={() => toggle('hot')}>
+        {expanded.hot ? (
+          <PosterGrid items={hot} onPick={onPick} />
+        ) : (
+          <PosterRail items={hot} onPick={onPick} />
+        )}
       </FeedRow>
 
-      {(animeItems.length > 0 || loading) && (
-        <FeedRow
-          title="动漫综艺"
-          expanded={openRow === 'anime'}
-          onToggle={() => setOpenRow((v) => (v === 'anime' ? null : 'anime'))}
-        >
-          <LandscapeRail items={animeItems} onPick={onPick} expanded={openRow === 'anime'} />
+      {animeItems.length > 0 && (
+        <FeedRow title="动漫综艺" expanded={expanded.anime} onToggle={() => toggle('anime')}>
+          {expanded.anime ? (
+            <LandscapeGrid items={animeItems} onPick={onPick} />
+          ) : (
+            <LandscapeRail items={animeItems} onPick={onPick} />
+          )}
         </FeedRow>
       )}
 
       {picks.length > 0 && (
-        <FeedRow
-          title="热播精选"
-          expanded={openRow === 'picks'}
-          onToggle={() => setOpenRow((v) => (v === 'picks' ? null : 'picks'))}
-        >
-          <PosterRail items={picks} onPick={onPick} expanded={openRow === 'picks'} />
+        <FeedRow title="热播精选" expanded={expanded.picks} onToggle={() => toggle('picks')}>
+          {expanded.picks ? (
+            <PosterGrid items={picks} onPick={onPick} />
+          ) : (
+            <PosterRail items={picks} onPick={onPick} />
+          )}
         </FeedRow>
       )}
+    </div>
+  );
+}
+
+/** 三列海报网格：与安卓 ThreeColPosterGrid 一致（3 列、列距 10、行距 12） */
+function PosterGrid({ items, onPick }: { items: DoubanItem[]; onPick: (t: string) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-x-2.5 gap-y-3 px-0.5">
+      {items.map((item) => (
+        <PosterTile key={item.id} item={item} onClick={() => onPick(item.title)} />
+      ))}
+    </div>
+  );
+}
+
+/** 横滑海报行：收起态，与安卓 HorizontalPosterRow 一致 */
+function PosterRail({ items, onPick }: { items: DoubanItem[]; onPick: (t: string) => void }) {
+  return (
+    <div className="-mx-3.5 flex gap-2.5 overflow-x-auto px-3.5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {items.map((item) => (
+        <div key={item.id} className="w-[108px] shrink-0">
+          <PosterTile item={item} onClick={() => onPick(item.title)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 两列横版网格：与安卓 TwoColLandscapeGrid 一致 */
+function LandscapeGrid({ items, onPick }: { items: DoubanItem[]; onPick: (t: string) => void }) {
+  return (
+    <div className="grid grid-cols-2 gap-2.5">
+      {items.map((item) => (
+        <LandscapeTile key={item.id} item={item} onClick={() => onPick(item.title)} />
+      ))}
+    </div>
+  );
+}
+
+/** 横滑横版行：收起态，与安卓 HorizontalLandscapeRow 一致 */
+function LandscapeRail({ items, onPick }: { items: DoubanItem[]; onPick: (t: string) => void }) {
+  return (
+    <div className="-mx-3.5 flex gap-2.5 overflow-x-auto px-3.5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {items.map((item) => (
+        <div key={item.id} className="w-[164px] shrink-0">
+          <LandscapeTile item={item} onClick={() => onPick(item.title)} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -858,17 +920,14 @@ function FeedRow({
 }) {
   return (
     <section>
-      <div className="mb-2.5 flex items-center justify-between">
+      <div className="flex items-center justify-between px-3.5 py-2">
         <h2 className="text-[16px] font-semibold tracking-tight text-neutral-900 dark:text-white">{title}</h2>
         <button
           type="button"
           onClick={onToggle}
-          className="flex items-center gap-0.5 text-[11px] text-neutral-400 active:opacity-60"
+          className="px-1 py-1 text-[12px] text-neutral-400 active:opacity-60"
         >
-          {expanded ? '收起' : '查看更多'}
-          <svg className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
-            <path strokeLinecap="round" strokeLinejoin="round" d={expanded ? 'M18 15l-6-6-6 6' : 'M9 5l7 7-7 7'} />
-          </svg>
+          {expanded ? '收起' : '查看更多 >'}
         </button>
       </div>
       {children}
@@ -943,55 +1002,6 @@ function LandscapeTile({ item, onClick }: { item: DoubanItem; onClick: () => voi
   );
 }
 
-function PosterRail({ items, onPick, expanded }: { items: DoubanItem[]; onPick: (t: string) => void; expanded: boolean }) {
-  if (expanded) {
-    return (
-      <div className="grid grid-cols-3 gap-2.5 sm:grid-cols-5 lg:grid-cols-6">
-        {items.map((item) => (
-          <PosterTile key={item.id} item={item} onClick={() => onPick(item.title)} />
-        ))}
-      </div>
-    );
-  }
-  // 默认两行：手机 3 列×2 行 = 6 个，sm 5 列×2 行 = 10 个，lg 6 列×2 行 = 12 个
-  return (
-    <div className="grid grid-cols-3 gap-x-2.5 gap-y-3 sm:grid-cols-5 lg:grid-cols-6 [&>*:nth-child(n+7)]:hidden sm:[&>*:nth-child(n+11)]:hidden lg:[&>*:nth-child(n+13)]:hidden">
-      {items.map((item) => (
-        <PosterTile key={item.id} item={item} onClick={() => onPick(item.title)} />
-      ))}
-    </div>
-  );
-}
-
-function LandscapeRail({ items, onPick, expanded }: { items: DoubanItem[]; onPick: (t: string) => void; expanded: boolean }) {
-  if (items.length === 0) {
-    return (
-      <div className="flex gap-3">
-        {[0, 1, 2].map((i) => (
-          <div key={i} className="aspect-video w-[144px] shrink-0 rounded-[14px] bg-black/5 dark:bg-white/10 animate-pulse" />
-        ))}
-      </div>
-    );
-  }
-  if (expanded) {
-    return (
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-        {items.map((item) => (
-          <LandscapeTile key={item.id} item={item} onClick={() => onPick(item.title)} />
-        ))}
-      </div>
-    );
-  }
-  // 默认两行：手机 2 列×2 行 = 4 个，sm 3 列×2 行 = 6 个
-  return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 [&>*:nth-child(n+5)]:hidden sm:[&>*:nth-child(n+7)]:hidden">
-      {items.map((item) => (
-        <LandscapeTile key={item.id} item={item} onClick={() => onPick(item.title)} />
-      ))}
-    </div>
-  );
-}
-
 function TypeButton({
   active,
   isTv,
@@ -1010,11 +1020,11 @@ function TypeButton({
         isTv ? 'rounded-full px-4 py-1.5' : 'rounded-full px-3.5 py-[7px] text-[12.5px]',
         active
           ? isTv
-            ? 'bg-[#8b6bff] text-lg font-bold text-white'
-            : 'bg-[#8b6bff] font-semibold text-white shadow-[0_4px_12px_rgba(139,107,255,0.28)]'
+            ? 'bg-[linear-gradient(135deg,#8b6bff,#ff6ba8)] text-lg font-semibold text-white'
+            : 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-semibold text-white'
           : isTv
-            ? 'bg-white/70 text-base font-medium text-neutral-900/60 dark:bg-white/10 dark:text-white/70'
-            : 'bg-white/85 font-medium text-neutral-500 shadow-[0_1px_4px_rgba(60,40,110,0.06)] dark:bg-white/10 dark:text-white/60'
+            ? 'bg-white/80 text-base font-normal text-neutral-900/70 dark:bg-white/10 dark:text-white/70'
+            : 'border border-[#e6e8ee] bg-white font-normal text-neutral-900 dark:border-white/10 dark:bg-[#16202e] dark:text-content'
       )}
       onClick={onClick}
       aria-pressed={active}

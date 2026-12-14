@@ -127,7 +127,7 @@ export function MusicHome() {
 
   const q = query.trim();
   const searching = q.length > 0;
-  const showFullSearch = !scrolled || searchExpanded || searching || focused;
+  const showFullSearch = searchExpanded || searching || focused;
 
   // 搜索历史：本地保存最近 8 条，供聚焦搜索框时快速回填
   useEffect(() => {
@@ -286,71 +286,52 @@ export function MusicHome() {
       {/* 顶部：标题 + 常驻搜索框 + 分区 Tab / 搜索结果范围 */}
       <header className="sticky top-0 z-30 bg-white/72 px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/85">
         <div className="mx-auto w-full max-w-3xl">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <h1 className="text-[22px] font-bold tracking-tight">听歌</h1>
-              <svg className="h-5 w-6 shrink-0" viewBox="0 0 24 20" fill="none" aria-hidden>
-                <defs>
-                  <linearGradient id="music-title-wave" x1="0" y1="0" x2="24" y2="0" gradientUnits="userSpaceOnUse">
-                    <stop offset="0%" stopColor="#8b6bff" />
-                    <stop offset="100%" stopColor="#ff6ba8" />
-                  </linearGradient>
-                </defs>
-                <rect x="1" y="7" width="2.6" height="6" rx="1.3" fill="url(#music-title-wave)" />
-                <rect x="6" y="3" width="2.6" height="14" rx="1.3" fill="url(#music-title-wave)" />
-                <rect x="11" y="1" width="2.6" height="18" rx="1.3" fill="url(#music-title-wave)" />
-                <rect x="16" y="5" width="2.6" height="10" rx="1.3" fill="url(#music-title-wave)" />
-                <rect x="21" y="8" width="2.6" height="4" rx="1.3" fill="url(#music-title-wave)" />
-              </svg>
-            </div>
-            <div className="flex items-center gap-2">
+          {/* 顶栏：标题 + 常驻搜索胶囊（与安卓 MusicScreen 一致） */}
+          <div className="flex items-center gap-2.5">
+            {showFullSearch ? (
               <button
                 type="button"
-                aria-label="展开搜索"
+                aria-label="返回"
                 onClick={() => {
-                  setSearchExpanded(true);
-                  requestAnimationFrame(() => searchRef.current?.focus());
+                  setSearchExpanded(false);
+                  setFocused(false);
+                  setQuery('');
+                  searchRef.current?.blur();
                 }}
-                className={cn(
-                  'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-black/5 bg-white/90 text-neutral-600 shadow-[0_2px_10px_rgba(60,40,110,0.08)] transition-all duration-300 ease-out active:scale-95 dark:border-line dark:bg-surface dark:text-content',
-                  showFullSearch ? 'pointer-events-none scale-75 opacity-0' : 'scale-100 opacity-100'
-                )}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-700 active:scale-95 dark:text-content"
               >
-                <SearchIcon className="h-4 w-4" />
+                <svg className="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
               </button>
-            </div>
-          </div>
-
-          <div
-            className={cn(
-              'origin-top transition-all duration-200 ease-out',
-              showFullSearch ? 'mt-4 max-h-12 opacity-100' : 'pointer-events-none mt-0 max-h-0 overflow-hidden opacity-0'
+            ) : (
+              <h1 className="shrink-0 text-[21px] font-bold tracking-tight">听歌</h1>
             )}
-          >
+
             <form
-              className="relative flex h-10 w-full items-center gap-2 rounded-full border border-black/5 bg-white pl-3.5 pr-2.5 shadow-[0_2px_12px_rgba(60,40,110,0.06)] dark:border-line dark:bg-surface"
               onSubmit={(e) => {
                 e.preventDefault();
                 commitSearch(q);
                 searchRef.current?.blur();
               }}
+              className="flex h-[38px] min-w-0 flex-1 items-center gap-1.5 rounded-full border border-[#e6e8ee] bg-white pl-3 pr-2 shadow-[0_2px_10px_rgba(60,40,110,0.05)] dark:border-white/10 dark:bg-surface"
             >
               <SearchIcon className="h-4 w-4 shrink-0 text-neutral-400" />
               <input
                 ref={searchRef}
-                type="search"
-                value={query}
+                value={q}
                 onChange={(e) => setQuery(e.target.value)}
-                onFocus={() => setFocused(true)}
-                onBlur={() => {
-                  setFocused(false);
+                onFocus={() => {
+                  setFocused(true);
+                  setSearchExpanded(true);
                 }}
-                placeholder="搜索歌曲、歌手、歌单..."
-                aria-label="搜索歌曲、歌手、歌单"
+                onBlur={() => window.setTimeout(() => setFocused(false), 120)}
+                placeholder="搜索歌曲、歌单、歌手..."
+                className="min-w-0 flex-1 bg-transparent text-[13px] text-neutral-900 outline-none placeholder:text-neutral-400 dark:text-content"
                 enterKeyHint="search"
-                className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-neutral-900 outline-none placeholder:text-neutral-400 [&::-webkit-search-cancel-button]:appearance-none dark:text-content"
+                aria-label="搜索歌曲、歌单、歌手"
               />
-              {query && (
+              {q && (
                 <button
                   type="button"
                   aria-label="清空搜索"
@@ -366,42 +347,38 @@ export function MusicHome() {
                 </button>
               )}
             </form>
+
+            {showFullSearch && (
+              <button
+                type="button"
+                disabled={!q.trim()}
+                onClick={() => {
+                  commitSearch(q);
+                  searchRef.current?.blur();
+                }}
+                className="shrink-0 rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-[13px] py-1.5 text-[13px] font-semibold text-white disabled:opacity-45"
+              >
+                搜索
+              </button>
+            )}
           </div>
 
-          {searching ? (
-            <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
-              {SCOPES.map((sc) => (
-                <button
-                  key={sc.id}
-                  type="button"
-                  onClick={() => setScope(sc.id)}
-                  className={cn(
-                    'shrink-0 rounded-full px-3 py-1 text-[12px] transition-colors',
-                    scope === sc.id
-                      ? 'border border-[#d8ccff] bg-[#efeaff] font-medium text-[#7c3aed] dark:border-[#8b6bff]/40 dark:bg-[#8b6bff]/20 dark:text-[#c7b5ff]'
-                      : 'border border-black/5 bg-white/90 text-neutral-600 dark:border-line dark:bg-surface dark:text-muted'
-                  )}
-                >
-                  {sc.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="mt-2 flex items-center gap-6 overflow-x-auto no-scrollbar sm:gap-8">
+          {/* 分区胶囊：与安卓 YxjTabChips 一致 */}
+          {!showFullSearch && (
+            <div className="mt-1.5 flex gap-2 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {TABS.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => resetToTab(t.id)}
                   className={cn(
-                    'relative shrink-0 pb-2 pt-1 text-[14px] transition-colors',
-                    tab === t.id ? 'font-semibold text-neutral-900 dark:text-content' : 'text-neutral-500 dark:text-muted'
+                    'shrink-0 rounded-full px-3.5 py-[7px] text-[12.5px] transition-colors',
+                    tab === t.id
+                      ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-semibold text-white'
+                      : 'border border-[#e6e8ee] bg-white font-normal text-neutral-900 dark:border-white/10 dark:bg-[#16202e] dark:text-content'
                   )}
                 >
                   {t.label}
-                  {tab === t.id && (
-                    <span className="absolute bottom-0 left-1/2 h-[3px] w-5 -translate-x-1/2 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8]" />
-                  )}
                 </button>
               ))}
             </div>
