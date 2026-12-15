@@ -612,12 +612,12 @@ export function PlayerShell({
       type: 'm3u8',
       volume: 0.8,
       autoplay: true,
-      pip: true,
-      autoMini: true,
-      screenshot: true,
+      pip: false,
+      autoMini: false,
+      screenshot: false,
       setting: true,
-      playbackRate: true,
-      aspectRatio: true,
+      playbackRate: false,
+      aspectRatio: false,
       fullscreen: true,
       fullscreenWeb: true,
       // 恒传 true，不跟设置项走：库的 miniProgressBar 插件只在构造时注册、运行时不可换，
@@ -631,7 +631,7 @@ export function PlayerShell({
       playsInline: true,
       airplay: true,
       hotkey: false,
-      theme: '#2563eb',
+      theme: '#8b5cf6',
       lang: navigator.language.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en',
       moreVideoAttr: { crossOrigin: 'anonymous', playsInline: true },
       // 上/下集放在播放键右侧：换集是看剧最高频的动作，不该让用户滚回页面下方找按钮
@@ -1336,11 +1336,6 @@ export function PlayerShell({
               撤销
             </button>
           )}
-        </div>
-      )}
-      {autoplayNext && !error && (
-        <div className="absolute bottom-16 right-3 text-[10px] text-muted bg-black/50 px-2 py-0.5 rounded pointer-events-none">
-          自动连播已开启
         </div>
       )}
       <CastPanel

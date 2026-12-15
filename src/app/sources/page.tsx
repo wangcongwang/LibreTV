@@ -11,7 +11,7 @@ export default function SourcesPage() {
     <div className="relative min-h-screen flex flex-col bg-transparent text-content dark:bg-none dark:bg-[#0b101a]">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav transparentHome />
 
-      <header className="sticky top-0 z-30 bg-transparent px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] sm:top-14 sm:pt-4">
+      <header className="sticky top-0 z-30 bg-white/70 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:top-14 sm:pt-4">
         <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
           <button
             type="button"
@@ -23,7 +23,7 @@ export default function SourcesPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
-          <h1 className="text-[18px] font-bold leading-tight tracking-tight text-content">数据源管理</h1>
+          <h1 className="text-[24px] font-bold leading-tight tracking-tight text-content">数据源管理</h1>
         </div>
       </header>
 

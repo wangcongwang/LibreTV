@@ -596,3 +596,13 @@ body {
 .drama-portrait-full .art-video-player .art-video {
   border-radius: 0 !important;
 }
+
+
+/* 播放器进度条：与安卓一致的紫粉渐变，替换 ArtPlayer 默认蓝色圆点 */
+.art-video-player .art-progress-indicator {
+  background: linear-gradient(135deg, #8b6bff 0%, #ff6ba8 100%) !important;
+  box-shadow: 0 0 8px rgba(139, 107, 255, 0.55);
+}
+.art-video-player .art-progress-loaded {
+  background: rgba(255, 255, 255, 0.28) !important;
+}

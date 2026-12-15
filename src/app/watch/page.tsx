@@ -573,14 +573,6 @@ function WatchContent() {
                       {currentIndex + 1}/{Math.max(1, episodes.length)}{epUnit}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    aria-label="分享短剧"
-                    onClick={() => void handleShare()}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black/35 text-white backdrop-blur-sm active:scale-90"
-                  >
-                    <ShareSvg className="h-[18px] w-[18px]" />
-                  </button>
                 </div>
               </div>
 
@@ -594,11 +586,6 @@ function WatchContent() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a16.8 16.8 0 0 1-3.2 4.3M6.6 6.6C4.2 8.2 2.5 11.1 2 12c0 0 3.5 7 10 7 1.7 0 3.3-.4 4.7-1.1" />
                     </svg>
                   }
-                />
-                <ShortDramaAction
-                  label="分享"
-                  onClick={() => void handleShare()}
-                  icon={<ShareSvg className="h-6 w-6" />}
                 />
                 <ShortDramaAction
                   label={activeCast ? '遥控' : '投屏'}
@@ -775,7 +762,7 @@ function WatchContent() {
     <div className="min-h-screen flex flex-col bg-[#f5f3ff] text-neutral-900 dark:bg-[#0b101a] dark:text-content">
       {/* 顶部深色导航栏 */}
       <header className="sticky top-0 z-30 bg-[#0d0e14] pt-[env(safe-area-inset-top)] text-white">
-        <div className="mx-auto grid h-[50px] max-w-7xl grid-cols-[44px_1fr_84px] items-center px-2.5">
+        <div className="mx-auto grid h-[50px] max-w-7xl grid-cols-[44px_1fr_44px] items-center px-2.5">
           <button
             type="button"
             onClick={goBack}
@@ -788,14 +775,6 @@ function WatchContent() {
           </button>
           <h1 className="min-w-0 truncate text-center text-[16px] font-semibold text-white">{videoTitle}</h1>
           <div className="flex items-center justify-end gap-1">
-            <button
-              type="button"
-              aria-label="分享"
-              onClick={() => void handleShare()}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-white active:scale-90"
-            >
-              <ShareSvg className="h-5 w-5" />
-            </button>
             <button
               type="button"
               aria-label={isBookmarked ? '取消收藏' : '收藏'}

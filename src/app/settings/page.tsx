@@ -141,7 +141,6 @@ export default function SettingsPage() {
           </button>
           <div className="min-w-0">
             <h1 className="text-[24px] font-bold leading-tight tracking-tight text-content">设置</h1>
-            <p className="mt-0.5 text-[12px] text-muted">播放、下载与通知</p>
           </div>
         </div>
       </header>

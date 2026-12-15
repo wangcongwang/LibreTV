@@ -23,6 +23,8 @@ export interface HeaderFilterConfig {
 interface HeaderProps {
   showSearch?: boolean;
   showFilter?: boolean;
+  /** 首页进入搜索结果时也显示右上角「搜索」按钮（/search 页默认显示） */
+  showSearchButton?: boolean;
   searchValue?: string;
   onSearchChange?: (value: string) => void;
   onSearchSubmit?: (value: string) => void;
@@ -45,6 +47,7 @@ interface HeaderProps {
 export function Header({
   showSearch = true,
   showFilter = true,
+  showSearchButton = false,
   searchValue,
   onSearchChange,
   onSearchSubmit,
@@ -289,7 +292,7 @@ export function Header({
                 )}
               </div>
 
-              {pathname === '/search' && (
+              {(pathname === '/search' || showSearchButton) && (
                 <button
                   type="button"
                   onClick={() => submitSearch(query)}

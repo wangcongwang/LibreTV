@@ -265,6 +265,9 @@ function HomeContent() {
     >
       <Header
         showSearch
+        showFilter={!urlQuery}
+        showSearchButton={Boolean(urlQuery)}
+        hideBottomNav={Boolean(urlQuery)}
         transparentHome={!urlQuery}
         scrolled={scrolled}
         searchValue={input}
