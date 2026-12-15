@@ -248,7 +248,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         role="dialog"
         aria-modal="true"
         aria-label={`${item.name} 详情`}
-        className="flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:rounded-[24px]"
+        className="flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]"
       >
         {/* 拖动条 */}
         <div className="flex shrink-0 justify-center pb-1 pt-2.5">
