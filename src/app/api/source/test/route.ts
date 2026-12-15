@@ -3,6 +3,7 @@ import { guardRequest } from '@/lib/api-guard';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
 import { parseSearchList } from '@/lib/cms-parser';
+import { hhSearch, isHhSource } from '@/lib/hh-api';
 
 export const runtime = 'nodejs';
 
@@ -28,6 +29,20 @@ export async function POST(req: Request) {
   }
 
   const start = Date.now();
+  // HH 影视不是 AppleCMS，探活要走签名搜索接口，否则会误判为 403 不通
+  if (isHhSource({ key: 'hhduc', url })) {
+    try {
+      const list = await hhSearch({ key: 'hhduc', name: 'HH影视', url }, '测试');
+      const ms = Date.now() - start;
+      return NextResponse.json({ ok: true, ms, count: list.length });
+    } catch (err) {
+      return NextResponse.json({
+        ok: false,
+        ms: Date.now() - start,
+        error: err instanceof Error ? err.message : '请求失败',
+      });
+    }
+  }
   try {
     const res = await fetchUpstream(`${url}?ac=videolist&wd=test`, {
       timeoutMs: 6000,
