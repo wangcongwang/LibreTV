@@ -37,10 +37,13 @@ interface MusicStore {
   volume: number;
   repeat: RepeatMode;
   fullOpen: boolean;
+  musicBarMinimized: boolean;
+  myPlaylistsOpen: boolean;
   playlistOpen: string | null;
   favorites: string[];
   favoriteTracks: Track[];
   recent: Track[];
+  playCounts: Record<string, number>;
 
   play: (track: Track, queue?: Track[]) => void;
   toggle: () => void;
@@ -53,6 +56,9 @@ interface MusicStore {
   isFavorite: (track?: Track | null) => boolean;
   openFull: () => void;
   closeFull: () => void;
+  setMusicBarMinimized: (minimized: boolean) => void;
+  toggleMusicBarMinimized: () => void;
+  setMyPlaylistsOpen: (open: boolean) => void;
   openPlaylist: (id: string) => void;
   closePlaylist: () => void;
   clearError: () => void;
@@ -430,8 +436,8 @@ async function loadAndPlay(track: Track, auto = false) {
   }
 }
 
-/** 持久化字段：只存用户资产（收藏/最近听过）与偏好，不存播放进度 */
-type PersistedMusic = Pick<MusicStore, 'volume' | 'repeat' | 'favorites' | 'favoriteTracks' | 'recent'>;
+/** 持久化字段：只存用户资产（收藏/最近听过/播放次数）与偏好，不存播放进度 */
+type PersistedMusic = Pick<MusicStore, 'volume' | 'repeat' | 'favorites' | 'favoriteTracks' | 'recent' | 'playCounts'>;
 
 export const useMusicPlayer = create<MusicStore>()(
   persist<MusicStore, [], [], PersistedMusic>(
@@ -448,10 +454,13 @@ export const useMusicPlayer = create<MusicStore>()(
       volume: 0.8,
       repeat: 'all',
       fullOpen: false,
+      musicBarMinimized: false,
+      myPlaylistsOpen: false,
       playlistOpen: null,
       favorites: [],
       favoriteTracks: [],
       recent: [],
+      playCounts: {},
 
       play: (track, queue) => {
         consecutiveErrors = 0;
@@ -459,12 +468,14 @@ export const useMusicPlayer = create<MusicStore>()(
         const inQueue = base.findIndex((t) => isSameTrack(t, track));
         const list = inQueue >= 0 || base.length === 0 ? base : [...base, track];
         const idx = inQueue >= 0 ? inQueue : Math.max(0, list.length - 1);
+        const key = favoriteKey(track);
         set((state) => ({
           queue: list.length ? list : [track],
           index: idx,
           current: track,
           error: null,
           recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
+          playCounts: { ...state.playCounts, [key]: (state.playCounts[key] ?? 0) + 1 },
         }));
         void loadAndPlay(track, false);
       },
@@ -506,10 +517,12 @@ export const useMusicPlayer = create<MusicStore>()(
         }
         const nextIndex = last ? 0 : index + 1;
         const track = queue[nextIndex];
+        const key = favoriteKey(track);
         set((state) => ({
           index: nextIndex,
           current: track,
           recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
+          playCounts: { ...state.playCounts, [key]: (state.playCounts[key] ?? 0) + 1 },
         }));
         void loadAndPlay(track, auto);
       },
@@ -578,6 +591,9 @@ export const useMusicPlayer = create<MusicStore>()(
 
       openFull: () => set({ fullOpen: true }),
       closeFull: () => set({ fullOpen: false }),
+      setMusicBarMinimized: (minimized) => set({ musicBarMinimized: minimized }),
+      toggleMusicBarMinimized: () => set((state) => ({ musicBarMinimized: !state.musicBarMinimized })),
+      setMyPlaylistsOpen: (open) => set({ myPlaylistsOpen: open }),
       openPlaylist: (id) => set({ playlistOpen: id }),
       closePlaylist: () => set({ playlistOpen: null }),
       clearError: () => set({ error: null }),
@@ -632,6 +648,7 @@ export const useMusicPlayer = create<MusicStore>()(
         favorites: state.favorites,
         favoriteTracks: state.favoriteTracks,
         recent: state.recent,
+        playCounts: state.playCounts,
       }),
     }
   )

@@ -63,6 +63,7 @@ export function parseM3u(content: string, baseUrl?: string): LiveChannel[] {
 
   const seen = new Set<string>();
   let ctx: ExtinfContext | null = null;
+  let txtGroup: string | undefined;
 
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -92,6 +93,33 @@ export function parseM3u(content: string, baseUrl?: string): LiveChannel[] {
     }
 
     if (line.startsWith('#')) continue; // 其余指令（#EXTVLCOPT 等）忽略
+
+    // 兼容 TVBox / DIYP .txt 频道列表：「分组,#genre#」与「频道名,URL#备用URL」
+    if (!ctx) {
+      const commaIdx = line.indexOf(',');
+      if (commaIdx > 0) {
+        const left = line.slice(0, commaIdx).trim();
+        const right = line.slice(commaIdx + 1).trim();
+        if (right === '#genre#') {
+          txtGroup = left || undefined;
+          continue;
+        }
+        if (/^https?:\/\//i.test(right)) {
+          for (const candidate of right.split('#')) {
+            const url = normalizeStreamUrl(candidate, baseUrl);
+            if (!url || seen.has(url)) continue;
+            seen.add(url);
+            channels.push({
+              id: stableId(url),
+              name: left || nameFromUrl(url),
+              url,
+              group: txtGroup,
+            });
+          }
+          continue;
+        }
+      }
+    }
 
     // 非注释行即流地址
     const url = normalizeStreamUrl(line, baseUrl);

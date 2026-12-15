@@ -302,9 +302,14 @@ function DoubanView({
   }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage, type, tag]);
 
   const switchType = (t: 'home' | 'movie' | 'tv' | 'short' | 'anime' | 'variety') => {
-    if (t === type) return;
-    setType(t);
-    setTag('热门');
+    if (t !== type) {
+      setType(t);
+      setTag('热门');
+    }
+    // 切分类后回到顶部，避免停在上一分类的滚动位置看到空白
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const selectCategory = (c: DoubanCategory) => {
@@ -578,10 +583,10 @@ function CategoryCarousel({
   if (items.length === 0) return null;
 
   return (
-    <div className="relative mb-4 select-none px-3.5 sm:px-0">
+    <div className="relative mb-4 select-none">
       <div
         ref={railRef}
-        className="flex snap-x snap-mandatory gap-0 overflow-x-auto pb-1 no-scrollbar"
+        className="flex snap-x snap-mandatory gap-[10px] overflow-x-auto px-3.5 pb-1 sm:px-0 no-scrollbar"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
         onTouchStart={(e) => {
@@ -614,7 +619,7 @@ function CategoryCarousel({
                   onPick(item.title);
                 }
               }}
-              className="relative aspect-[1.85/1] w-full shrink-0 snap-start sm:aspect-[2.7/1] cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
+              className="relative aspect-[1.85/1] w-[calc(100%-28px)] shrink-0 snap-start sm:aspect-[2.7/1] sm:w-full cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
             >
               {cover && (
                 <SmartImage
@@ -628,15 +633,15 @@ function CategoryCarousel({
               )}
               <div
                 aria-hidden
-                className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0.08)_0%,rgba(0,0,0,0)_32%,rgba(0,0,0,0.62)_72%,rgba(0,0,0,0.88)_100%)]"
+                className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,0)_45%,rgba(0,0,0,0.85)_100%)]"
               />
               <div
                 aria-hidden
-                className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.68)_0%,rgba(0,0,0,0.24)_46%,rgba(0,0,0,0)_74%)]"
+                className="absolute inset-0 bg-[linear-gradient(90deg,rgba(0,0,0,0.78)_0%,rgba(0,0,0,0.30)_52%,rgba(0,0,0,0)_100%)]"
               />
               <div className="absolute inset-x-0 bottom-0 p-4 pr-16">
                 <div className="flex items-baseline gap-2">
-                  <h3 className="line-clamp-1 text-[21px] font-bold leading-tight text-white drop-shadow">
+                  <h3 className="line-clamp-1 text-[19px] font-bold leading-tight text-white drop-shadow">
                     {item.title}
                   </h3>
                   {item.rating && item.rating !== '0' && (
@@ -650,7 +655,7 @@ function CategoryCarousel({
       </div>
 
       {items.length > 1 && (
-        <div className="absolute bottom-3 right-[6%] z-10 flex items-center gap-1.5 sm:right-4">
+        <div className="absolute bottom-[14px] right-[26px] z-10 flex items-center gap-1.5 sm:right-4">
           {items.slice(0, 8).map((it, i) => (
             <button
               key={it.id}

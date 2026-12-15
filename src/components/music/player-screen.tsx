@@ -58,7 +58,6 @@ export function PlayerScreen() {
   const [lyricOpen, setLyricOpen] = useState(false);
   const [lines, setLines] = useState<LyricLine[]>([]);
   const [lyricLoading, setLyricLoading] = useState(false);
-  const [spatialAudio, setSpatialAudio] = useState(true);
   const [sleepMinutes, setSleepMinutes] = useState<number>(0);
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -218,46 +217,61 @@ export function PlayerScreen() {
           </button>
           <div className="flex items-center gap-1.5 rounded-full border-[0.6px] border-white/12 bg-white/[0.07] px-3 py-[5px]">
             <span className={cn('h-1.5 w-1.5 rounded-full', playing ? 'bg-[#22d3ee]' : 'bg-white/45')} />
-            <span className="text-[13px] text-white/90">正在播放</span>
+            <span className="text-[13px] text-white/90">{playing ? '正在播放' : '已暂停'}</span>
           </div>
-          <span className="h-9 w-9" aria-hidden />
+          <div className="h-9 w-9" aria-hidden />
         </div>
 
-        {/* 封面 + 两侧对称频谱声波 + 歌名/歌词 */}
+        {/* 封面 + 歌名/收藏 + 歌词预览 */}
         <div className={cn('flex flex-col items-center justify-center', lyricOpen ? 'mt-3 flex-none' : 'mt-4 flex-1')}>
           {!lyricOpen && (
-            <div className="relative flex w-full items-center justify-center">
-              {/* 左侧发光频谱 */}
-              <SideWaveSpectrum side="left" playing={playing} />
-
-              <div className="relative z-10">
-                <div className="absolute inset-0 -z-10 rounded-[28px] bg-[#7c5cff]/25 blur-3xl" />
-                <div
-                  className={cn(
-                    'relative h-[272px] w-[272px] overflow-hidden rounded-[28px] border border-white/20 shadow-[0_26px_60px_rgba(168,85,247,0.28),0_10px_30px_rgba(236,72,153,0.18)] transition-transform duration-500',
-                    playing ? 'scale-[1.01]' : 'scale-100'
-                  )}
-                >
-                  {coverSrc(current) ? (
-                    <SmartImage url={coverSrc(current)} mode="direct" alt={current.name} className="h-full w-full object-cover" />
-                  ) : (
-                    <CoverArt seed={current.album || current.name} className="h-full w-full" />
-                  )}
-                  <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,rgba(255,255,255,0.14),rgba(255,255,255,0)_38%,rgba(8,6,20,0.25)_100%)]" />
-                </div>
+            <button
+              type="button"
+              onClick={() => setLyricOpen(true)}
+              aria-label="查看歌词"
+              className="relative flex items-center justify-center active:opacity-95"
+            >
+              <div className="absolute inset-0 -z-10 rounded-[28px] bg-[#7c5cff]/25 blur-3xl" />
+              <div
+                className={cn(
+                  'relative h-[272px] w-[272px] overflow-hidden rounded-[28px] border border-white/20 shadow-[0_26px_60px_rgba(168,85,247,0.28),0_10px_30px_rgba(236,72,153,0.18)] transition-transform duration-500',
+                  playing ? 'scale-100' : 'scale-[0.93]'
+                )}
+              >
+                {coverSrc(current) ? (
+                  <SmartImage url={coverSrc(current)} mode="direct" alt={current.name} className="h-full w-full object-cover" />
+                ) : (
+                  <CoverArt seed={current.album || current.name} className="h-full w-full" />
+                )}
+                <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(160deg,rgba(255,255,255,0.14),rgba(255,255,255,0)_38%,rgba(8,6,20,0.25)_100%)]" />
               </div>
-
-              {/* 右侧发光频谱 */}
-              <SideWaveSpectrum side="right" playing={playing} />
-            </div>
+            </button>
           )}
 
-          <div className={cn('w-full text-center', lyricOpen ? 'mt-1' : 'mt-6')}>
-            <h2 className="truncate text-[22px] font-semibold tracking-tight">{current.name}</h2>
-            <p className="mt-1 truncate text-[13px] text-white/60">
-              {current.artist}
-              {current.album ? ` · ${current.album}` : trial ? ' · 在线试听' : ''}
-            </p>
+          <div className={cn('flex w-full items-center justify-between gap-3', lyricOpen ? 'mt-1' : 'mt-6')}>
+            <div className="min-w-0 flex-1 text-left">
+              <div className="flex items-center gap-2">
+                <h2 className="truncate text-[22px] font-bold tracking-tight">{current.name}</h2>
+                <span className="shrink-0 rounded-[4px] border border-[#f59e0b]/45 bg-[#f59e0b]/15 px-1.5 py-[1px] text-[10px] font-semibold text-[#fbbf24]">
+                  Hi-Res
+                </span>
+              </div>
+              <p className="mt-1 truncate text-[13px] text-white/60">
+                {current.artist}
+                {current.album ? ` · ${current.album}` : trial ? ' · 在线试听' : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              aria-label={favorited ? '取消收藏' : '收藏'}
+              onClick={() => toggleFavorite()}
+              className={cn(
+                'flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/[0.08] active:scale-95',
+                favorited ? 'text-[#ff5f8f]' : 'text-white/75'
+              )}
+            >
+              <HeartIcon className="h-5 w-5" filled={favorited} />
+            </button>
           </div>
 
           {/* 歌词预览：当前行 + 下一行（点击展开完整歌词） */}
@@ -266,7 +280,7 @@ export function PlayerScreen() {
               type="button"
               onClick={() => setLyricOpen(true)}
               aria-label="查看完整歌词"
-              className="mt-4 w-full rounded-2xl bg-white/[0.05] px-3.5 py-2.5 text-left active:opacity-75"
+              className="mt-3.5 w-full rounded-2xl bg-white/[0.05] px-3.5 py-2.5 text-left active:opacity-75"
             >
               <p className="w-full truncate text-[14px] font-semibold text-[#d8b4fe]">{currentLine}</p>
               {nextLine && <p className="mt-[3px] w-full truncate text-[12.5px] text-white/40">{nextLine}</p>}
@@ -301,69 +315,8 @@ export function PlayerScreen() {
           </div>
         )}
 
-        {/* 4 图标快捷行：喜欢 + 下载 | 词 + 定时关闭 */}
-        <div className="mt-3 flex items-center justify-between px-1">
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              aria-label={favorited ? '取消收藏' : '收藏'}
-              onClick={() => toggleFavorite()}
-              className={cn('flex h-8 w-8 items-center justify-center rounded-full active:scale-95', favorited ? 'text-[#ff5f8f]' : 'text-white/75')}
-            >
-              <HeartIcon className="h-5 w-5" filled={favorited} />
-            </button>
-            <button
-              type="button"
-              aria-label={current && isDownloading(current) ? '下载中' : '下载'}
-              disabled={!current || isDownloading(current)}
-              onClick={() => current && void download(current)}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-white/75 active:scale-95 disabled:opacity-40"
-            >
-              <DownloadIcon className={cn('h-5 w-5', isDownloading(current) && 'animate-pulse')} />
-            </button>
-          </div>
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              aria-label={lyricOpen ? '收起歌词' : '展开歌词'}
-              onClick={() => setLyricOpen((v) => !v)}
-              className={cn('flex h-8 w-8 items-center justify-center rounded-full active:scale-95', lyricOpen ? 'text-[#38bdf8]' : 'text-white/75')}
-            >
-              <LyricIcon className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              aria-label="加入歌单"
-              disabled={!current}
-              onClick={() => setActionOpen(true)}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-white/75 active:scale-95 disabled:opacity-40"
-            >
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
-                <path d="M4 7h10M4 12h10M4 17h6" />
-                <path d="M18 10v8M14 14h8" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              aria-label="定时关闭"
-              onClick={handleCycleSleep}
-              className={cn('relative flex h-8 w-8 items-center justify-center rounded-full active:scale-95', sleepMinutes > 0 ? 'text-[#a78bfa]' : 'text-white/75')}
-            >
-              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
-                <circle cx="12" cy="13" r="7.5" />
-                <path strokeLinecap="round" d="M12 9.5v3.5l2.2 1.5M9.5 3.5h5" />
-              </svg>
-              {sleepMinutes > 0 && (
-                <span className="absolute -right-1 -top-0.5 rounded-full bg-[#8b6bff] px-1 text-[8px] font-bold leading-tight text-white">
-                  {sleepMinutes}
-                </span>
-              )}
-            </button>
-          </div>
-        </div>
-
         {/* 进度条 */}
-        <div className="mt-2.5">
+        <div className="mt-3">
           <input
             type="range"
             min={0}
@@ -374,7 +327,7 @@ export function PlayerScreen() {
             aria-label="播放进度"
             className="music-range w-full"
             style={{
-              background: `linear-gradient(to right, #8b5cf6 0%, #38bdf8 ${percent}%, rgba(255,255,255,0.18) ${percent}%, rgba(255,255,255,0.18) 100%)`,
+              background: `linear-gradient(to right, #a855f7 0%, #ec4899 ${percent * 0.5}%, #22d3ee ${percent}%, rgba(255,255,255,0.18) ${percent}%, rgba(255,255,255,0.18) 100%)`,
             }}
           />
           <div className="mt-1.5 flex justify-between text-[11px] tabular-nums text-white/50">
@@ -401,7 +354,7 @@ export function PlayerScreen() {
             type="button"
             aria-label={playing ? '暂停' : '播放'}
             onClick={toggle}
-            className="flex h-16 w-16 items-center justify-center rounded-full bg-[linear-gradient(135deg,#a855f7_0%,#ec4899_48%,#38bdf8_100%)] text-white shadow-[0_10px_32px_rgba(168,85,247,0.5)] active:scale-95"
+            className="flex h-[68px] w-[68px] items-center justify-center rounded-full bg-[linear-gradient(135deg,#a855f7_0%,#ec4899_100%)] text-white shadow-[0_10px_32px_rgba(168,85,247,0.5)] active:scale-95"
           >
             {loading ? (
               <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -424,31 +377,53 @@ export function PlayerScreen() {
           </button>
         </div>
 
-        {/* 底部栏：Hi-Res + 空间音效 */}
-        <div className="mt-4 flex items-center justify-between px-1">
-          <span className="inline-flex items-center gap-1 rounded-md border border-[#d4a017]/55 bg-[#d4a017]/10 px-2 py-0.5 text-[10.5px] font-medium text-[#f3c64f]">
-            <svg className="h-3 w-3" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-              <rect x="2" y="6" width="1.8" height="4" rx="0.9" />
-              <rect x="5.5" y="3" width="1.8" height="10" rx="0.9" />
-              <rect x="9" y="5" width="1.8" height="6" rx="0.9" />
-              <rect x="12.5" y="4" width="1.8" height="8" rx="0.9" />
-            </svg>
-            Hi-Res
-          </span>
-
+        {/* 底部 4 键胶囊栏：歌词 / 下载 / 定时 / 歌单 */}
+        <div className="mt-4 grid grid-cols-4 rounded-[18px] bg-white/[0.05] px-3 py-2">
           <button
             type="button"
-            onClick={() => setSpatialAudio((v) => !v)}
+            onClick={() => setLyricOpen((v) => !v)}
             className={cn(
-              'inline-flex items-center gap-1.5 text-[11.5px] transition-colors active:scale-95',
-              spatialAudio ? 'text-white/85' : 'text-white/40'
+              'flex flex-col items-center justify-center gap-1 py-1 text-[11px] active:scale-95',
+              lyricOpen ? 'text-[#d8b4fe]' : 'text-white/70'
             )}
           >
-            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden>
-              <circle cx="12" cy="11" r="2.2" />
-              <path strokeLinecap="round" d="M8.5 19a4.5 4.5 0 0 1 7 0M6 11a6 6 0 0 1 12 0M3.5 11a8.5 8.5 0 0 1 17 0" />
+            <LyricIcon className="h-[18px] w-[18px]" />
+            <span>歌词</span>
+          </button>
+          <button
+            type="button"
+            disabled={!current || isDownloading(current)}
+            onClick={() => current && void download(current)}
+            className="flex flex-col items-center justify-center gap-1 py-1 text-[11px] text-white/70 active:scale-95 disabled:opacity-40"
+          >
+            <DownloadIcon className={cn('h-[18px] w-[18px]', current && isDownloading(current) && 'animate-pulse')} />
+            <span>{current && isDownloading(current) ? '下载中' : '下载'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCycleSleep}
+            className={cn(
+              'flex flex-col items-center justify-center gap-1 py-1 text-[11px] active:scale-95',
+              sleepMinutes > 0 ? 'text-[#d8b4fe]' : 'text-white/70'
+            )}
+          >
+            <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+              <circle cx="12" cy="13" r="7.5" />
+              <path strokeLinecap="round" d="M12 9.5v3.5l2.2 1.5M9.5 3.5h5" />
             </svg>
-            空间音效
+            <span>{sleepMinutes > 0 ? `${sleepMinutes}m` : '定时'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!current}
+            onClick={() => setActionOpen(true)}
+            className="flex flex-col items-center justify-center gap-1 py-1 text-[11px] text-white/70 active:scale-95 disabled:opacity-40"
+          >
+            <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+              <path d="M4 7h10M4 12h10M4 17h6" />
+              <path d="M18 10v8M14 14h8" />
+            </svg>
+            <span>歌单</span>
           </button>
         </div>
       </div>

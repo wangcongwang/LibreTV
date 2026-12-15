@@ -23,7 +23,11 @@ import { buildWatchUrl, cn, formatRelativeTime, formatTime } from '@/lib/utils';
 import { useToast } from '@/components/toast';
 import { resolveSource, useAppStore } from '@/lib/store';
 
-type HistoryCategory = 'all' | 'video' | 'music';
+type HistoryCategory = 'all' | 'video' | 'drama' | 'music';
+
+function isDramaEntry(entry: HistoryEntry): boolean {
+  return entry.totalEpisodes >= 20 || /短剧|赘婿|神医|千金|霸总|逆袭|重生|战神/.test(entry.title);
+}
 
 type UnifiedItem =
   | {
@@ -94,18 +98,25 @@ export default function HistoryPage() {
 
   const counts = useMemo(() => {
     let video = 0;
+    let drama = 0;
     let music = 0;
     for (const item of allItems) {
-      if (item.kind === 'video') video += 1;
-      else music += 1;
+      if (item.kind === 'music') music += 1;
+      else if (isDramaEntry(item.entry)) drama += 1;
+      else video += 1;
     }
-    return { all: allItems.length, video, music };
+    return { all: allItems.length, video, drama, music };
   }, [allItems]);
 
   const filteredItems = useMemo(
     () =>
       allItems
-        .filter((item) => (tab === 'all' ? true : item.kind === tab))
+        .filter((item) => {
+          if (tab === 'all') return true;
+          if (tab === 'music') return item.kind === 'music';
+          if (tab === 'drama') return item.kind === 'video' && isDramaEntry(item.entry);
+          return item.kind === 'video' && !isDramaEntry(item.entry);
+        })
         .slice(0, VISIBLE_LIMIT),
     [allItems, tab]
   );
@@ -173,7 +184,7 @@ export default function HistoryPage() {
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
       {/* 吸顶顶栏：返回 + 观看历史 + 管理 */}
-      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:pt-5">
+      <header className="sticky top-0 z-30 bg-white/70 backdrop-blur-xl dark:bg-[#0b101a]/80 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:pt-5">
         <div className="mx-auto w-full max-w-3xl">
           <div className="grid grid-cols-[40px_1fr_40px] items-center">
             <button
@@ -221,12 +232,13 @@ export default function HistoryPage() {
             </div>
           </div>
 
-          {/* 分类筛选胶囊：全部 / 视频 / 音乐 */}
+          {/* 分类筛选胶囊：全部 / 视频 / 短剧 / 音乐 */}
           <div className="-mx-4 mt-3 flex gap-2 overflow-x-auto px-4 no-scrollbar">
             {(
               [
                 { id: 'all', label: `全部 (${counts.all})`, icon: null },
                 { id: 'video', label: `视频 (${counts.video})`, icon: 'video' },
+                { id: 'drama', label: `短剧 (${counts.drama})`, icon: 'drama' },
                 { id: 'music', label: `音乐 (${counts.music})`, icon: 'music' },
               ] as const
             ).map((pill) => {
@@ -239,13 +251,19 @@ export default function HistoryPage() {
                   className={cn(
                     'flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-all active:scale-95',
                     active
-                      ? 'bg-[linear-gradient(90deg,#7c5cff_0%,#5b6cf9_100%)] text-white shadow-[0_6px_16px_rgba(124,92,255,0.28)]'
+                      ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
                       : 'border border-black/5 bg-white/90 text-neutral-700 shadow-sm dark:border-line dark:bg-surface dark:text-muted'
                   )}
                 >
                   {pill.icon === 'video' && (
                     <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
                       <path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h8A2.5 2.5 0 0 1 17 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-8A2.5 2.5 0 0 1 4 17.5v-11Zm14.5 2.7 3.2-2.1A.8.8 0 0 1 23 7.8v8.4a.8.8 0 0 1-1.3.7l-3.2-2.1V9.2Z" />
+                    </svg>
+                  )}
+                  {pill.icon === 'drama' && (
+                    <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                      <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                      <path d="M10 9.5v5l5-2.5-5-2.5z" fill={active ? '#8b6bff' : '#ffffff'} />
                     </svg>
                   )}
                   {pill.icon === 'music' && (

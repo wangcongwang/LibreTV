@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Header } from '@/components/header';
 import { Switch } from '@/components/settings-shared';
+import { SourceManagerDrawer } from '@/components/source-manager';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { useTheme, type ThemeChoice } from '@/components/theme';
 import { useAppStore } from '@/lib/store';
@@ -42,6 +43,7 @@ export default function SettingsPage() {
   const [scrolled, setScrolled] = useState(false);
   const [activeSite, setActiveSite] = useState<string>('recommended');
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
   const [downloadNetwork, setDownloadNetwork] = useState<'wifi_only' | 'wifi_mobile'>('wifi_only');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -121,37 +123,30 @@ export default function SettingsPage() {
   }, [refreshCache, refreshNativeStatus]);
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-page text-content">
-      {/* 顶部磨砂渐变背景：浅色为柔和天蓝白渐变，深色为深蓝黑渐变 */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-[210px] sm:h-[250px] z-0 bg-gradient-to-b from-sky-100/80 via-indigo-50/40 to-transparent dark:from-[#0d1526]/95 dark:via-[#13203c]/60 dark:to-transparent"
-      />
-
+    <div className="relative min-h-screen flex flex-col bg-transparent text-content dark:bg-none dark:bg-[#0b101a]">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav transparentHome scrolled={scrolled} />
 
-      {/* 手机端吸顶标题栏：只有标题和返回，不带搜索 */}
-      <header className="sticky top-0 z-30 bg-white/70 sm:top-14 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:hidden">
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-1.5">
+      {/* 统一吸顶标题栏：与安卓 SettingsScreen 对齐 */}
+      <header className="sticky top-0 z-30 border-b border-line/60 bg-white/70 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:top-14 sm:pt-4">
+        <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
           <button
             type="button"
             onClick={() => router.back()}
             aria-label="返回"
-            className="-ml-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-700 active:scale-95 dark:text-white"
+            className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-content active:scale-95"
           >
             <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
           <div className="min-w-0">
-            <h1 className="text-[22px] font-bold leading-tight tracking-tight text-neutral-900 dark:text-content">设置</h1>
-            <p className="mt-0.5 text-[11.5px] text-neutral-400 dark:text-muted">播放、下载与通知</p>
+            <h1 className="text-[24px] font-bold leading-tight tracking-tight text-content">设置</h1>
+            <p className="mt-0.5 text-[12px] text-muted">播放、下载与通知</p>
           </div>
         </div>
       </header>
 
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-3 sm:px-4 pt-3 pb-10 sm:py-6 space-y-5">
-        <h1 className="hidden text-center text-xl font-bold text-neutral-900 sm:block dark:text-white">设置</h1>
 
         {/* 顶部偏好卡：与安卓 SettingsScreen 一致 */}
         <section className="relative overflow-hidden rounded-[20px] bg-[linear-gradient(135deg,#5b6cf9_0%,#8b6bff_45%,#ff6ba8_100%)] px-4 py-4 shadow-[0_10px_26px_rgba(120,80,220,0.28)]">
@@ -167,8 +162,15 @@ export default function SettingsPage() {
           <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/15 blur-2xl" />
         </section>
 
-        {/* 分组 1：播放设置 */}
-        <SettingsGroup title="播放设置">
+        {/* 分组 1：播放体验 */}
+        <SettingsGroup title="播放体验">
+          <SettingActionRow
+            title="数据源"
+            subtitle={`已启用 ${store.selectedKeys.length} 个 · 内置与自定义共 ${store.envSources.length + store.customAPIs.length} 个`}
+            actionLabel="管理"
+            primary
+            onClick={() => router.push('/sources')}
+          />
           <SettingToggleRow
             title="广告切片过滤"
             subtitle="自动剔除片头及片中广告分片"
@@ -233,7 +235,9 @@ export default function SettingsPage() {
                   }}
                   className={cn(
                     'rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
-                    downloadNetwork === opt.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
+                    downloadNetwork === opt.id
+                      ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-white shadow-sm'
+                      : 'text-muted hover:text-content'
                   )}
                 >
                   {opt.label}
@@ -376,7 +380,9 @@ export default function SettingsPage() {
                   }}
                   className={cn(
                     'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
-                    activeSite === opt.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
+                    activeSite === opt.id
+                      ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-white shadow-sm'
+                      : 'text-muted hover:text-content'
                   )}
                 >
                   {opt.label}
@@ -403,7 +409,9 @@ export default function SettingsPage() {
                   onClick={() => setTheme(opt.id as ThemeChoice)}
                   className={cn(
                     'px-2.5 py-1 rounded-full text-xs font-medium transition-colors',
-                    theme === opt.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
+                    theme === opt.id
+                      ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-white shadow-sm'
+                      : 'text-muted hover:text-content'
                   )}
                 >
                   {opt.label}
@@ -415,12 +423,7 @@ export default function SettingsPage() {
             title="关于影小集"
             subtitle="版本信息、开源组件与反馈"
             actionLabel="查看"
-            onClick={() =>
-              toast(
-                `影小集 v${process.env.APP_VERSION || '2.25.166'} · 本地优先 · 播放/下载/投屏均由本机完成`,
-                'info'
-              )
-            }
+            onClick={() => router.push('/about')}
           />
           <SettingActionRow
             title="版本更新"
@@ -516,6 +519,8 @@ export default function SettingsPage() {
           />
         </SettingsGroup>
       </main>
+
+      <SourceManagerDrawer open={sourceOpen} onClose={() => setSourceOpen(false)} />
 
       <ConfirmDialog
         open={clearMarksOpen}
@@ -631,7 +636,7 @@ function SettingActionRow({
         className={cn(
           'shrink-0 px-3 py-1.5 rounded-full text-xs font-medium transition-colors disabled:opacity-40',
           primary
-            ? 'bg-accent text-on-accent hover:bg-accent-hover'
+            ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-white shadow-sm'
             : danger
               ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 hover:bg-rose-500/25'
               : 'bg-chip text-content hover:bg-hover'
@@ -640,5 +645,6 @@ function SettingActionRow({
         {actionLabel}
       </button>
     </div>
+
   );
 }

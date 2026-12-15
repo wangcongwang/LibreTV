@@ -104,10 +104,15 @@ export function MusicHome() {
   // 支持 /music?q=关键词 直达搜索结果（分享链接/外部唤起）
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const initial = new URLSearchParams(window.location.search).get('q');
+    const sp = new URLSearchParams(window.location.search);
+    const initial = sp.get('q');
     if (initial && initial.trim()) {
       setQuery(initial.trim());
       setSearchExpanded(true);
+    }
+    const tabParam = sp.get('tab');
+    if (tabParam && ['recommend', 'playlist', 'rank', 'artist', 'category'].includes(tabParam)) {
+      setTab(tabParam as TabId);
     }
   }, []);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
@@ -197,7 +202,7 @@ export function MusicHome() {
     );
   }, [q]);
 
-  // 在线音源：输入停顿 380ms 后自动搜索（不再需要手动点按钮），并随输入变化取消上一次请求
+  // 在线音源：输入后立即进入加载态，停顿 380ms 后自动搜索，并随输入变化取消上一次请求
   useEffect(() => {
     if (!q) {
       setRemoteTracks([]);
@@ -205,10 +210,10 @@ export function MusicHome() {
       setRemoteLoading(false);
       return;
     }
+    setRemoteLoading(true);
+    setRemoteError('');
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setRemoteLoading(true);
-      setRemoteError('');
       try {
         const res = await fetch(
           `/api/music?type=search&source=netease&name=${encodeURIComponent(q)}&count=24`,
@@ -289,7 +294,7 @@ export function MusicHome() {
   const isCurrent = (track: Track) => Boolean(current && trackKey(current) === trackKey(track));
 
   return (
-    <div className="min-h-screen bg-transparent pb-52 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
+    <div className="min-h-screen bg-[linear-gradient(180deg,#fdf4ec_0%,#fbf5fa_24%,#f9f7fd_56%,#ffffff_100%)] pb-52 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
       {/* 顶部：标题 + 常驻搜索框 + 分区 Tab / 搜索结果范围 */}
@@ -464,13 +469,13 @@ export function MusicHome() {
                   type="button"
                   onClick={() => openPlaylist(tile.playlistId)}
                   className={cn(
-                    'relative h-[74px] overflow-hidden rounded-2xl p-2.5 text-left text-white active:scale-[0.98]',
+                    'relative h-[108px] overflow-hidden rounded-[20px] p-3 text-left text-white active:scale-[0.98]',
                     TILE_GRADIENTS[tile.id] ?? TILE_GRADIENTS.mandarin
                   )}
                 >
-                  <p className="relative z-10 truncate text-[13px] font-semibold leading-tight">{tile.name}</p>
-                  <p className="relative z-10 mt-0.5 truncate text-[10px] text-white/80">{tile.hint}</p>
-                  <span className="pointer-events-none absolute -bottom-2 -right-2 h-11 w-11 overflow-hidden rounded-full border-2 border-white/25 shadow-md">
+                  <p className="relative z-10 truncate text-[13.5px] font-semibold leading-tight">{tile.name}</p>
+                  <p className="relative z-10 mt-0.5 truncate text-[10.5px] text-white/85">{tile.hint}</p>
+                  <span className="pointer-events-none absolute -bottom-2 -right-2 h-14 w-14 overflow-hidden rounded-full border-2 border-white/25 shadow-md">
                     {playlistById(tile.playlistId) ? (
                       <SmartImage url={playlistCover(playlistById(tile.playlistId))} mode="direct" alt={tile.name} className="h-full w-full object-cover" />
                     ) : (
@@ -549,10 +554,10 @@ export function MusicHome() {
                 </button>
               }
             >
-              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
-                {PLAYLISTS.slice(0, 5).map((p) => (
-                  <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="w-[108px] shrink-0 text-left active:scale-[0.98]">
-                    <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
+              <div className="grid grid-cols-3 gap-2.5">
+                {PLAYLISTS.slice(0, 3).map((p) => (
+                  <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="min-w-0 text-left active:scale-[0.98]">
+                    <div className="relative aspect-square w-full overflow-hidden rounded-[18px] shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
                       {playlistCover(p) ? (
                         <SmartImage url={playlistCover(p)} mode="direct" alt={p.name} className="h-full w-full object-cover" />
                       ) : (
@@ -563,7 +568,7 @@ export function MusicHome() {
                         {p.plays}
                       </span>
                       <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-neutral-900 shadow backdrop-blur">
-                        <PlayIcon className="ml-0.5 h-5 w-5" />
+                        <PlayIcon className="ml-0.5 h-3.5 w-3.5" />
                       </span>
                     </div>
                     <p className="mt-1.5 truncate text-[12.5px] font-medium">{p.name}</p>
@@ -741,7 +746,7 @@ export function MusicHome() {
         ) : tab === 'rank' ? (
           <div className="space-y-6">
             {/* 顶部榜单卡：热歌榜 / 新歌榜 / 飙升榜 / AI 热播榜 */}
-            <div className={cn('grid gap-2.5 pt-1', RANK_BOARDS.length > 3 ? 'grid-cols-2' : 'grid-cols-3')}>
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               {RANK_BOARDS.map((board, boardIdx) => {
                 const boardTracks = board.trackNames
                   .map((name) => TRACKS.find((t) => t.name === name))
@@ -941,7 +946,7 @@ export function MusicHome() {
                   className={cn(
                     'shrink-0 rounded-full px-3.5 py-1.5 text-[12px] transition-colors',
                     g.id === artistGroup
-                      ? 'bg-[linear-gradient(90deg,#8b6bff,#ec4899)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
+                      ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
                       : 'border border-black/5 bg-white text-neutral-600 shadow-sm dark:border-line dark:bg-surface dark:text-muted'
                   )}
                 >
@@ -996,7 +1001,7 @@ export function MusicHome() {
                   className={cn(
                     'shrink-0 rounded-full px-3.5 py-1.5 text-[12px] transition-colors',
                     c.id === category
-                      ? 'bg-[linear-gradient(90deg,#8b6bff,#ec4899)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
+                      ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
                       : 'border border-black/5 bg-white text-neutral-600 shadow-sm dark:border-line dark:bg-surface dark:text-muted'
                   )}
                 >
@@ -1422,7 +1427,9 @@ function SearchResults({
           {searchingRemote && (
             <>
               <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#8b6bff]/30 border-t-[#8b6bff]" />
-              <span className="text-[12px] text-neutral-400">正在补充更多音源...</span>
+              <span className="text-[12px] text-neutral-400">
+                {total === 0 ? '正在搜索全网音源...' : '正在补充更多音源...'}
+              </span>
             </>
           )}
         </div>
@@ -1438,12 +1445,16 @@ function SearchResults({
       </div>
 
       {searchingRemote && total === 0 && (
-        <div className="space-y-2 pt-2">
+        <div className="space-y-2.5 pt-2">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex items-center gap-3 px-1.5 py-2">
-              <span className="h-3 w-4 rounded bg-black/5 dark:bg-white/10" />
-              <span className="h-10 w-10 rounded-xl bg-black/5 dark:bg-white/10" />
-              <span className="h-3 flex-1 rounded bg-black/5 dark:bg-white/10" />
+              <span className="drama-shimmer h-3 w-4 rounded" style={{ animationDelay: `${i * 70}ms` }} />
+              <span className="drama-shimmer h-10 w-10 shrink-0 rounded-xl" style={{ animationDelay: `${i * 70 + 30}ms` }} />
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="drama-shimmer h-3.5 w-3/5 rounded-full" style={{ animationDelay: `${i * 70 + 50}ms` }} />
+                <div className="drama-shimmer h-2.5 w-2/5 rounded-full" style={{ animationDelay: `${i * 70 + 70}ms` }} />
+              </div>
+              <span className="drama-shimmer h-3 w-8 rounded-full" style={{ animationDelay: `${i * 70 + 90}ms` }} />
             </div>
           ))}
         </div>

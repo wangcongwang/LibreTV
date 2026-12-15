@@ -4,13 +4,14 @@ import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Header } from '@/components/header';
+import { Switch } from '@/components/settings-shared';
 import { CoverArt } from '@/components/music/cover-art';
 import { ChevronRightIcon, HeartIcon } from '@/components/music/player-icons';
 import { SmartImage } from '@/components/smart-image';
 import { useMusicPlayer } from '@/lib/music/store';
 import { PLAYLISTS } from '@/lib/music/catalog';
 import { trackKey } from '@/lib/music/types';
-import { MAX_USER_PLAYLISTS, useUserPlaylists, type UserPlaylist } from '@/lib/music/user-playlists';
+import { MAX_USER_PLAYLISTS, useUserPlaylists, type CoverPresetId, type UserPlaylist } from '@/lib/music/user-playlists';
 import { db, type HistoryEntry } from '@/lib/db';
 import { buildWatchUrl, cn } from '@/lib/utils';
 
@@ -45,6 +46,9 @@ export default function MinePage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
+  const [coverPreset, setCoverPreset] = useState<CoverPresetId>('purple');
+  const [isPrivate, setIsPrivate] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<string[]>(['放松']);
   const [formError, setFormError] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<UserPlaylist | null>(null);
   const reachedMax = playlists.length >= MAX_USER_PLAYLISTS;
@@ -52,12 +56,15 @@ export default function MinePage() {
   const openCreate = () => {
     setName('');
     setDesc('');
+    setCoverPreset('purple');
+    setIsPrivate(false);
+    setSelectedTags(['放松']);
     setFormError(reachedMax ? `最多创建 ${MAX_USER_PLAYLISTS} 个歌单，请先删除一个` : '');
     setCreateOpen(true);
   };
 
   const submitCreate = () => {
-    const res = createPlaylist(name, desc);
+    const res = createPlaylist(name, desc, { coverPreset, isPrivate, tags: selectedTags });
     if (!res.ok) {
       setFormError(res.error || '创建失败');
       return;
@@ -114,7 +121,7 @@ export default function MinePage() {
     <div className="min-h-screen bg-transparent pb-44 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      <header className="sticky top-0 z-30 bg-white/70 sm:top-14 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:pt-6">
+      <header className="sticky top-0 z-30 bg-transparent sm:top-14 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:pt-6">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
           <h1 className="text-[24px] font-bold tracking-tight">我的</h1>
           <Link
@@ -164,7 +171,7 @@ export default function MinePage() {
             icon={<HeartIcon className="h-[18px] w-[18px]" />}
           />
           <MineShortcutCard
-            href="/music"
+            href="/music/rank"
             title="听歌排行"
             subtitle="热歌榜 / 新歌榜"
             tint="#f59e0b"
@@ -183,12 +190,9 @@ export default function MinePage() {
             <button
               type="button"
               onClick={openCreate}
-              className="flex items-center gap-1 text-[12px] font-medium text-[#7c3aed] active:opacity-60 dark:text-[#c7b5ff]"
+              className="text-[12.5px] font-semibold text-[#8b6bff] active:opacity-70"
             >
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
-                <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-              </svg>
-              创建歌单
+              + 创建歌单
             </button>
           </div>
 
@@ -318,52 +322,140 @@ export default function MinePage() {
         </section>
       </main>
 
-      {/* 新建歌单弹层 */}
+      {/* 新建歌单弹层：与安卓 CreatePlaylistModalSheet 对齐 */}
       {createOpen && (
         <div
-          className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-black/40 px-3 pb-6 pt-[max(56px,12dvh)] sm:items-center sm:py-6"
+          className="fixed inset-0 z-[80] flex items-end justify-center overflow-y-auto bg-black/45 px-0 sm:items-center sm:px-3 sm:py-6"
           onClick={() => setCreateOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="创建歌单"
-            className="max-h-[82dvh] w-full max-w-md overflow-y-auto rounded-3xl bg-white p-4 shadow-[0_20px_50px_rgba(30,20,60,0.28)] dark:bg-surface"
+            aria-label="新建歌单"
+            className="max-h-[86dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] bg-white p-5 pb-[max(20px,env(safe-area-inset-bottom))] shadow-[0_20px_50px_rgba(30,20,60,0.28)] dark:bg-surface sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[16px] font-semibold">创建歌单</h3>
-            <p className="mt-1 text-[11px] text-neutral-400 dark:text-muted">
+            <div className="flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => setCreateOpen(false)}
+                aria-label="关闭"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.04] text-neutral-600 active:scale-95 dark:bg-white/10 dark:text-content"
+              >
+                <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+                  <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+              <h3 className="text-[16px] font-bold">新建歌单</h3>
+              <button
+                type="button"
+                onClick={submitCreate}
+                disabled={!name.trim()}
+                className="rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-3.5 py-1.5 text-[12.5px] font-semibold text-white shadow-sm active:scale-95 disabled:opacity-45"
+              >
+                完成
+              </button>
+            </div>
+
+            <p className="mt-2 text-center text-[11px] text-neutral-400 dark:text-muted">
               最多创建 {MAX_USER_PLAYLISTS} 个 · 当前 {playlists.length}/{MAX_USER_PLAYLISTS}
             </p>
 
-            <input
-              autoFocus
-              value={name}
-              maxLength={20}
-              onChange={(e) => {
-                setName(e.target.value);
-                setFormError('');
-              }}
-              placeholder="歌单名称（必填，20 字以内）"
-              aria-label="歌单名称"
-              className="mt-3 h-10 w-full rounded-xl border border-black/8 bg-black/[0.02] px-3 text-[13px] outline-none placeholder:text-neutral-400 focus:border-[#b9a4ff] dark:border-line dark:bg-white/5"
-            />
+            <div className="mt-3 relative">
+              <input
+                autoFocus
+                value={name}
+                maxLength={20}
+                onChange={(e) => {
+                  setName(e.target.value);
+                  setFormError('');
+                }}
+                placeholder="歌单名称（必填）"
+                aria-label="歌单名称"
+                className="h-11 w-full rounded-xl border border-black/8 bg-black/[0.02] pl-3 pr-12 text-[13.5px] outline-none placeholder:text-neutral-400 focus:border-[#8b6bff] dark:border-line dark:bg-white/5"
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] tabular-nums text-neutral-400 dark:text-muted">
+                {name.length}/20
+              </span>
+            </div>
+
             <input
               value={desc}
               maxLength={40}
               onChange={(e) => setDesc(e.target.value)}
               placeholder="简介（选填）"
               aria-label="歌单简介"
-              className="mt-2 h-10 w-full rounded-xl border border-black/8 bg-black/[0.02] px-3 text-[13px] outline-none placeholder:text-neutral-400 focus:border-[#b9a4ff] dark:border-line dark:bg-white/5"
+              className="mt-2.5 h-10 w-full rounded-xl border border-black/8 bg-black/[0.02] px-3 text-[13px] outline-none placeholder:text-neutral-400 focus:border-[#8b6bff] dark:border-line dark:bg-white/5"
             />
 
-            {formError && <p className="mt-2 text-[11.5px] text-[#e5484d]">{formError}</p>}
+            <div className="mt-4">
+              <p className="mb-2 text-[12.5px] font-semibold text-neutral-700 dark:text-content">封面风格</p>
+              <div className="grid grid-cols-4 gap-2">
+                {COVER_PRESETS.map((preset) => {
+                  const active = coverPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setCoverPreset(preset.id)}
+                      className={cn(
+                        'flex flex-col items-center gap-1.5 rounded-xl border p-2 text-[11.5px] transition-all active:scale-95',
+                        active
+                          ? 'border-[#8b6bff] bg-[#8b6bff]/8 font-semibold text-[#8b6bff] dark:text-[#c7b5ff]'
+                          : 'border-line bg-black/[0.02] text-neutral-600 dark:bg-white/5 dark:text-muted'
+                      )}
+                    >
+                      <span className={cn('h-9 w-9 rounded-lg shadow-sm', preset.gradient)} />
+                      <span>{preset.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex items-center justify-between rounded-xl border border-line bg-black/[0.02] px-3 py-2.5 dark:bg-white/5">
+              <div>
+                <p className="text-[13px] font-medium text-neutral-800 dark:text-content">设为私密歌单</p>
+                <p className="text-[11px] text-neutral-400 dark:text-muted">仅自己可见，不参与分享推荐</p>
+              </div>
+              <Switch checked={isPrivate} onChange={setIsPrivate} label="设为私密歌单" />
+            </div>
+
+            <div className="mt-4">
+              <p className="mb-2 text-[12.5px] font-semibold text-neutral-700 dark:text-content">场景标签</p>
+              <div className="flex flex-wrap gap-1.5">
+                {PLAYLIST_TAGS.map((tag) => {
+                  const active = selectedTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() =>
+                        setSelectedTags((prev) =>
+                          prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                        )
+                      }
+                      className={cn(
+                        'rounded-full px-3 py-1 text-[12px] transition-colors active:scale-95',
+                        active
+                          ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-medium text-white'
+                          : 'border border-line bg-black/[0.02] text-neutral-600 dark:bg-white/5 dark:text-muted'
+                      )}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {formError && <p className="mt-2.5 text-[11.5px] text-[#e5484d]">{formError}</p>}
+
+            <div className="mt-5 flex gap-2.5">
               <button
                 type="button"
                 onClick={() => setCreateOpen(false)}
-                className="h-10 flex-1 rounded-full border border-black/8 bg-white text-[13px] text-neutral-600 active:scale-[0.98] dark:border-line dark:bg-white/5 dark:text-muted"
+                className="h-10 flex-1 rounded-full border border-line bg-surface text-[13px] text-neutral-600 active:scale-[0.98] dark:text-muted"
               >
                 取消
               </button>
@@ -371,9 +463,9 @@ export default function MinePage() {
                 type="button"
                 onClick={submitCreate}
                 disabled={!name.trim()}
-                className="h-10 flex-1 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] text-[13px] font-medium text-white shadow-[0_8px_20px_rgba(139,107,255,0.3)] active:scale-[0.98] disabled:opacity-45 disabled:shadow-none"
+                className="h-10 flex-1 rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-[13px] font-semibold text-white shadow-[0_8px_20px_rgba(139,107,255,0.3)] active:scale-[0.98] disabled:opacity-45 disabled:shadow-none"
               >
-                创建
+                立即创建
               </button>
             </div>
           </div>
@@ -480,6 +572,17 @@ function UserPlaylistRow({
             alt={playlist.name}
             className="h-full w-full object-cover"
           />
+        ) : playlist.tracks.length === 0 && playlist.coverPreset ? (
+          <span
+            className={cn(
+              'flex h-full w-full items-center justify-center text-white',
+              COVER_PRESETS.find((c) => c.id === playlist.coverPreset)?.gradient ?? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)]'
+            )}
+          >
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
+            </svg>
+          </span>
         ) : (
           <CoverArt
             seed={playlist.tracks[0] ? playlist.tracks[0].album || playlist.tracks[0].name : playlist.id}
@@ -500,7 +603,16 @@ function UserPlaylistRow({
 }
 
 
-/** 我的页 2x2 快捷卡：左侧彩色图标、右侧标题与数量，与安卓 MineShortcutCard 对齐 */
+const COVER_PRESETS: { id: CoverPresetId; label: string; gradient: string }[] = [
+  { id: 'purple', label: '星空紫', gradient: 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)]' },
+  { id: 'aurora', label: '极光绿', gradient: 'bg-[linear-gradient(135deg,#10b981_0%,#06b6d4_100%)]' },
+  { id: 'sunset', label: '落日橘', gradient: 'bg-[linear-gradient(135deg,#f97316_0%,#ec4899_100%)]' },
+  { id: 'ocean', label: '海盐蓝', gradient: 'bg-[linear-gradient(135deg,#3b82f6_0%,#6366f1_100%)]' },
+];
+
+const PLAYLIST_TAGS = ['学习', '睡前', '放松', '车载', '通勤', '复古'];
+
+/** 我的页 2x2 快捷卡：左侧浅底彩色图标、右侧标题与数量，与安卓 MineShortcutCard 对齐 */
 function MineShortcutCard({
   href,
   title,
@@ -517,11 +629,11 @@ function MineShortcutCard({
   return (
     <Link
       href={href}
-      className="flex items-center gap-3 rounded-2xl border border-black/[0.04] bg-white px-3.5 py-3.5 shadow-[0_4px_14px_rgba(60,40,110,0.05)] transition-transform active:scale-[0.97] dark:border-line dark:bg-surface dark:shadow-none"
+      className="flex items-center gap-3 rounded-2xl border border-line bg-surface px-3.5 py-3.5 transition-transform active:scale-[0.97]"
     >
       <span
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white"
-        style={{ backgroundColor: tint, boxShadow: `0 4px 12px ${tint}45` }}
+        className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-[11px]"
+        style={{ backgroundColor: `${tint}24`, color: tint }}
       >
         {icon}
       </span>

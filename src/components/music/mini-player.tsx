@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
  * 歌名 13.5 + 歌手 11 两行；渐变圆形播放键 34、下一首 21、收起 18、关闭 16；
  * 底部 2dp 渐变进度条。点击卡片主体进入沉浸播放页。
  */
-export function MusicMiniPlayer({ onMinimize }: { onMinimize?: () => void }) {
+export function MusicMiniPlayer({ onMinimize, onClose }: { onMinimize?: () => void; onClose?: () => void }) {
   const current = useMusicPlayer((s) => s.current);
   const playing = useMusicPlayer((s) => s.playing);
   const progress = useMusicPlayer((s) => s.progress);
@@ -68,8 +68,8 @@ export function MusicMiniPlayer({ onMinimize }: { onMinimize?: () => void }) {
           <button
             type="button"
             aria-label="关闭浮窗"
-            title="关闭并停止播放"
-            onClick={() => stop()}
+            title="收起播放条"
+            onClick={() => (onClose ? onClose() : stop())}
             className="flex h-[26px] w-[26px] items-center justify-center text-neutral-400 active:scale-90 dark:text-faint"
           >
             <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>

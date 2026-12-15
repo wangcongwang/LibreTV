@@ -181,7 +181,7 @@ export default function DramaPage() {
       .map((douban) => ({ douban }));
   }, [q, mainItems, risingItems, sweetItems]);
 
-  // 在线搜索：输入停顿 380ms 后自动检索（优先走已启用点播源，无源时兜底短剧接口）
+  // 在线搜索：输入后立即进入加载态，停顿 380ms 后自动检索（防抖期间即展示加载动画与骨架屏）
   useEffect(() => {
     if (!q) {
       setRemoteItems([]);
@@ -189,10 +189,10 @@ export default function DramaPage() {
       setRemoteLoading(false);
       return;
     }
+    setRemoteLoading(true);
+    setRemoteError('');
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setRemoteLoading(true);
-      setRemoteError('');
       try {
         if (sources.length > 0) {
           const res = await api.search(q, sources, yellowFilter, { signal: controller.signal });

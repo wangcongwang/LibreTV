@@ -46,10 +46,32 @@ import { buildTvboxConfig } from '@/lib/tvbox-export';
  * 选中位置记忆到 localStorage，再次打开回到上次所在面板。
  */
 
+export function SourceManagerContent() {
+  const [tab, setTab] = useState<'vod' | 'sub' | 'io'>('vod');
+  return (
+    <div className="space-y-4">
+      <TabRow
+        tabs={[
+          { id: 'vod', label: '点播采集源' },
+          { id: 'sub', label: '订阅与分享' },
+          { id: 'io', label: '配置导入导出' },
+        ]}
+        value={tab}
+        onChange={setTab}
+        variant="primary"
+        ariaLabel="数据源管理分类"
+      />
+      {tab === 'vod' && <VodSourcesPanel />}
+      {tab === 'sub' && <SourceSubscriptions />}
+      {tab === 'io' && <ConfigIoPanel />}
+    </div>
+  );
+}
+
 export function SourceManagerDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
-    <Drawer open={open} onClose={onClose} title="设置" mobileFull>
-      <PlaybackPanel />
+    <Drawer open={open} onClose={onClose} title="数据源管理" mobileFull>
+      <SourceManagerContent />
     </Drawer>
   );
 }

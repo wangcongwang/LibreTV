@@ -62,10 +62,20 @@ export function Header({
   const isTv = useTvMode();
   const musicPlaying = useMusicPlayer((s) => s.playing);
   const musicCurrent = useMusicPlayer((s) => s.current);
+  const musicBarMinimized = useMusicPlayer((s) => s.musicBarMinimized);
+  const [orbBounce, setOrbBounce] = useState(false);
+  const lastOrbTapRef = useRef<number>(0);
+  const orbTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [internalQuery, setInternalQuery] = useState('');
   const internalInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setOrbBounce(true);
+    const t = setTimeout(() => setOrbBounce(false), 360);
+    return () => clearTimeout(t);
+  }, [musicBarMinimized]);
 
   // 供 Android / 鸿蒙 WebView 原生返回键优先关闭当前打开的弹窗/抽屉（历史/下载/设置/筛选等）
   useEffect(() => {
@@ -163,11 +173,8 @@ export function Header({
               </svg>
             </button>
           ) : (
-            <Link href="/" aria-label="影小集 首页" className="flex items-center gap-1.5 shrink-0 p-0.5">
-              <LogoMark variant="color" className={isTv ? 'w-8 h-8' : 'w-7 h-7'} />
-              <span className={cn('font-bold tracking-tight text-neutral-900 dark:text-white', isTv ? 'text-lg' : 'text-[16px]')}>
-                影小集
-              </span>
+            <Link href="/" aria-label="影小集 首页" className="flex items-center shrink-0 p-0.5">
+              <LogoMark variant="color" className={isTv ? 'w-8 h-8' : 'w-[30px] h-[30px]'} />
             </Link>
           )}
 
@@ -457,24 +464,48 @@ export function Header({
             <BottomTabLink href="/mine" active={pathname.startsWith('/mine')} icon="mine" label="我的" />
 
             {/* 中央微凸白底外圈 + 蓝紫粉渐变圆球 / 播放中切换为顺时针旋转的歌曲封面图与霓虹外环 */}
-            <Link
-              href="/music"
+            <button
+              type="button"
+              onClick={() => {
+                const now = Date.now();
+                if (now - lastOrbTapRef.current < 240) {
+                  if (orbTapTimerRef.current) {
+                    clearTimeout(orbTapTimerRef.current);
+                    orbTapTimerRef.current = null;
+                  }
+                  lastOrbTapRef.current = 0;
+                  useMusicPlayer.getState().setMyPlaylistsOpen(true);
+                  return;
+                }
+                lastOrbTapRef.current = now;
+                orbTapTimerRef.current = setTimeout(() => {
+                  orbTapTimerRef.current = null;
+                  const state = useMusicPlayer.getState();
+                  if (pathname === '/music' && state.current) {
+                    state.toggleMusicBarMinimized();
+                  } else {
+                    state.setMusicBarMinimized(false);
+                    router.push('/music');
+                  }
+                }, 230);
+              }}
               aria-label={musicPlaying && musicCurrent ? `正在播放：${musicCurrent.name}` : '听歌'}
               className="absolute bottom-[calc(env(safe-area-inset-bottom)+14px)] left-1/2 -translate-x-1/2 transition-transform active:scale-95"
             >
-              <span className="relative flex h-[62px] w-[62px] items-center justify-center rounded-full bg-white shadow-[0_6px_18px_rgba(236,72,153,0.28)] dark:bg-[#0d1526]">
+              <span
+                className={cn(
+                  'relative flex h-[62px] w-[62px] items-center justify-center rounded-full bg-white shadow-[0_4px_14px_rgba(15,23,42,0.10)] dark:bg-[#0d1526]',
+                  orbBounce && 'animate-orb-bounce'
+                )}
+              >
                 {musicPlaying && (
                   <>
                     <span
-                      className="music-orb-glow pointer-events-none absolute -inset-1 rounded-full blur-[5px]"
+                      className="pointer-events-none absolute -top-[10px] left-1/2 h-[72px] w-[72px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(139,92,246,0.15)_0%,rgba(139,92,246,0.08)_42%,rgba(139,92,246,0.03)_70%,transparent_100%)]"
                       aria-hidden
                     />
                     <span className="music-orb-ripple pointer-events-none absolute inset-0 rounded-full" aria-hidden />
-                    <span
-                      className="music-orb-ripple pointer-events-none absolute inset-0 rounded-full"
-                      style={{ animationDelay: '1.1s' }}
-                      aria-hidden
-                    />
+                    <span className="music-orb-ripple-2 pointer-events-none absolute inset-0 rounded-full" aria-hidden />
                   </>
                 )}
                 {musicPlaying && musicCurrent ? (
@@ -500,14 +531,14 @@ export function Header({
                     className={cn(
                       'relative flex h-[52px] w-[52px] items-center justify-center rounded-full text-white',
                       'bg-[linear-gradient(135deg,#5b86ff_0%,#8b5cf6_42%,#ec4899_78%,#ff6b8b_100%)] transition-transform',
-                      pathname === '/music' && 'scale-105 shadow-[0_8px_22px_rgba(236,72,153,0.45)]'
+                      pathname === '/music' && 'scale-105'
                     )}
                   >
                     <NavSolidIcon name="headphone" variant="black" className="relative h-[25px] w-[25px] text-white" />
                   </span>
                 )}
               </span>
-            </Link>
+            </button>
           </div>
         </nav>
       )}

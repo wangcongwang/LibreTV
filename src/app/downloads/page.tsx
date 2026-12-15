@@ -489,7 +489,7 @@ export default function DownloadsPage() {
       <Header desktopOnly showSearch={false} showFilter={false} transparentHome scrolled={scrolled} />
 
       {/* 吸顶顶栏：本地下载 + 管理 */}
-      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:static sm:bg-transparent sm:pt-5">
+      <header className="sticky top-0 z-30 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:top-14 sm:pt-5">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
           <h1 className="text-[24px] font-bold tracking-tight text-neutral-900 dark:text-content">本地下载</h1>
 
@@ -532,7 +532,7 @@ export default function DownloadsPage() {
                 className={cn(
                   'flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] transition-all active:scale-95',
                   active
-                    ? 'bg-gradient-to-r from-[#8b5cf6] to-[#7c3aed] font-medium text-white shadow-[0_6px_16px_rgba(124,58,237,0.28)]'
+                    ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-medium text-white shadow-[0_6px_16px_rgba(139,107,255,0.28)]'
                     : 'bg-black/[0.045] text-neutral-700 dark:bg-white/10 dark:text-content'
                 )}
               >
@@ -587,7 +587,7 @@ export default function DownloadsPage() {
 
       {/* 管理模式底部操作栏 */}
       {managing && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/5 bg-white/95 px-4 py-3 pb-[calc(env(safe-area-inset-bottom)+12px)] backdrop-blur-xl dark:border-line dark:bg-surface/95">
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-black/5 bg-white/95 px-4 py-3 pb-[calc(62px+env(safe-area-inset-bottom)+12px)] sm:pb-3 backdrop-blur-xl dark:border-line dark:bg-surface/95">
           <div className="mx-auto flex max-w-3xl items-center justify-between gap-3">
             <button
               type="button"
@@ -596,7 +596,7 @@ export default function DownloadsPage() {
                   prev.length === visibleTasks.length ? [] : visibleTasks.map((t) => t.id)
                 )
               }
-              className="text-[13px] font-medium text-neutral-700 dark:text-content"
+              className="rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-4 py-1.5 text-[13px] font-medium text-white shadow-sm active:scale-95"
             >
               {selectedIds.length === visibleTasks.length && visibleTasks.length > 0 ? '取消全选' : '全选'}
             </button>
@@ -604,7 +604,7 @@ export default function DownloadsPage() {
               type="button"
               disabled={selectedIds.length === 0}
               onClick={() => void handleBatchDelete()}
-              className="rounded-full bg-rose-500 px-5 py-2 text-[13px] font-medium text-white shadow-sm disabled:opacity-40"
+              className="rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-5 py-2 text-[13px] font-medium text-white shadow-sm disabled:opacity-40"
             >
               删除所选 ({selectedIds.length})
             </button>

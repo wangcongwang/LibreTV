@@ -136,10 +136,10 @@ export default function FilterPage() {
   }, [hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
   return (
-    <div className="min-h-screen bg-page text-content flex flex-col">
+    <div className="min-h-screen bg-transparent text-content flex flex-col dark:bg-none dark:bg-[#0b101a]">
       {/* 顶部栏：返回 + 筛选标题 + 搜索入口 */}
-      <header className="sticky top-0 z-40 bg-surface/95 backdrop-blur border-b border-line">
-        <div className="max-w-6xl mx-auto h-12 sm:h-14 px-3 sm:px-4 flex items-center justify-between">
+      <header className="sticky top-0 z-40 bg-white/70 backdrop-blur-xl dark:bg-[#0b101a]/80 border-b border-line/60">
+        <div className="max-w-6xl mx-auto h-[52px] sm:h-14 px-3 sm:px-4 flex items-center justify-between">
           <button
             type="button"
             aria-label="返回"
@@ -177,26 +177,32 @@ export default function FilterPage() {
 
           {!collapsed && (
             <>
-              <FilterRow
-                items={SORT_ITEMS}
-                value={sort}
-                onChange={(v) => setSort(v as FilterSort)}
-              />
+              {category !== 'short' && (
+                <FilterRow
+                  items={SORT_ITEMS}
+                  value={sort}
+                  onChange={(v) => setSort(v as FilterSort)}
+                />
+              )}
               <FilterRow
                 items={GENRE_ITEMS.map((g) => ({ id: g.id, label: g.id === '' ? '类型' : g.label }))}
                 value={genre}
                 onChange={setGenre}
               />
-              <FilterRow
-                items={COUNTRY_ITEMS}
-                value={country}
-                onChange={setCountry}
-              />
-              <FilterRow
-                items={YEAR_ITEMS}
-                value={year}
-                onChange={setYear}
-              />
+              {category !== 'short' && (
+                <>
+                  <FilterRow
+                    items={COUNTRY_ITEMS}
+                    value={country}
+                    onChange={setCountry}
+                  />
+                  <FilterRow
+                    items={YEAR_ITEMS}
+                    value={year}
+                    onChange={setYear}
+                  />
+                </>
+              )}
             </>
           )}
 
@@ -288,7 +294,7 @@ function FilterRow({
             className={cn(
               'shrink-0 px-3 py-1 rounded-full text-xs sm:text-sm transition-colors',
               active
-                ? 'bg-accent/15 text-accent font-semibold'
+                ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-white font-semibold'
                 : 'text-content/80 hover:text-content hover:bg-hover'
             )}
           >

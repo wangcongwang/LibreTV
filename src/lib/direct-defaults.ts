@@ -32,6 +32,11 @@ export const DIRECT_DEFAULT_LIVE_SOURCES: LiveSourceConfig[] = [
     name: 'iptv-org 中国大陆（523 台）',
     url: 'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cn.m3u',
   },
+  {
+    key: 'envlive_3',
+    name: 'fanmingming IPv6 直播',
+    url: 'https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u',
+  },
 ];
 
 export const DIRECT_DEFAULT_SUBSCRIPTIONS: EnvSubscription[] = [
