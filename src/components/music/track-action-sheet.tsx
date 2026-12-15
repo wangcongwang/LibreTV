@@ -7,7 +7,8 @@ import { downloadMusicTrack } from '@/lib/music/download';
 import { favoriteKey, trackKey, type Track } from '@/lib/music/types';
 import { SmartImage } from '@/components/smart-image';
 import { CoverArt } from './cover-art';
-import { DownloadIcon, HeartIcon } from './player-icons';
+import { DownloadIcon, HeartIcon, ShareIcon } from './player-icons';
+import { buildTrackShareUrl, shareWithFallback } from '@/lib/share';
 import { useToast } from '@/components/toast';
 import { cn } from '@/lib/utils';
 
@@ -39,6 +40,18 @@ export function TrackActionSheet({
   const handleFavorite = () => {
     toggleFavorite(track);
     toast(isFav ? '已取消收藏' : '已加入「我的收藏」', 'success');
+    onClose();
+  };
+
+  const handleShare = async () => {
+    const url = buildTrackShareUrl(track);
+    const res = await shareWithFallback(
+      `${track.name} - ${track.artist}`,
+      `推荐一首好听的歌：${track.name} - ${track.artist}`,
+      url
+    );
+    if (res === 'copied') toast('分享链接已复制，点击即可打开播放', 'success');
+    else if (res === 'failed') toast('分享失败，请重试', 'error');
     onClose();
   };
 
@@ -123,30 +136,39 @@ export function TrackActionSheet({
           </button>
         </div>
 
-        {/* 快捷操作：收藏 & 下载 */}
-        <div className="mt-3 grid grid-cols-2 gap-2.5">
+        {/* 快捷操作：收藏 & 下载 & 分享 */}
+        <div className="mt-3 grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={handleFavorite}
             className={cn(
-              'flex items-center justify-center gap-2 rounded-2xl border py-2.5 text-[13px] font-medium transition-colors active:scale-[0.98]',
+              'flex items-center justify-center gap-1.5 rounded-2xl border py-2.5 text-[12.5px] font-medium transition-colors active:scale-[0.98]',
               isFav
                 ? 'border-[#ff5f8f]/30 bg-[#ff5f8f]/10 text-[#ff5f8f]'
                 : 'border-black/5 bg-black/[0.02] text-neutral-800 dark:border-line dark:bg-white/5 dark:text-content'
             )}
           >
             <HeartIcon className="h-4 w-4" filled={isFav} />
-            {isFav ? '已收藏' : '收藏歌曲'}
+            {isFav ? '已收藏' : '收藏'}
           </button>
 
           <button
             type="button"
             disabled={downloading}
             onClick={() => void handleDownload()}
-            className="flex items-center justify-center gap-2 rounded-2xl border border-black/5 bg-black/[0.02] py-2.5 text-[13px] font-medium text-neutral-800 transition-colors active:scale-[0.98] disabled:opacity-50 dark:border-line dark:bg-white/5 dark:text-content"
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-black/5 bg-black/[0.02] py-2.5 text-[12.5px] font-medium text-neutral-800 transition-colors active:scale-[0.98] disabled:opacity-50 dark:border-line dark:bg-white/5 dark:text-content"
           >
             <DownloadIcon className="h-4 w-4" />
-            {downloading ? '下载中…' : '下载歌曲'}
+            {downloading ? '下载中…' : '下载'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            className="flex items-center justify-center gap-1.5 rounded-2xl border border-black/5 bg-black/[0.02] py-2.5 text-[12.5px] font-medium text-neutral-800 transition-colors active:scale-[0.98] dark:border-line dark:bg-white/5 dark:text-content"
+          >
+            <ShareIcon className="h-4 w-4" />
+            分享歌曲
           </button>
         </div>
 

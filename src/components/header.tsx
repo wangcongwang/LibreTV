@@ -456,13 +456,13 @@ export function Header({
             <BottomTabLink href="/downloads" active={pathname.startsWith('/downloads')} icon="download" label="下载" />
             <BottomTabLink href="/mine" active={pathname.startsWith('/mine')} icon="mine" label="我的" />
 
-            {/* 中央微凸毛玻璃白圈底座 + 蓝紫粉渐变圆球 / 播放中切换为顺时针旋转的歌曲封面图 */}
+            {/* 中央微凸白底外圈 + 蓝紫粉渐变圆球 / 播放中切换为顺时针旋转的歌曲封面图与霓虹外环 */}
             <Link
               href="/music"
               aria-label={musicPlaying && musicCurrent ? `正在播放：${musicCurrent.name}` : '听歌'}
-              className="absolute bottom-[calc(env(safe-area-inset-bottom)+1px)] left-1/2 -translate-x-1/2 active:scale-95"
+              className="absolute bottom-[calc(env(safe-area-inset-bottom)+14px)] left-1/2 -translate-x-1/2 transition-transform active:scale-95"
             >
-              <span className="relative flex h-[56px] w-[56px] items-center justify-center rounded-full bg-surface">
+              <span className="relative flex h-[62px] w-[62px] items-center justify-center rounded-full bg-white shadow-[0_6px_18px_rgba(236,72,153,0.34),0_2px_10px_rgba(139,92,246,0.28)] dark:bg-[#0d1526]">
                 {musicPlaying && (
                   <>
                     <span
@@ -479,7 +479,7 @@ export function Header({
                 )}
                 {musicPlaying && musicCurrent ? (
                   <>
-                    <span className="relative h-[48px] w-[48px] overflow-hidden rounded-full bg-[#1a1230]">
+                    <span className="relative h-[52px] w-[52px] overflow-hidden rounded-full bg-[#1a1230]">
                       <span className="animate-disc block h-full w-full">
                         {musicCurrent.cover ? (
                           <SmartImage
@@ -492,8 +492,8 @@ export function Header({
                           <CoverArt seed={musicCurrent.album || musicCurrent.name} className="h-full w-full" />
                         )}
                       </span>
-                      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full border-2 border-transparent [background:conic-gradient(from_0deg,#2ee8b5,#33a8ff,#8b60ff,#f04a85,#2ee8b5)_border-box] [mask:linear-gradient(#000_0_0)_padding-box,linear-gradient(#000_0_0)] [mask-composite:exclude]" />
                     </span>
+                    <span aria-hidden className="pointer-events-none absolute inset-[1px] rounded-full border-2 border-transparent [background:conic-gradient(from_0deg,#2ee8b5,#33a8ff,#8b60ff,#f04a85,#2ee8b5)_border-box] [mask:linear-gradient(#000_0_0)_padding-box,linear-gradient(#000_0_0)] [mask-composite:exclude]" />
                     <span className="pointer-events-none absolute bottom-0 left-1/2 flex -translate-x-1/2 items-end gap-[2px] rounded-full bg-[#121826]/90 px-[5px] py-[3px]">
                       <span className="music-eq h-[5px] w-[2px] rounded-full bg-white" />
                       <span className="music-eq h-[8px] w-[2px] rounded-full bg-white" style={{ animationDelay: '160ms' }} />
@@ -503,18 +503,12 @@ export function Header({
                 ) : (
                   <span
                     className={cn(
-                      'relative flex h-[48px] w-[48px] items-center justify-center rounded-full text-white',
-                      'bg-[linear-gradient(135deg,#5b6cf9_0%,#a43cf4_48%,#ff4d8d_100%)] transition-transform',
-                      pathname === '/music' && 'scale-105 shadow-[0_8px_22px_rgba(164,60,244,0.52)]'
+                      'relative flex h-[52px] w-[52px] items-center justify-center rounded-full text-white',
+                      'bg-[linear-gradient(135deg,#5b86ff_0%,#8b5cf6_42%,#ec4899_78%,#ff6b8b_100%)] transition-transform',
+                      pathname === '/music' && 'scale-105 shadow-[0_8px_22px_rgba(236,72,153,0.45)]'
                     )}
                   >
-                    {pathname === '/music' && (
-                      <span
-                        className="pointer-events-none absolute -inset-1.5 rounded-full bg-[radial-gradient(circle,rgba(255,77,141,0.45),rgba(164,60,244,0.28)_55%,rgba(164,60,244,0)_72%)] blur-md"
-                        aria-hidden
-                      />
-                    )}
-                    <NavSolidIcon name="headphone" variant="black" className="relative h-[23px] w-[23px] text-white" />
+                    <NavSolidIcon name="headphone" variant="black" className="relative h-[25px] w-[25px] text-white" />
                   </span>
                 )}
               </span>

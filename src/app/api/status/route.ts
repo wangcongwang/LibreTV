@@ -5,6 +5,11 @@ import { getEnvLiveSources } from '@/lib/env-live-sources';
 import { getEnvSubscriptions } from '@/lib/env-subscriptions';
 import { getEnvRecommendSource } from '@/lib/env-recommend-source';
 import { getEnvImageMode } from '@/lib/env-image-mode';
+import {
+  DIRECT_DEFAULT_LIVE_SOURCES,
+  DIRECT_DEFAULT_SOURCES,
+  DIRECT_DEFAULT_SUBSCRIPTIONS,
+} from '@/lib/direct-defaults';
 
 export const runtime = 'nodejs';
 
@@ -13,17 +18,20 @@ export async function GET(req: Request) {
   const passwordRequired = isPasswordConfigured();
   // 未设置 PASSWORD = 免验证模式：前端直接按已登录处理
   const verified = !passwordRequired || sessionFromCookieHeader(req.headers.get('cookie'));
+  const envSources = getEnvSources();
+  const envLiveSources = getEnvLiveSources();
+  const envSubscriptions = getEnvSubscriptions();
   return NextResponse.json({
     passwordRequired,
     verified,
     // 构建时由 next.config.ts 从 package.json 注入
     version: process.env.APP_VERSION || 'dev',
-    // 部署者通过 DEFAULT_SOURCES 预置的采集站
-    defaultSources: getEnvSources(),
+    // 部署者通过 DEFAULT_SOURCES 预置的采集站；未配置时使用与安卓端一致的内置源
+    defaultSources: envSources.length > 0 ? envSources : DIRECT_DEFAULT_SOURCES,
     // 部署者通过 DEFAULT_LIVE_SOURCES 预置的直播源（M3U 订阅）
-    defaultLiveSources: getEnvLiveSources(),
+    defaultLiveSources: envLiveSources.length > 0 ? envLiveSources : DIRECT_DEFAULT_LIVE_SOURCES,
     // 部署者通过 DEFAULT_SUBSCRIPTIONS 预置的 SourceList 订阅链接
-    defaultSubscriptions: getEnvSubscriptions(),
+    defaultSubscriptions: envSubscriptions.length > 0 ? envSubscriptions : DIRECT_DEFAULT_SUBSCRIPTIONS,
     // 部署者通过 DEFAULT_RECOMMEND_SOURCE 指定的首页推荐数据源默认值（未配置时为 null）
     defaultRecommendSource: getEnvRecommendSource() ?? null,
     // 部署者通过 DEFAULT_IMAGE_MODE 指定的封面图加载方式默认值（未配置时为 null）

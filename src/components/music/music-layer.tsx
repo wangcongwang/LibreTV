@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { useMusicPlayer, hydrateMusicPlayer } from '@/lib/music/store';
+import type { MusicSource, Track } from '@/lib/music/types';
 import { MusicMiniPlayer } from './mini-player';
 import { MusicFloatingBall } from './floating-ball';
 import { PlayerScreen } from './player-screen';
@@ -30,6 +31,39 @@ export function MusicLayer() {
   useEffect(() => {
     if (!current || onMusicPage) setMiniOpen(false);
   }, [current, onMusicPage]);
+
+  // 处理从分享链接直达 /music?shareType=track|playlist 的深链唤醒
+  useEffect(() => {
+    if (!onMusicPage || typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const shareType = sp.get('shareType');
+    if (!shareType) return;
+
+    const store = useMusicPlayer.getState();
+    if (shareType === 'track') {
+      const name = sp.get('trackName') || '';
+      const id = sp.get('trackId') || '';
+      if (name && id) {
+        const track: Track = {
+          id,
+          source: (sp.get('trackSource') as MusicSource) || 'netease',
+          name,
+          artist: sp.get('trackArtist') || '未知歌手',
+          album: sp.get('trackAlbum') || '',
+          cover: sp.get('trackCover') || undefined,
+          duration: sp.get('trackDuration') ? Number(sp.get('trackDuration')) : undefined,
+        };
+        store.play(track);
+        store.openFull();
+      }
+    } else if (shareType === 'playlist') {
+      const playlistId = sp.get('playlistId');
+      if (playlistId) {
+        store.openPlaylist(playlistId);
+      }
+    }
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [onMusicPage, pathname]);
 
   return (
     <>

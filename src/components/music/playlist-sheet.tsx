@@ -20,10 +20,13 @@ import {
   PlayIcon,
   PlusIcon,
   SearchIcon,
+  ShareIcon,
   ShuffleIcon,
 } from './player-icons';
 import { TRACKS } from '@/lib/music/catalog';
 import { useTrackDownload } from './use-track-download';
+import { buildPlaylistShareUrl, shareWithFallback } from '@/lib/share';
+import { useToast } from '@/components/toast';
 
 /**
  * 歌单详情浮层：深色模糊头部玻璃信息卡 + 下方圆角曲目抽屉。
@@ -38,6 +41,7 @@ export function PlaylistSheet() {
   const toggle = useMusicPlayer((s) => s.toggle);
   const favorites = useMusicPlayer((s) => s.favorites);
   const toggleFavorite = useMusicPlayer((s) => s.toggleFavorite);
+  const { toast } = useToast();
 
   const [order, setOrder] = useState<string[] | null>(null);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
@@ -235,6 +239,20 @@ export function PlaylistSheet() {
               className="flex h-10 w-8 items-center justify-center text-content active:scale-95 disabled:opacity-40"
             >
               <DownloadIcon className="h-[22px] w-[22px]" />
+            </button>
+            <button
+              type="button"
+              aria-label="分享歌单"
+              onClick={() => {
+                const url = buildPlaylistShareUrl(playlist.id, playlist.name);
+                void shareWithFallback(playlist.name, `推荐歌单「${playlist.name}」`, url).then((res) => {
+                  if (res === 'copied') toast('歌单分享链接已复制，点击即可打开', 'success');
+                  else if (res === 'failed') toast('分享失败，请重试', 'error');
+                });
+              }}
+              className="flex h-10 w-8 items-center justify-center text-content active:scale-95"
+            >
+              <ShareIcon className="h-[20px] w-[20px]" />
             </button>
           </div>
 

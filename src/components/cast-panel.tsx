@@ -414,6 +414,75 @@ export function CastPanel({
 
 
 
+        {activeCast && (
+          <div className="mb-3 rounded-xl border border-[#8b6bff]/25 bg-[#8b6bff]/10 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-[#7c3aed] dark:text-[#c7b5ff]">
+                  正在投屏：{activeCast.deviceName}
+                </p>
+                <p className="truncate text-[11px] text-muted">
+                  {activeCast.title} · {activeCast.mode === 'proxy' ? '本地中转保活' : '电视直连'}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="shrink-0 rounded-full bg-[#ef4444]/15 px-2.5 py-1 text-[11px] font-medium text-[#ef4444] active:scale-95"
+                onClick={() => void stopAllCast()}
+              >
+                停止
+              </button>
+            </div>
+            {!activeCast.isNative && (
+              <div className="mt-2.5 flex items-center justify-center gap-4 border-t border-black/5 pt-2.5 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = activeCast.startPosition ?? 0;
+                    const elapsed = activeCast.paused || !activeCast.startedAt ? 0 : Math.max(0, (Date.now() - activeCast.startedAt) / 1000);
+                    const targetPos = Math.max(0, base + elapsed - 10);
+                    void postJson('/api/cast/control', { deviceId: activeCast.deviceId, action: 'seek', position: targetPos })
+                      .then(() => setActiveCast({ ...activeCast, startPosition: targetPos, startedAt: Date.now() }))
+                      .catch(() => undefined);
+                  }}
+                  className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-content shadow-sm active:scale-95"
+                >
+                  -10s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextPaused = !activeCast.paused;
+                    const base = activeCast.startPosition ?? 0;
+                    const elapsed = activeCast.paused || !activeCast.startedAt ? 0 : Math.max(0, (Date.now() - activeCast.startedAt) / 1000);
+                    const pos = base + elapsed;
+                    void postJson('/api/cast/control', { deviceId: activeCast.deviceId, action: nextPaused ? 'pause' : 'resume' })
+                      .then(() => setActiveCast({ ...activeCast, startPosition: pos, startedAt: Date.now(), paused: nextPaused }))
+                      .catch(() => undefined);
+                  }}
+                  className="rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-4 py-1 text-[11.5px] font-semibold text-white shadow-sm active:scale-95"
+                >
+                  {activeCast.paused ? '继续播放' : '暂停电视'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const base = activeCast.startPosition ?? 0;
+                    const elapsed = activeCast.paused || !activeCast.startedAt ? 0 : Math.max(0, (Date.now() - activeCast.startedAt) / 1000);
+                    const targetPos = base + elapsed + 10;
+                    void postJson('/api/cast/control', { deviceId: activeCast.deviceId, action: 'seek', position: targetPos })
+                      .then(() => setActiveCast({ ...activeCast, startPosition: targetPos, startedAt: Date.now() }))
+                      .catch(() => undefined);
+                  }}
+                  className="rounded-full bg-surface px-2.5 py-1 text-[11px] font-medium text-content shadow-sm active:scale-95"
+                >
+                  +10s
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {activeId && (
           <button className="btn-ghost btn-sm mt-4 w-full" onClick={() => void stopAllCast()}>
             结束投屏
@@ -544,9 +613,9 @@ export function GlobalCastBanner() {
           <div className="flex items-center justify-center gap-5">
             <button
               type="button"
-              aria-label="后退15秒"
+              aria-label="后退10秒"
               disabled={busy}
-              onClick={() => void send('seek', Math.max(0, currentPosition - 15))}
+              onClick={() => void send('seek', Math.max(0, currentPosition - 10))}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-chip text-content active:scale-95 disabled:opacity-40"
             >
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>
@@ -573,9 +642,9 @@ export function GlobalCastBanner() {
             </button>
             <button
               type="button"
-              aria-label="前进15秒"
+              aria-label="前进10秒"
               disabled={busy}
-              onClick={() => void send('seek', currentPosition + 15)}
+              onClick={() => void send('seek', currentPosition + 10)}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-chip text-content active:scale-95 disabled:opacity-40"
             >
               <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden>

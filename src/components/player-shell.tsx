@@ -54,8 +54,12 @@ export interface PlayerSkipApi {
   getDuration(): number;
   /** 跳转到指定位置（「试跳」/标记片段起点用） */
   seek(seconds: number): void;
+  /** 播放 */
+  play(): void;
   /** 暂停播放：记录标记前先定格，避免点击到读取之间视频继续走 */
   pause(): void;
+  /** 切换播放/暂停 */
+  toggle(): void;
   /** 当前是否处于暂停状态 */
   isPaused(): boolean;
 }
@@ -115,6 +119,8 @@ interface PlayerShellProps {
   hasNextEpisode?: boolean;
   /** 写入系统「正在播放」（锁屏 / 灵动岛 / 通知栏）的剧集信息 */
   nowPlaying?: { title: string; artist?: string; album?: string; artwork?: string };
+  /** 播放/暂停状态变化回调 */
+  onPlayStateChange?: (playing: boolean) => void;
 }
 
 export function PlayerShell({
@@ -144,6 +150,7 @@ export function PlayerShell({
   hasPrevEpisode,
   hasNextEpisode,
   nowPlaying,
+  onPlayStateChange,
 }: PlayerShellProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -167,14 +174,14 @@ export function PlayerShell({
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
-    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, nowPlaying,
+    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, nowPlaying, onPlayStateChange,
   });
   propsRef.current = {
     url, title, adFilter, autoplayNext, skipMark, autoSkipSegments, volumeBoost, miniProgressBar,
     pendingStart, onPendingStart, onPlayerApi, onRecordSegment,
     episodeKey, nextUrl, nextEpisodeKey,
     getRestorePosition, onTimeUpdate, onEnded, onPause, onQuality, onRequestSwitchSource,
-    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, nowPlaying,
+    onPrevEpisode, onNextEpisode, hasPrevEpisode, hasNextEpisode, nowPlaying, onPlayStateChange,
   };
 
   // 竖屏全屏：锁住页面滚动、尽量锁定竖屏方向，Esc / 系统全屏切换时退出
@@ -797,9 +804,23 @@ export function PlayerShell({
           /* 忽略 */
         }
       },
+      play: () => {
+        try {
+          void artRef.current?.play?.();
+        } catch {
+          /* 忽略 */
+        }
+      },
       pause: () => {
         try {
           artRef.current?.pause();
+        } catch {
+          /* 忽略 */
+        }
+      },
+      toggle: () => {
+        try {
+          artRef.current?.toggle?.();
         } catch {
           /* 忽略 */
         }
@@ -840,8 +861,13 @@ export function PlayerShell({
       art.on('video:seeked', syncPosition);
     });
 
+    art.on('video:play', () => propsRef.current.onPlayStateChange?.(true));
+    art.on('video:pause', () => propsRef.current.onPlayStateChange?.(false));
+    art.on('video:ended', () => propsRef.current.onPlayStateChange?.(false));
+
     art.on('video:playing', () => {
       playbackStartedRef.current = true;
+      propsRef.current.onPlayStateChange?.(true);
       setShowPoster(false);
       // 仅在媒体真正恢复（有分片进入 buffer）后清错误遮罩：
       // 否则「视频轨挂了、音频轨先播出来」时会清掉遮罩，留下黑屏假死态
