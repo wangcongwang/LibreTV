@@ -9,9 +9,10 @@ import { SmartImage } from '@/components/smart-image';
 import { cn } from '@/lib/utils';
 
 /**
- * 全局音乐悬浮球（对齐安卓 FloatingMusicBubbleOverlay）：
+ * 全局音乐悬浮球（对齐安卓 DesktopMusicBubbleView / FloatingMusicBubbleOverlay）：
  * - 56px 白底圆 + 48px 旋转封面 + 2px 霓虹环，播放时有光晕与水波纹；
- * - 点击进入播放条/播放页；长按拖动，拖到底部关闭区松手即停止播放；
+ * - 单击进入播放；
+ * - 长按 420ms 后进入拖动，底部出现关闭区，拖到关闭区松手停止播放，否则停在拖到的位置；
  * - 听歌页与播放页不显示。
  */
 export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean; onOpen?: () => void } = {}) {
@@ -22,7 +23,16 @@ export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean
   const stop = useMusicPlayer((s) => s.stop);
 
   const wrapRef = useRef<HTMLDivElement>(null);
-  const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, baseX: 0, baseY: 0 });
+  const timerRef = useRef<number | null>(null);
+  const skipClickRef = useRef(false);
+  const dragRef = useRef({
+    active: false,
+    longPressed: false,
+    startX: 0,
+    startY: 0,
+    baseX: 0,
+    baseY: 0,
+  });
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
   const [overClose, setOverClose] = useState(false);
@@ -31,6 +41,13 @@ export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean
   if (pathname === '/music' || pathname.startsWith('/music/')) return null;
   if (pathname === '/watch' || pathname.startsWith('/watch/')) return null;
 
+  const clearLongPress = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
   const onPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     const el = wrapRef.current;
     if (!el) return;
@@ -38,24 +55,33 @@ export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean
     setPos({ x: rect.left, y: rect.top });
     dragRef.current = {
       active: true,
-      moved: false,
+      longPressed: false,
       startX: e.clientX,
       startY: e.clientY,
       baseX: rect.left,
       baseY: rect.top,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
+    clearLongPress();
+    timerRef.current = window.setTimeout(() => {
+      if (!dragRef.current.active) return;
+      dragRef.current.longPressed = true;
+      setDragging(true);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(10);
+    }, 420);
   };
 
   const onPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!dragRef.current.active) return;
     const dx = e.clientX - dragRef.current.startX;
     const dy = e.clientY - dragRef.current.startY;
-    if (Math.abs(dx) + Math.abs(dy) > 6) {
-      dragRef.current.moved = true;
-      setDragging(true);
+
+    // 长按计时未完成时移动超过阈值：视为普通手势，取消长按
+    if (!dragRef.current.longPressed) {
+      if (Math.hypot(dx, dy) > 10) clearLongPress();
+      return;
     }
-    if (!dragRef.current.moved) return;
+
     const size = 56;
     const x = Math.min(window.innerWidth - size - 8, Math.max(8, dragRef.current.baseX + dx));
     const y = Math.min(window.innerHeight - size - 8, Math.max(8, dragRef.current.baseY + dy));
@@ -69,15 +95,18 @@ export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean
   };
 
   const onPointerUp = () => {
-    if (dragRef.current.moved) {
+    clearLongPress();
+    if (dragRef.current.longPressed) {
       if (overClose) stop();
       setDragging(false);
       setOverClose(false);
+      skipClickRef.current = true;
+      window.setTimeout(() => {
+        skipClickRef.current = false;
+      }, 320);
     }
     dragRef.current.active = false;
-    window.setTimeout(() => {
-      dragRef.current.moved = false;
-    }, 0);
+    dragRef.current.longPressed = false;
   };
 
   return (
@@ -115,7 +144,7 @@ export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean
           <button
             type="button"
             onClick={() => {
-              if (dragRef.current.moved) return;
+              if (skipClickRef.current || dragRef.current.longPressed) return;
               if (onOpen) onOpen();
               else openFull();
             }}
@@ -123,7 +152,7 @@ export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerUp}
-            aria-label="打开音乐播放"
+            aria-label="打开音乐播放，长按可拖动"
             className="relative grid h-14 w-14 touch-none place-items-center rounded-full bg-white shadow-[0_10px_24px_rgba(60,40,110,0.22)] active:scale-95 dark:bg-[#0d1526]"
           >
             <span

@@ -1,4 +1,5 @@
 import type { Playlist, Track } from './types';
+import { ANDROID_EXTRA_TRACKS } from './android-extra';
 
 /**
  * 精选曲库（离线兜底 + 默认曲库）。
@@ -464,10 +465,19 @@ const RAW_TRACKS: Track[] = [
   online('3401071248', '生气了（OMG你吓到我了）', '饼饼有礼 / 大碗小面', '生气了', 137, 'https://p1.music.126.net/yi5LuBchqG4YC8ivZtmSjg==/109951173498306723.jpg'),
 ];
 
+const EXTRA_TRACKS: Track[] = ANDROID_EXTRA_TRACKS.map((t, i) => ({
+  id: `android-extra-${i}`,
+  name: t.name,
+  artist: t.artist,
+  album: t.album,
+  source: 'netease',
+  duration: 240,
+}));
+
 export const TRACKS: Track[] = (() => {
   const seen = new Set<string>();
   const unique: Track[] = [];
-  for (const t of RAW_TRACKS) {
+  for (const t of [...RAW_TRACKS, ...EXTRA_TRACKS]) {
     const key = `${t.name.trim()}__${t.artist.trim()}`;
     if (seen.has(key)) continue;
     seen.add(key);

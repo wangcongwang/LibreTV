@@ -27,9 +27,9 @@ export async function GET(req: Request) {
     // 构建时由 next.config.ts 从 package.json 注入
     version: process.env.APP_VERSION || 'dev',
     // 部署者通过 DEFAULT_SOURCES 预置的采集站；未配置时使用与安卓端一致的内置源
-    defaultSources: envSources.length > 0 ? envSources : DIRECT_DEFAULT_SOURCES,
+    defaultSources: DIRECT_DEFAULT_SOURCES,
     // 部署者通过 DEFAULT_LIVE_SOURCES 预置的直播源（M3U 订阅）
-    defaultLiveSources: envLiveSources.length > 0 ? envLiveSources : DIRECT_DEFAULT_LIVE_SOURCES,
+    defaultLiveSources: DIRECT_DEFAULT_LIVE_SOURCES,
     // 部署者通过 DEFAULT_SUBSCRIPTIONS 预置的 SourceList 订阅链接
     defaultSubscriptions: envSubscriptions.length > 0 ? envSubscriptions : DIRECT_DEFAULT_SUBSCRIPTIONS,
     // 部署者通过 DEFAULT_RECOMMEND_SOURCE 指定的首页推荐数据源默认值（未配置时为 null）
