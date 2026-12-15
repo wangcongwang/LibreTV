@@ -177,6 +177,7 @@ export function PlayerScreen() {
   const percent = duration > 0 ? Math.min(100, (progress / duration) * 100) : 0;
   const activeIdx = Math.max(0, activeIndex);
   const prevLine = lines.length > 0 && activeIdx > 0 ? lines[activeIdx - 1]?.text : '';
+  const nextLine = lines.length > 0 && activeIdx + 1 < lines.length ? lines[activeIdx + 1]?.text : '';
   const currentLine =
     lines.length > 0
       ? lines[activeIdx]?.text
@@ -202,18 +203,24 @@ export function PlayerScreen() {
       </div>
 
       <div className="relative z-10 mx-auto flex h-full w-full max-w-lg flex-col px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-[max(16px,env(safe-area-inset-top))]">
-        {/* 顶栏：< 正在播放 */}
-        <div className="grid grid-cols-[44px_1fr_44px] items-center">
+        {/* 顶部：拖动条（点击收起） */}
+        <div className="flex justify-center pb-1.5 pt-0.5">
+          <button type="button" aria-label="收起播放页" onClick={closeFull} className="h-1 w-[38px] rounded-full bg-white/25" />
+        </div>
+        <div className="flex items-center justify-between">
           <button
             type="button"
             aria-label="收起播放页"
             onClick={closeFull}
-            className="relative z-20 -ml-1 flex h-11 w-11 items-center justify-center rounded-full text-white/90 active:scale-95"
+            className="relative z-20 flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.08] text-white active:scale-95"
           >
-            <ChevronDownIcon className="h-6 w-6 rotate-90" />
+            <ChevronDownIcon className="h-[22px] w-[22px]" />
           </button>
-          <p className="text-center text-[15px] font-medium tracking-wide text-white/95">正在播放</p>
-          <span className="h-11 w-11" aria-hidden />
+          <div className="flex items-center gap-1.5 rounded-full border-[0.6px] border-white/12 bg-white/[0.07] px-3 py-[5px]">
+            <span className={cn('h-1.5 w-1.5 rounded-full', playing ? 'bg-[#22d3ee]' : 'bg-white/45')} />
+            <span className="text-[13px] text-white/90">正在播放</span>
+          </div>
+          <span className="h-9 w-9" aria-hidden />
         </div>
 
         {/* 封面 + 两侧对称频谱声波 + 歌名/歌词 */}
@@ -227,7 +234,7 @@ export function PlayerScreen() {
                 <div className="absolute inset-0 -z-10 rounded-[28px] bg-[#7c5cff]/25 blur-3xl" />
                 <div
                   className={cn(
-                    'relative h-[min(62vw,256px)] w-[min(62vw,256px)] overflow-hidden rounded-[22px] border border-white/15 shadow-[0_28px_72px_rgba(0,0,0,0.58)] transition-transform duration-500',
+                    'relative h-[272px] w-[272px] overflow-hidden rounded-[28px] border border-white/20 shadow-[0_26px_60px_rgba(168,85,247,0.28),0_10px_30px_rgba(236,72,153,0.18)] transition-transform duration-500',
                     playing ? 'scale-[1.01]' : 'scale-100'
                   )}
                 >
@@ -253,22 +260,16 @@ export function PlayerScreen() {
             </p>
           </div>
 
-          {/* 双行歌词预览（点击展开完整歌词） */}
+          {/* 歌词预览：当前行 + 下一行（点击展开完整歌词） */}
           {!lyricOpen && (
             <button
               type="button"
               onClick={() => setLyricOpen(true)}
               aria-label="查看完整歌词"
-              className="mt-4 flex w-full max-w-[320px] flex-col items-center gap-1 text-center active:opacity-75"
+              className="mt-4 w-full rounded-2xl bg-white/[0.05] px-3.5 py-2.5 text-left active:opacity-75"
             >
-              {prevLine && (
-                <span className="w-full truncate text-[12.5px] text-white/40">
-                  {prevLine}
-                </span>
-              )}
-              <span className="w-full truncate bg-gradient-to-r from-[#a78bfa] via-[#818cf8] to-[#38bdf8] bg-clip-text text-[14.5px] font-medium text-transparent">
-                {currentLine}
-              </span>
+              <p className="w-full truncate text-[14px] font-semibold text-[#d8b4fe]">{currentLine}</p>
+              {nextLine && <p className="mt-[3px] w-full truncate text-[12.5px] text-white/40">{nextLine}</p>}
             </button>
           )}
         </div>

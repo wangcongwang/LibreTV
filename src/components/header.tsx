@@ -444,11 +444,11 @@ export function Header({
         <nav
           aria-label="底部导航"
           className={cn(
-            'fixed inset-x-0 bottom-0 z-40 rounded-t-[20px] bg-white/95 backdrop-blur-xl pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_26px_rgba(70,45,120,0.08)]',
-            'dark:border-t dark:border-white/10 dark:bg-[#0d1526]/85 dark:backdrop-blur-xl'
+            // 与安卓一致：平底、无圆角、无投影，只保留 0.5px 顶部分隔线
+            'fixed inset-x-0 bottom-0 z-40 border-t-[0.5px] border-line/75 bg-surface pb-[env(safe-area-inset-bottom)]'
           )}
         >
-          <div className="relative mx-auto grid h-[60px] grid-cols-5 items-center">
+          <div className="relative mx-auto grid h-[62px] grid-cols-5 items-center">
             <BottomTabLink href="/" active={pathname === '/'} icon="home" label="首页" />
             <BottomTabLink href="/drama" active={pathname.startsWith('/drama')} icon="drama" label="短剧" />
             {/* 中央听歌球占用中间格，不放文字标签（与设计稿一致） */}
@@ -460,9 +460,9 @@ export function Header({
             <Link
               href="/music"
               aria-label={musicPlaying && musicCurrent ? `正在播放：${musicCurrent.name}` : '听歌'}
-              className="absolute left-1/2 top-[-10px] -translate-x-1/2 active:scale-95"
+              className="absolute bottom-[calc(env(safe-area-inset-bottom)+1px)] left-1/2 -translate-x-1/2 active:scale-95"
             >
-              <span className="relative flex h-[58px] w-[58px] items-center justify-center rounded-full bg-white/90 shadow-[0_-2px_12px_rgba(60,40,110,0.08)] backdrop-blur-xl dark:bg-[#0d1526]/95">
+              <span className="relative flex h-[56px] w-[56px] items-center justify-center rounded-full bg-surface">
                 {musicPlaying && (
                   <>
                     <span
@@ -479,7 +479,7 @@ export function Header({
                 )}
                 {musicPlaying && musicCurrent ? (
                   <>
-                    <span className="relative h-[48px] w-[48px] overflow-hidden rounded-full bg-[#1a1230] shadow-[0_6px_18px_rgba(164,60,244,0.42)] ring-2 ring-white/85 dark:ring-white/20">
+                    <span className="relative h-[48px] w-[48px] overflow-hidden rounded-full bg-[#1a1230]">
                       <span className="animate-disc block h-full w-full">
                         {musicCurrent.cover ? (
                           <SmartImage
@@ -492,6 +492,7 @@ export function Header({
                           <CoverArt seed={musicCurrent.album || musicCurrent.name} className="h-full w-full" />
                         )}
                       </span>
+                      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full border-2 border-transparent [background:conic-gradient(from_0deg,#2ee8b5,#33a8ff,#8b60ff,#f04a85,#2ee8b5)_border-box] [mask:linear-gradient(#000_0_0)_padding-box,linear-gradient(#000_0_0)] [mask-composite:exclude]" />
                     </span>
                     <span className="pointer-events-none absolute bottom-0 left-1/2 flex -translate-x-1/2 items-end gap-[2px] rounded-full bg-[#121826]/90 px-[5px] py-[3px]">
                       <span className="music-eq h-[5px] w-[2px] rounded-full bg-white" />
@@ -503,8 +504,7 @@ export function Header({
                   <span
                     className={cn(
                       'relative flex h-[48px] w-[48px] items-center justify-center rounded-full text-white',
-                      'bg-[linear-gradient(135deg,#5b6cf9_0%,#a43cf4_48%,#ff4d8d_100%)]',
-                      'shadow-[0_6px_18px_rgba(164,60,244,0.38)] transition-transform',
+                      'bg-[linear-gradient(135deg,#5b6cf9_0%,#a43cf4_48%,#ff4d8d_100%)] transition-transform',
                       pathname === '/music' && 'scale-105 shadow-[0_8px_22px_rgba(164,60,244,0.52)]'
                     )}
                   >

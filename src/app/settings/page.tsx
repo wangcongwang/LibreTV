@@ -130,7 +130,7 @@ export default function SettingsPage() {
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav transparentHome scrolled={scrolled} />
 
       {/* 手机端吸顶标题栏：只有标题和返回，不带搜索 */}
-      <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef4ff]/96 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:hidden dark:border-white/10 dark:bg-[#0d1526]/90">
+      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:hidden">
         <div className="mx-auto flex w-full max-w-3xl items-center gap-1.5">
           <button
             type="button"

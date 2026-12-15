@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import type { DoubanItem, SearchResultItem, SourceConfig } from '@/lib/types';
 import { ChevronRightIcon, SearchIcon } from '@/components/music/player-icons';
 
-const TAGS = ['全部', '热门', '逆袭', '霸总', '穿越', '甜宠', '悬疑'];
+const TAGS = ['全部', '热门', '逆袭', '霸总', '穿越', '甜宠', '悬疑', 'AI 漫剧', '动漫漫剧'];
 
 const SCOPES = [
   { id: 'all', label: '全部' },
@@ -59,7 +59,7 @@ export default function DramaPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   // 三个列表按设计稿默认横滑一行，点「查看更多」再摊成网格
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ hot: false, rising: false, sweet: false });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ hot: true, rising: true, sweet: true });
 
   useEffect(() => {
     try {
@@ -263,11 +263,11 @@ export default function DramaPage() {
     <div className="min-h-screen bg-transparent pb-44 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/88">
+      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:static sm:pt-5">
         <div className="mx-auto w-full max-w-3xl">
           {/* 标题行：页面下滑后，搜索框会缩小并停靠到这一行右端 */}
           <div className="flex h-11 items-center">
-            <h1 className="text-[22px] font-bold tracking-tight">短剧</h1>
+            <h1 className="text-[24px] font-bold tracking-tight">短剧</h1>
           </div>
 
           {/* 搜索区：展开时是整行输入框，收起时缩放成右上角圆形按钮 */}

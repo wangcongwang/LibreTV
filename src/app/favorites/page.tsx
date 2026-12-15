@@ -40,7 +40,7 @@ export default function FavoritesPage() {
     <div className="min-h-screen bg-transparent pb-24 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
-      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-6 dark:bg-[#0b101a]/88">
+      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:static sm:pt-6">
         <div className="mx-auto grid w-full max-w-3xl grid-cols-[40px_1fr_40px] items-center">
           <button
             type="button"

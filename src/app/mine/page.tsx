@@ -114,9 +114,9 @@ export default function MinePage() {
     <div className="min-h-screen bg-transparent pb-44 text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-6 dark:bg-[#0b101a]/88">
+      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:static sm:pt-6">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between">
-          <h1 className="text-[22px] font-bold tracking-tight">我的</h1>
+          <h1 className="text-[24px] font-bold tracking-tight">我的</h1>
           <Link
             href="/settings"
             aria-label="设置"

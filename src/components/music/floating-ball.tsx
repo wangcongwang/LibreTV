@@ -10,10 +10,10 @@ import { cn } from '@/lib/utils';
 /**
  * 全局音乐悬浮球（对齐安卓右下角圆形播放球）：
  * - 有当前曲目时，在除「听歌」「播放页」以外的页面常驻；
- * - 点击直接展开沉浸播放页；
+ * - 点击弹出迷你播放条（悬浮窗），再点播放条进入播放页；
  * - 右上角 × 关闭即停止播放并隐藏，再次播放会自动重新出现。
  */
-export function MusicFloatingBall() {
+export function MusicFloatingBall({ hidden = false, onOpen }: { hidden?: boolean; onOpen?: () => void } = {}) {
   const pathname = usePathname();
   const current = useMusicPlayer((s) => s.current);
   const playing = useMusicPlayer((s) => s.playing);
@@ -23,7 +23,7 @@ export function MusicFloatingBall() {
   const toggle = useMusicPlayer((s) => s.toggle);
   const stop = useMusicPlayer((s) => s.stop);
 
-  if (!current) return null;
+  if (!current || hidden) return null;
   if (pathname === '/music' || pathname.startsWith('/music/')) return null;
   if (pathname === '/watch' || pathname.startsWith('/watch/')) return null;
 
@@ -34,8 +34,8 @@ export function MusicFloatingBall() {
       <div className="pointer-events-auto relative">
         <button
           type="button"
-          onClick={openFull}
-          aria-label="打开音乐播放器"
+          onClick={() => (onOpen ? onOpen() : openFull())}
+          aria-label="打开音乐播放条"
           className={cn(
             'group relative grid h-14 w-14 place-items-center rounded-full',
             'bg-gradient-to-br from-[#8b6bff] to-[#ff6ba8] p-[2px]',

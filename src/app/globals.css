@@ -81,7 +81,7 @@ body {
   background: linear-gradient(180deg, rgb(11 16 26), rgb(20 28 41)) fixed;
 }
 
-/* 桌面端也按手机 App 呈现：中间一条 520px 的「手机屏」，两侧留出桌面底色 */
+/* 桌面端也按手机 App 呈现：中间一条 392px 的「手机屏」，两侧留出桌面底色 */
 @media (min-width: 640px) {
   html {
     background: #e7ebf3;
@@ -97,7 +97,7 @@ body {
   }
 
   body {
-    max-width: 520px;
+    max-width: 392px;
     margin-inline: auto;
     min-height: 100dvh;
     box-shadow:
@@ -109,7 +109,7 @@ body {
     left: 50% !important;
     right: auto !important;
     width: 100% !important;
-    max-width: 520px;
+    max-width: 392px;
     transform: translateX(-50%);
   }
   /* 给底部导航留出安全距离 */

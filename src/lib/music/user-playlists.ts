@@ -22,6 +22,7 @@ interface UserPlaylistStore {
   playlists: UserPlaylist[];
   create: (name: string, desc?: string) => { ok: boolean; error?: string; id?: string };
   remove: (id: string) => void;
+  rename: (id: string, name: string, desc?: string) => { ok: boolean; error?: string };
   addTrack: (playlistId: string, track: Track) => { ok: boolean; error?: string };
   removeTrack: (playlistId: string, track: Track) => void;
 }
@@ -58,6 +59,17 @@ export const useUserPlaylists = create<UserPlaylistStore>()(
         return { ok: true, id };
       },
       remove: (id) => set({ playlists: get().playlists.filter((p) => p.id !== id) }),
+      rename: (id, name, desc) => {
+        const value = name.trim();
+        if (!value) return { ok: false, error: '歌单名称不能为空' };
+        if (value.length > 20) return { ok: false, error: '歌单名称最多 20 个字' };
+        set({
+          playlists: get().playlists.map((p) =>
+            p.id === id ? { ...p, name: value, desc: desc?.trim() ?? p.desc } : p
+          ),
+        });
+        return { ok: true };
+      },
       addTrack: (playlistId, track) => {
         const list = get().playlists;
         const target = list.find((p) => p.id === playlistId);

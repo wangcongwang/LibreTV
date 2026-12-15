@@ -284,7 +284,7 @@ export function MusicHome() {
       <Header desktopOnly showSearch={false} showFilter={false} />
 
       {/* 顶部：标题 + 常驻搜索框 + 分区 Tab / 搜索结果范围 */}
-      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:static sm:pt-5 dark:bg-[#0b101a]/85">
+      <header className="relative z-10 bg-transparent px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] sm:static sm:pt-5">
         <div className="mx-auto w-full max-w-3xl">
           {/* 顶栏：标题 + 常驻搜索胶囊（与安卓 MusicScreen 一致） */}
           <div className="flex items-center gap-2.5">
@@ -554,7 +554,7 @@ export function MusicHome() {
                         {p.plays}
                       </span>
                       <span className="absolute bottom-1.5 right-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-neutral-900 shadow backdrop-blur">
-                        <PlayIcon className="ml-0.5 h-3 w-3" />
+                        <PlayIcon className="ml-0.5 h-5 w-5" />
                       </span>
                     </div>
                     <p className="mt-1.5 truncate text-[12.5px] font-medium">{p.name}</p>
@@ -800,10 +800,10 @@ export function MusicHome() {
                     )}
 
                     {/* 顶部渐变头：三张卡统一高度与底部元素对齐 */}
-                    <div className={cn('relative flex h-[86px] flex-col justify-between overflow-hidden rounded-t-2xl p-2.5', headerGradient)}>
+                    <div className={cn('relative flex h-[132px] flex-col justify-between overflow-hidden rounded-t-[22px] p-3.5', headerGradient)}>
                       <div className="relative z-10 min-w-0">
-                        <p className="truncate text-[13px] font-bold leading-tight text-white">{board.name}</p>
-                        <p className="mt-0.5 truncate text-[10px] text-white/80">{board.hint}</p>
+                        <p className="truncate text-[18px] font-bold leading-tight text-white">{board.name}</p>
+                        <p className="mt-0.5 truncate text-[11.5px] text-white/80">{board.hint}</p>
                       </div>
 
                       {/* 右侧装饰图形（统一贴右下对齐） */}
@@ -833,7 +833,7 @@ export function MusicHome() {
                           {boardTracks.slice(0, 3).map((bt) => (
                             <span
                               key={bt.name}
-                              className="h-5 w-5 overflow-hidden rounded border border-white/70 bg-[#1a1230] shadow-sm"
+                              className="h-[38px] w-[38px] overflow-hidden rounded-[9px] border-[1.5px] border-white/55 bg-[#2a2140]"
                             >
                               {coverSrc(bt) ? (
                                 <SmartImage url={coverSrc(bt)} mode="direct" alt={bt.name} className="h-full w-full object-cover" />
@@ -851,11 +851,11 @@ export function MusicHome() {
                             if (boardTracks[0]) play(boardTracks[0], boardTracks);
                           }}
                           className={cn(
-                            'flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/95 shadow-sm active:scale-90',
+                            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/92 active:scale-90',
                             playColor
                           )}
                         >
-                          <PlayIcon className="ml-0.5 h-3 w-3" />
+                          <PlayIcon className="ml-0.5 h-5 w-5" />
                         </button>
                       </div>
                     </div>
@@ -881,8 +881,8 @@ export function MusicHome() {
             <section>
               <div className="mb-3 flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-[18px] font-bold tracking-tight text-neutral-900 dark:text-content">流行音乐榜</h2>
-                  <p className="mt-0.5 text-[11px] text-neutral-400">
+                  <h2 className="text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">流行音乐榜</h2>
+                  <p className="mt-0.5 text-[12px] text-neutral-400">
                     今日更新 · {TRACKS.slice(0, 100).length}首
                   </p>
                 </div>
@@ -899,7 +899,7 @@ export function MusicHome() {
                 </button>
               </div>
 
-              <ul className="space-y-2">
+              <ul className="space-y-1.5">
                 {TRACKS.slice(0, 100).map((t, i) => {
                   const rankQueue = TRACKS.slice(0, 100);
                   const trend = i === 0 || i === 3 ? 'up' : 'flat';
@@ -1164,13 +1164,13 @@ function RankTrackRow({
   return (
     <li
       className={cn(
-        'flex items-center gap-2.5 rounded-2xl border border-black/[0.04] bg-white/95 px-3 py-2.5 shadow-[0_2px_10px_rgba(60,40,110,0.04)] dark:border-line dark:bg-surface dark:shadow-none',
-        active && 'border-[#8b6bff]/35 bg-[#8b6bff]/[0.06] dark:bg-[#8b6bff]/10'
+        'flex items-center gap-2 rounded-[18px] bg-surface px-2.5 py-[9px]',
+        active && 'bg-[#8b6bff]/10'
       )}
     >
       <button type="button" onClick={onPlay} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
         {/* 排名数字 + 趋势 */}
-        <span className="flex w-6 shrink-0 flex-col items-center leading-none">
+        <span className="flex w-8 shrink-0 flex-col items-center leading-none">
           <span className={cn('text-[15px] font-bold tabular-nums', active ? 'text-[#7c5cff]' : rankColor)}>
             {String(index).padStart(2, '0')}
           </span>
@@ -1184,7 +1184,7 @@ function RankTrackRow({
         </span>
 
         {/* 正方形圆角封面 */}
-        <span className="h-11 w-11 shrink-0 overflow-hidden rounded-xl bg-[#1a1230] shadow-sm">
+        <span className="h-[46px] w-[46px] shrink-0 overflow-hidden rounded-[10px] bg-[#1a1230]">
           {coverSrc(track) ? (
             <SmartImage url={coverSrc(track)} mode="direct" alt={track.name} className="h-full w-full object-cover" />
           ) : (
@@ -1194,7 +1194,7 @@ function RankTrackRow({
 
         {/* 歌名 + 歌手 */}
         <span className="min-w-0 flex-1">
-          <span className={cn('block truncate text-[14.5px] font-semibold', active ? 'text-[#7c5cff]' : 'text-neutral-900 dark:text-content')}>
+          <span className={cn('block truncate text-[15px] font-semibold', active ? 'text-[#7c5cff]' : 'text-neutral-900 dark:text-content')}>
             {track.name}
           </span>
           <span className="mt-0.5 block truncate text-[11.5px] text-neutral-400">

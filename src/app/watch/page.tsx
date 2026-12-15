@@ -307,27 +307,21 @@ function WatchContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-transparent text-neutral-900 dark:bg-none dark:bg-[#0b101a] dark:text-content">
-      <header className="sticky top-0 z-30 border-b border-black/[0.04] bg-[#eef3ff]/90 backdrop-blur-xl dark:border-white/10 dark:bg-[#0b101a]/88">
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 h-14 grid grid-cols-[1fr_minmax(0,2fr)_1fr] items-center gap-2">
-          <div className="flex items-center gap-1">
+      <header className="sticky top-0 z-30 bg-[#0d0e14]">
+        <div className="mx-auto grid h-[50px] max-w-7xl grid-cols-[40px_1fr_88px] items-center px-2.5">
+          <div className="flex items-center">
             <BackButton />
-            <HomeButton />
           </div>
-          <div className="min-w-0 text-center">
-            <h1 className="text-[15px] font-semibold text-neutral-900 dark:text-content truncate">{videoTitle}</h1>
-            <p className="text-[11px] text-neutral-500 dark:text-faint truncate">
-              {source.name}
-              {episodes.length > 0 && ` · 第 ${currentIndex + 1}/${episodes.length} ${epUnit}`}
-            </p>
-          </div>
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2 shrink-0">
+          <h1 className="min-w-0 truncate text-center text-[16px] font-semibold text-white">{videoTitle}</h1>
+          <div className="flex items-center justify-end gap-1">
             <button
-              className="flex h-8 items-center gap-1 rounded-full border border-black/8 bg-white/90 px-2.5 sm:px-3 text-[12px] font-medium text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
+              type="button"
+              aria-label="下载本集"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-white active:scale-90"
               onClick={() => {
                 if (!currentUrl) return;
                 enqueueDownload({
                   url: currentUrl,
-                  // 多集才带集数后缀；单集影片（含电影）文件名就是纯标题
                   title: `${videoTitle}${episodes.length > 1 ? ` ${labelOf(currentIndex)}` : ''}`,
                   format: 'MP4',
                   pic: detailQuery.data?.videoInfo?.cover,
@@ -335,15 +329,17 @@ function WatchContent() {
                 });
               }}
             >
-              <Icon name="download" className="w-4 h-4 sm:hidden" />
-              <span className="hidden sm:inline">下载本集</span>
-              <span className="sr-only sm:hidden">下载本集</span>
+              <Icon name="download" className="h-5 w-5" />
             </button>
             <button
-              className="flex h-8 items-center rounded-full border border-black/8 bg-white/90 px-3 text-[12px] font-medium text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
+              type="button"
+              aria-label="切换资源"
+              className="flex h-9 w-9 items-center justify-center rounded-full text-white active:scale-90"
               onClick={() => setSwitchOpen(true)}
             >
-              切换资源
+              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                <path d="M4 7h11l-3-3M20 17H9l3 3" />
+              </svg>
             </button>
           </div>
         </div>
@@ -352,7 +348,7 @@ function WatchContent() {
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 pt-0 pb-20 sm:py-5">
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_308px] gap-4">
           <div>
-            <div ref={playerFrameRef} className="sticky top-14 z-40 lg:static -mx-4 sm:mx-0 aspect-video bg-black sm:rounded-2xl sm:shadow-[0_14px_36px_rgba(36,24,80,0.16)] overflow-hidden">
+            <div ref={playerFrameRef} className="-mx-4 sm:mx-0 aspect-video bg-black sm:rounded-2xl sm:shadow-[0_14px_36px_rgba(36,24,80,0.16)] overflow-hidden">
               {currentUrl ? (
                 <PlayerShell
                   url={currentUrl}

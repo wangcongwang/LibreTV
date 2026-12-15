@@ -173,7 +173,7 @@ export default function HistoryPage() {
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav />
 
       {/* 吸顶顶栏：返回 + 观看历史 + 管理 */}
-      <header className="sticky top-0 z-30 bg-white/72 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl sm:pt-5 dark:bg-[#0b101a]/90">
+      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:pt-5">
         <div className="mx-auto w-full max-w-3xl">
           <div className="grid grid-cols-[40px_1fr_40px] items-center">
             <button
