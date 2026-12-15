@@ -614,7 +614,7 @@ function CategoryCarousel({
       {items.length > 1 && (
         <>
           {/* 左右两侧各露出一截相邻轮播图边缘 */}
-          <div className="pointer-events-none absolute bottom-1 left-1 top-0 z-0 w-[18px] overflow-hidden rounded-l-[14px] bg-slate-900/90 opacity-90">
+          <div className="pointer-events-none absolute bottom-1 left-0 top-0 z-0 w-[10px] overflow-hidden rounded-l-[8px] bg-slate-900/90 opacity-90">
             <SmartImage
               url={toHighResCover(items[(index - 1 + items.length) % items.length].cover)}
               mode={imageProxyMode}
@@ -625,7 +625,7 @@ function CategoryCarousel({
             />
             <div className="absolute inset-0 bg-black/25" aria-hidden />
           </div>
-          <div className="pointer-events-none absolute bottom-1 right-1 top-0 z-0 w-[18px] overflow-hidden rounded-r-[14px] bg-slate-900/90 opacity-90">
+          <div className="pointer-events-none absolute bottom-1 right-0 top-0 z-0 w-[10px] overflow-hidden rounded-r-[8px] bg-slate-900/90 opacity-90">
             <SmartImage
               url={toHighResCover(items[(index + 1) % items.length].cover)}
               mode={imageProxyMode}
@@ -640,7 +640,7 @@ function CategoryCarousel({
       )}
       <div
         ref={railRef}
-        className="relative z-10 flex snap-x snap-mandatory scroll-pl-7 scroll-pr-7 gap-[10px] overflow-x-auto px-7 pb-1 no-scrollbar"
+        className="relative z-10 flex snap-x snap-mandatory scroll-pl-2.5 scroll-pr-2.5 gap-[10px] overflow-x-auto px-2.5 pb-1 no-scrollbar"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
         onTouchStart={(e) => {
@@ -690,7 +690,7 @@ function CategoryCarousel({
                   onPick(item.title);
                 }
               }}
-              className="relative aspect-[1.85/1] w-[calc(100%-56px)] shrink-0 snap-start cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
+              className="relative aspect-[1.85/1] w-[calc(100%-20px)] shrink-0 snap-start cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
             >
               {cover && (
                 <SmartImage
@@ -726,7 +726,7 @@ function CategoryCarousel({
       </div>
 
       {items.length > 1 && (
-        <div className="absolute bottom-[14px] right-[26px] z-10 flex items-center gap-1.5 sm:right-4">
+        <div className="absolute bottom-[14px] right-[18px] z-10 flex items-center gap-1.5">
           {items.slice(0, 8).map((it, i) => (
             <button
               key={it.id}
