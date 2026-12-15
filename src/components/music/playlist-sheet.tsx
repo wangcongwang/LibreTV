@@ -133,7 +133,7 @@ export function PlaylistSheet() {
     : TRACKS.slice(0, 30);
 
   return (
-    <div className="fixed inset-0 z-[60] flex animate-fade-in flex-col bg-transparent">
+    <div className="fixed inset-0 z-[60] flex animate-fade-in flex-col bg-[#f7f6fc] text-neutral-900 dark:bg-[#0b101a] dark:text-content">
       <div className="mx-auto flex h-full w-full max-w-lg flex-col">
         {/* 顶栏：< 歌单详情 编辑 */}
         <div className="flex items-center justify-between px-2 py-2 pt-[max(8px,env(safe-area-inset-top))]">

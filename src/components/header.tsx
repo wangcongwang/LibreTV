@@ -510,7 +510,13 @@ export function Header({
                 )}
                 {musicPlaying && musicCurrent ? (
                   <>
-                    <span className="relative h-[52px] w-[52px] overflow-hidden rounded-full bg-[#1a1230]">
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 rounded-full"
+                      style={{ background: 'conic-gradient(from 0deg,#2ee8b5,#33a8ff,#8b60ff,#f04a85,#2ee8b5)' }}
+                    />
+                    <span aria-hidden className="pointer-events-none absolute inset-[2px] rounded-full bg-white dark:bg-[#0d1526]" />
+                    <span className="relative z-10 h-[52px] w-[52px] overflow-hidden rounded-full bg-[#1a1230]">
                       <span className="animate-disc block h-full w-full">
                         {musicCurrent.cover ? (
                           <SmartImage
@@ -524,7 +530,6 @@ export function Header({
                         )}
                       </span>
                     </span>
-                    <span aria-hidden className="pointer-events-none absolute inset-[1px] rounded-full border-2 border-transparent [background:conic-gradient(from_0deg,#2ee8b5,#33a8ff,#8b60ff,#f04a85,#2ee8b5)_border-box] [mask:linear-gradient(#000_0_0)_padding-box,linear-gradient(#000_0_0)] [mask-composite:exclude]" />
                   </>
                 ) : (
                   <span
