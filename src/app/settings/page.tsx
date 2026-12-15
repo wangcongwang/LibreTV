@@ -42,6 +42,7 @@ export default function SettingsPage() {
   const [scrolled, setScrolled] = useState(false);
   const [activeSite, setActiveSite] = useState<string>('recommended');
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
+  const [downloadNetwork, setDownloadNetwork] = useState<'wifi_only' | 'wifi_mobile'>('wifi_only');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
@@ -210,7 +211,36 @@ export default function SettingsPage() {
         </SettingsGroup>
 
         {/* 分组 2：缓存与存储 */}
-        <SettingsGroup title="缓存与存储">
+        <SettingsGroup title="下载与存储">
+          <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+            <div className="min-w-0">
+              <div className="text-[15px] font-semibold text-content">下载网络</div>
+              <div className="mt-0.5 truncate text-[12.5px] text-muted">默认仅 WLAN，避免后台下载消耗流量</div>
+            </div>
+            <div className="inline-flex shrink-0 rounded-full bg-chip p-0.5">
+              {[
+                { id: 'wifi_only', label: '仅 WLAN' },
+                { id: 'wifi_mobile', label: 'WLAN+流量' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setDownloadNetwork(opt.id as 'wifi_only' | 'wifi_mobile');
+                    try {
+                      localStorage.setItem('yxj-download-network', opt.id);
+                    } catch {}
+                  }}
+                  className={cn(
+                    'rounded-full px-2.5 py-1 text-xs font-medium transition-colors',
+                    downloadNetwork === opt.id ? 'bg-surface text-content shadow-sm' : 'text-muted hover:text-content'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <SettingToggleRow
             title="片段本地缓存"
             subtitle="观看时缓存后续分片，二次播放更流畅"
@@ -236,7 +266,14 @@ export default function SettingsPage() {
         </SettingsGroup>
 
         {/* 分组 3：后台保活与投屏权限（华为 / 鸿蒙重点优化） */}
-        <SettingsGroup title="后台保活与权限">
+        <SettingsGroup title="通知与后台">
+          <SettingActionRow
+            title="控制中心媒体卡"
+            subtitle="开启通知后，锁屏与下拉控制中心会显示歌曲、封面和播放按钮"
+            badge={{ text: '已开启', ok: true }}
+            actionLabel="去开启"
+            onClick={() => toast('请在系统设置中允许影小集发送通知', 'info')}
+          />
           <SettingActionRow
             title="电池优化白名单"
             subtitle="防止省电策略中断后台投屏"
@@ -375,6 +412,17 @@ export default function SettingsPage() {
             </div>
           </div>
           <SettingActionRow
+            title="关于影小集"
+            subtitle="版本信息、开源组件与反馈"
+            actionLabel="查看"
+            onClick={() =>
+              toast(
+                `影小集 v${process.env.APP_VERSION || '2.25.166'} · 本地优先 · 播放/下载/投屏均由本机完成`,
+                'info'
+              )
+            }
+          />
+          <SettingActionRow
             title="版本更新"
             subtitle={
               (versionInfo
@@ -486,11 +534,31 @@ export default function SettingsPage() {
   );
 }
 
+const GROUP_ICONS: Record<string, string> = {
+  播放体验: 'M8 5.5v13l11-6.5-11-6.5Z',
+  播放设置: 'M8 5.5v13l11-6.5-11-6.5Z',
+  下载与存储: 'M12 4v10m0 0 4-4m-4 4-4-4M5 19h14',
+  缓存与存储: 'M12 4v10m0 0 4-4m-4 4-4-4M5 19h14',
+  通知与后台: 'M6 16V10a6 6 0 1 1 12 0v6l1.5 2h-15L6 16Zm4 4h4',
+  后台保活与权限: 'M6 16V10a6 6 0 1 1 12 0v6l1.5 2h-15L6 16Zm4 4h4',
+  外观与关于: 'M12 4a8 8 0 1 0 0 16c1.4 0 2-1 1.4-2-.7-1.2.1-2.4 1.5-2.4H18a3 3 0 0 0 3-3A8.6 8.6 0 0 0 12 4Z',
+  站点与外观: 'M12 4a8 8 0 1 0 0 16c1.4 0 2-1 1.4-2-.7-1.2.1-2.4 1.5-2.4H18a3 3 0 0 0 3-3A8.6 8.6 0 0 0 12 4Z',
+  桌面胶囊: 'M9 18V6l10-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm10-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
+};
+
 function SettingsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  const icon = GROUP_ICONS[title] ?? 'M12 4v16M4 12h16';
   return (
     <section aria-label={title}>
-      <h2 className="px-1 mb-2 text-[12.5px] font-semibold text-muted">{title}</h2>
-      <div className="rounded-2xl bg-card border border-line shadow-sm divide-y divide-line overflow-hidden">
+      <div className="mb-2.5 flex items-center gap-2 pl-0.5">
+        <span className="flex h-[26px] w-[26px] items-center justify-center rounded-[9px] bg-[linear-gradient(135deg,#8b6bff,#ff6ba8)]">
+          <svg viewBox="0 0 24 24" className="h-[15px] w-[15px]" fill="none" stroke="white" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d={icon} />
+          </svg>
+        </span>
+        <h2 className="text-[15.5px] font-bold text-content">{title}</h2>
+      </div>
+      <div className="overflow-hidden rounded-[20px] border border-line/80 bg-surface divide-y divide-line/75">
         {children}
       </div>
     </section>
