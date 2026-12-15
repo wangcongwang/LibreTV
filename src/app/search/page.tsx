@@ -173,7 +173,7 @@ function SearchPageContent() {
   return (
     <div className="min-h-screen bg-transparent text-content flex flex-col">
       {/* 顶部搜索栏：输入框 + 取消按钮 */}
-      <header className="relative z-10 bg-transparent">
+      <header className="sticky top-0 z-30 bg-white/75 backdrop-blur-xl dark:bg-[#0b101a]/85">
         <div className="mx-auto flex h-[52px] w-full max-w-3xl items-center gap-2 px-3.5">
           <button
             type="button"

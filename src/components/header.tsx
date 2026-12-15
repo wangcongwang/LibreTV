@@ -445,7 +445,7 @@ export function Header({
           aria-label="底部导航"
           className={cn(
             // 与安卓一致：平底、无圆角、无投影，只保留 0.5px 顶部分隔线
-            'fixed inset-x-0 bottom-0 z-40 border-t-[0.5px] border-line/75 bg-surface pb-[env(safe-area-inset-bottom)]'
+            'fixed inset-x-0 bottom-0 z-40 mx-auto w-full max-w-full border-t-[0.5px] border-line/75 bg-surface pb-[env(safe-area-inset-bottom)] sm:max-w-[392px] sm:rounded-t-[20px] sm:border-x-[0.5px] sm:border-x-line/60'
           )}
         >
           <div className="relative mx-auto grid h-[62px] grid-cols-5 items-center">
@@ -462,7 +462,7 @@ export function Header({
               aria-label={musicPlaying && musicCurrent ? `正在播放：${musicCurrent.name}` : '听歌'}
               className="absolute bottom-[calc(env(safe-area-inset-bottom)+14px)] left-1/2 -translate-x-1/2 transition-transform active:scale-95"
             >
-              <span className="relative flex h-[62px] w-[62px] items-center justify-center rounded-full bg-white shadow-[0_6px_18px_rgba(236,72,153,0.34),0_2px_10px_rgba(139,92,246,0.28)] dark:bg-[#0d1526]">
+              <span className="relative flex h-[62px] w-[62px] items-center justify-center rounded-full bg-white shadow-[0_6px_18px_rgba(236,72,153,0.28)] dark:bg-[#0d1526]">
                 {musicPlaying && (
                   <>
                     <span
@@ -494,11 +494,6 @@ export function Header({
                       </span>
                     </span>
                     <span aria-hidden className="pointer-events-none absolute inset-[1px] rounded-full border-2 border-transparent [background:conic-gradient(from_0deg,#2ee8b5,#33a8ff,#8b60ff,#f04a85,#2ee8b5)_border-box] [mask:linear-gradient(#000_0_0)_padding-box,linear-gradient(#000_0_0)] [mask-composite:exclude]" />
-                    <span className="pointer-events-none absolute bottom-0 left-1/2 flex -translate-x-1/2 items-end gap-[2px] rounded-full bg-[#121826]/90 px-[5px] py-[3px]">
-                      <span className="music-eq h-[5px] w-[2px] rounded-full bg-white" />
-                      <span className="music-eq h-[8px] w-[2px] rounded-full bg-white" style={{ animationDelay: '160ms' }} />
-                      <span className="music-eq h-[6px] w-[2px] rounded-full bg-white" style={{ animationDelay: '320ms' }} />
-                    </span>
                   </>
                 ) : (
                   <span

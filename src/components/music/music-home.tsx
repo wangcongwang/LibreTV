@@ -101,6 +101,15 @@ export function MusicHome() {
   const [artistGroup, setArtistGroup] = useState<ArtistGroupId>('all');
   const [scrolled, setScrolled] = useState(false);
   const [searchExpanded, setSearchExpanded] = useState(false);
+  // 支持 /music?q=关键词 直达搜索结果（分享链接/外部唤起）
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initial = new URLSearchParams(window.location.search).get('q');
+    if (initial && initial.trim()) {
+      setQuery(initial.trim());
+      setSearchExpanded(true);
+    }
+  }, []);
   const [actionTrack, setActionTrack] = useState<Track | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [newPlName, setNewPlName] = useState('');
@@ -284,7 +293,7 @@ export function MusicHome() {
       <Header desktopOnly showSearch={false} showFilter={false} />
 
       {/* 顶部：标题 + 常驻搜索框 + 分区 Tab / 搜索结果范围 */}
-      <header className="relative z-10 bg-transparent px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] sm:static sm:pt-5">
+      <header className="sticky top-0 z-30 bg-white/70 sm:top-14 px-4 pb-1 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:pt-5">
         <div className="mx-auto w-full max-w-3xl">
           {/* 顶栏：标题 + 常驻搜索胶囊（与安卓 MusicScreen 一致） */}
           <div className="flex items-center gap-2.5">
@@ -1253,6 +1262,7 @@ function TrackRow({
   trial,
   showCover,
   goldFirst,
+  compact,
   onPlay,
   onToggleFavorite,
   onMore,
@@ -1267,6 +1277,7 @@ function TrackRow({
   trial?: boolean;
   showCover?: boolean;
   goldFirst?: boolean;
+  compact?: boolean;
   onPlay: () => void;
   onToggleFavorite: () => void;
   onMore?: () => void;
@@ -1313,27 +1324,31 @@ function TrackRow({
           </span>
         </span>
       </button>
-      <span className="shrink-0 text-[11px] tabular-nums text-neutral-400">{formatDuration(track.duration)}</span>
-      <button
-        type="button"
-        aria-label={downloading ? '下载中' : '下载'}
-        disabled={downloading}
-        onClick={() => void download(track)}
-        className="shrink-0 rounded-full p-1 text-neutral-300 transition-colors hover:text-neutral-500 disabled:opacity-40 dark:text-white/25"
-      >
-        <DownloadIcon className={cn('h-4 w-4', downloading && 'animate-pulse')} />
-      </button>
-      <button
-        type="button"
-        aria-label={favorite ? '取消收藏' : '收藏'}
-        onClick={onToggleFavorite}
-        className={cn(
-          'shrink-0 rounded-full p-1 transition-colors',
-          favorite ? 'text-[#ff5f8f]' : 'text-neutral-300 hover:text-neutral-500 dark:text-white/25'
-        )}
-      >
-        <HeartIcon className="h-4 w-4" filled={favorite} />
-      </button>
+      {!compact && (
+        <>
+          <span className="shrink-0 text-[11px] tabular-nums text-neutral-400">{formatDuration(track.duration)}</span>
+          <button
+            type="button"
+            aria-label={downloading ? '下载中' : '下载'}
+            disabled={downloading}
+            onClick={() => void download(track)}
+            className="shrink-0 rounded-full p-1 text-neutral-300 transition-colors hover:text-neutral-500 disabled:opacity-40 dark:text-white/25"
+          >
+            <DownloadIcon className={cn('h-4 w-4', downloading && 'animate-pulse')} />
+          </button>
+          <button
+            type="button"
+            aria-label={favorite ? '取消收藏' : '收藏'}
+            onClick={onToggleFavorite}
+            className={cn(
+              'shrink-0 rounded-full p-1 transition-colors',
+              favorite ? 'text-[#ff5f8f]' : 'text-neutral-300 hover:text-neutral-500 dark:text-white/25'
+            )}
+          >
+            <HeartIcon className="h-4 w-4" filled={favorite} />
+          </button>
+        </>
+      )}
       {onMore && (
         <button
           type="button"
@@ -1354,17 +1369,10 @@ function TrackRow({
 
 function SearchResults({
   query,
-  scope,
   tracks,
-  localCount,
-  artists,
-  playlists,
   searchingRemote,
   remoteError,
   onPlay,
-  onPlayArtist,
-  onOpenPlaylist,
-  onPickTerm,
   favorites,
   onToggleFavorite,
   isCurrent,
@@ -1372,7 +1380,7 @@ function SearchResults({
   onToggle,
 }: {
   query: string;
-  scope: ScopeId;
+  scope: string;
   tracks: Track[];
   localCount: number;
   artists: { name: string; tracks: Track[] }[];
@@ -1389,184 +1397,103 @@ function SearchResults({
   playing: boolean;
   onToggle: () => void;
 }) {
+  const [visibleCount, setVisibleCount] = useState(20);
+  const [actionTrack, setActionTrack] = useState<Track | null>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
   const total = tracks.length;
-  const showTracks = scope === 'all' || scope === 'track' || (scope === 'artist' && artists.length > 0);
-  const showArtists = (scope === 'all' || scope === 'artist') && artists.length > 0;
-  const showPlaylists = (scope === 'all' || scope === 'playlist') && playlists.length > 0;
-  const empty = !searchingRemote && total === 0 && artists.length === 0 && playlists.length === 0;
-  const summary =
-    searchingRemote && total === 0 && playlists.length === 0 && artists.length === 0
-      ? '正在搜索…'
-      : scope === 'playlist'
-        ? `找到 ${playlists.length} 个相关歌单`
-        : scope === 'artist'
-          ? `找到 ${artists.length} 位相关歌手`
-          : total > 0
-            ? `找到 ${total} 首歌曲`
-            : artists.length > 0 || playlists.length > 0
-              ? '为你找到相关内容'
-              : '没有匹配结果';
+  const visible = tracks.slice(0, visibleCount);
+
+  useEffect(() => setVisibleCount(20), [query]);
+  useEffect(() => {
+    if (visibleCount >= total) return;
+    const el = sentinelRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) setVisibleCount((n) => Math.min(n + 20, total));
+    }, { rootMargin: '120px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visibleCount, total]);
 
   return (
-    <div className="space-y-5">
-      <div className="flex items-center justify-between gap-3">
-        <p className="truncate text-[12px] text-neutral-400" role="status">
-          {summary}
-        </p>
-        {showTracks && total > 1 && (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between py-1">
+        <div className="flex items-center gap-2">
+          {searchingRemote && (
+            <>
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#8b6bff]/30 border-t-[#8b6bff]" />
+              <span className="text-[12px] text-neutral-400">正在补充更多音源...</span>
+            </>
+          )}
+        </div>
+        {total > 1 && (
           <button
             type="button"
             onClick={() => onPlay(tracks[0], tracks)}
-            className="flex shrink-0 items-center gap-1 rounded-full bg-[linear-gradient(90deg,#8b6bff,#ff6ba8)] px-3 py-1 text-[11px] font-medium text-white shadow-[0_4px_12px_rgba(139,107,255,0.32)] active:scale-95"
+            className="rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-3 py-1 text-[11px] font-medium text-white active:scale-95"
           >
-            <PlayIcon className="h-3 w-3" />
             播放全部
           </button>
         )}
       </div>
 
-      {showArtists && (
-        <Section title="歌手">
-          <div className="-mx-4 flex gap-4 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
-            {artists.map((a) => (
-              <button
-                key={a.name}
-                type="button"
-                onClick={() => onPlayArtist(a.tracks)}
-                className="w-[72px] shrink-0 text-center active:scale-95"
-              >
-                <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[linear-gradient(140deg,#efe8ff,#ffe3ee)] text-[18px] font-semibold text-[#8b6bff] shadow-[0_6px_18px_rgba(60,40,110,0.12)] dark:bg-surface">
-                  {a.name.slice(0, 1)}
-                </span>
-                <span className="mt-1.5 block truncate text-[11.5px] text-neutral-700 dark:text-content">
-                  <Highlight text={a.name} query={query} />
-                </span>
-                <span className="block text-[9px] text-neutral-400">{a.tracks.length} 首</span>
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {showPlaylists && (
-        <Section title="相关歌单">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {playlists.map((p) => (
-              <button key={p.id} type="button" onClick={() => onOpenPlaylist(p.id)} className="text-left active:scale-[0.98]">
-                <div className="aspect-square overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
-                  {playlistCover(p) ? (
-                    <SmartImage url={playlistCover(p)} mode="direct" alt={p.name} className="h-full w-full object-cover" />
-                  ) : (
-                    <CoverArt seed={p.id} motif={p.motif} className="h-full w-full" />
-                  )}
-                </div>
-                <p className="mt-1.5 truncate text-[13px] font-medium">
-                  <Highlight text={p.name} query={query} />
-                </p>
-                <p className="truncate text-[10px] text-neutral-400">
-                  {p.tracks.length} 首 · {p.plays}
-                </p>
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {showTracks && total > 0 && (
-        <div className="space-y-4">
-          {localCount > 0 && (
-            <ul className="space-y-0.5">
-              {tracks.slice(0, localCount).map((t, i) => (
-                <TrackRow
-                  key={`${trackKey(t)}-local-${i}`}
-                  index={i + 1}
-                  track={t}
-                  queue={tracks}
-                  query={query}
-                  active={isCurrent(t)}
-                  playing={playing}
-                  favorite={favorites.includes(favoriteKey(t))}
-                  onPlay={() => (isCurrent(t) ? onToggle() : onPlay(t, tracks))}
-                  onToggleFavorite={() => onToggleFavorite(t)}
-                />
-              ))}
-            </ul>
-          )}
-
-          {total - localCount > 0 && (
-            <Section
-              title="在线音源"
-              action={
-                <span className="text-[10.5px] text-neutral-400">
-                  {tracks.slice(localCount).every((t) => t.preview) ? '试听片段可直接播放' : '整首可播放'}
-                </span>
-              }
-            >
-              <ul className="space-y-0.5">
-                {tracks.slice(localCount).map((t, i) => (
-                  <TrackRow
-                    key={`${trackKey(t)}-online-${i}`}
-                    index={localCount + i + 1}
-                    track={t}
-                    queue={tracks}
-                    query={query}
-                    showCover
-                    trial={Boolean(t.preview)}
-                    active={isCurrent(t)}
-                    playing={playing}
-                    favorite={favorites.includes(favoriteKey(t))}
-                    onPlay={() => (isCurrent(t) ? onToggle() : onPlay(t, tracks))}
-                    onToggleFavorite={() => onToggleFavorite(t)}
-                  />
-                ))}
-              </ul>
-            </Section>
-          )}
-        </div>
-      )}
-
       {searchingRemote && total === 0 && (
-        <div className="space-y-2">
-          {Array.from({ length: 5 }).map((_, i) => (
+        <div className="space-y-2 pt-2">
+          {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex items-center gap-3 px-1.5 py-2">
               <span className="h-3 w-4 rounded bg-black/5 dark:bg-white/10" />
+              <span className="h-10 w-10 rounded-xl bg-black/5 dark:bg-white/10" />
               <span className="h-3 flex-1 rounded bg-black/5 dark:bg-white/10" />
-              <span className="h-3 w-8 rounded bg-black/5 dark:bg-white/10" />
             </div>
           ))}
         </div>
       )}
 
-      {remoteError && !searchingRemote && total === 0 && (
-        <div className="rounded-2xl border border-black/5 bg-white/70 p-5 text-center dark:border-line dark:bg-surface/70">
-          <p className="text-[12.5px] font-medium text-neutral-600 dark:text-muted">{remoteError}</p>
-          <p className="mt-1 text-[11px] text-neutral-400">换个关键词试试，或稍后再搜</p>
+      {!searchingRemote && total === 0 && (
+        <p className="py-12 text-center text-[13px] text-neutral-400">
+          未找到「{query}」相关歌曲，换个关键词试试
+        </p>
+      )}
+
+      {total > 0 && (
+        <ul className="space-y-0.5">
+          {visible.map((t, i) => (
+            <TrackRow
+              key={`${trackKey(t)}-${i}`}
+              index={i + 1}
+              track={t}
+              queue={tracks}
+              query={query}
+              showCover
+              compact
+              trial={Boolean(t.preview)}
+              active={isCurrent(t)}
+              playing={playing}
+              favorite={favorites.includes(favoriteKey(t))}
+              onPlay={() => (isCurrent(t) ? onToggle() : onPlay(t, tracks))}
+              onToggleFavorite={() => onToggleFavorite(t)}
+              onMore={() => setActionTrack(t)}
+            />
+          ))}
+        </ul>
+      )}
+
+      {visibleCount < total && (
+        <div ref={sentinelRef} className="flex items-center justify-center gap-2 py-4 text-[12px] text-neutral-400">
+          <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#8b6bff]/30 border-t-[#8b6bff]" />
+          上拉加载更多
         </div>
       )}
 
-      {empty && (
-        <div className="rounded-2xl border border-dashed border-black/10 bg-white/60 p-6 text-center dark:border-line dark:bg-surface/60">
-          <p className="text-[13px] font-medium">没有找到「{query}」</p>
-          <p className="mt-1 text-[11.5px] text-neutral-400">试试歌名、歌手，或从热门搜索里挑一个</p>
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {HOT_KEYWORDS.slice(0, 4).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => onPickTerm(k)}
-                className="rounded-full bg-[#efeaff] px-2.5 py-1 text-[11px] text-[#7c3aed] dark:bg-[#8b6bff]/20 dark:text-[#c7b5ff]"
-              >
-                {k}
-              </button>
-            ))}
-          </div>
-        </div>
+      {remoteError && !searchingRemote && total === 0 && (
+        <p className="text-center text-[11px] text-neutral-400">{remoteError}</p>
       )}
+
+      <TrackActionSheet track={actionTrack} onClose={() => setActionTrack(null)} />
     </div>
   );
 }
 
-/** 搜索框聚焦且未输入时的引导面板：历史 + 热门 */
 function SuggestPanel({
   history,
   onClearHistory,

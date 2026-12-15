@@ -48,6 +48,15 @@ export default function DramaPage() {
   const router = useRouter();
   const [tag, setTag] = useState('全部');
   const [query, setQuery] = useState('');
+  // 支持 /drama?q=关键词 直达搜索结果
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const initial = new URLSearchParams(window.location.search).get('q');
+    if (initial && initial.trim()) {
+      setQuery(initial.trim());
+      setFocused(true);
+    }
+  }, []);
   const [scope, setScope] = useState<ScopeId>('all');
   const [focused, setFocused] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -263,69 +272,54 @@ export default function DramaPage() {
     <div className="min-h-screen bg-transparent pb-44 text-neutral-900 [overflow-anchor:none] dark:bg-none dark:bg-[#0b101a] dark:text-content">
       <Header desktopOnly showSearch={false} showFilter={false} />
 
-      <header className="relative z-10 bg-transparent px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:static sm:pt-5">
-        <div className="mx-auto w-full max-w-3xl">
-          {/* 标题行：页面下滑后，搜索框会缩小并停靠到这一行右端 */}
-          <div className="flex h-11 items-center">
-            <h1 className="text-[24px] font-bold tracking-tight">短剧</h1>
-          </div>
+      <header className="sticky top-0 z-30 bg-white/70 sm:top-14 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:pt-5">
+        <div className="mx-auto w-full max-w-3xl space-y-2.5">
+          <div className="flex items-center gap-2.5">
+            {searching || focused ? (
+              <button
+                type="button"
+                aria-label="退出搜索"
+                onClick={() => {
+                  setQuery('');
+                  setFocused(false);
+                  searchRef.current?.blur();
+                }}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-neutral-700 active:scale-95 dark:text-content"
+              >
+                <svg className="h-[21px] w-[21px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                </svg>
+              </button>
+            ) : (
+              <h1 className="shrink-0 text-[24px] font-bold tracking-tight">短剧</h1>
+            )}
 
-          {/* 搜索区：展开时是整行输入框，收起时缩放成右上角圆形按钮 */}
-          <div className={cn('relative transition-[height] duration-300 ease-out', collapsed ? 'h-0' : 'h-14')}>
             <form
-              role={collapsed ? 'button' : undefined}
-              aria-label={collapsed ? '展开搜索' : undefined}
-              tabIndex={collapsed ? 0 : -1}
-              onKeyDown={(e) => {
-                if (!collapsed || (e.key !== 'Enter' && e.key !== ' ')) return;
-                e.preventDefault();
-                setPinnedSearch(true);
-                requestAnimationFrame(() => searchRef.current?.focus());
-              }}
-              onClick={() => {
-                if (!collapsed) return;
-                setPinnedSearch(true);
-                requestAnimationFrame(() => searchRef.current?.focus());
-              }}
               onSubmit={(e) => {
                 e.preventDefault();
                 commitSearch(q);
+                setFocused(false);
                 searchRef.current?.blur();
               }}
-              className={cn(
-                'absolute right-0 top-0 flex items-center gap-2 overflow-hidden border bg-white dark:bg-surface',
-                'transition-[width,height,padding,transform,box-shadow] duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)]',
-                collapsed
-                  ? 'h-9 w-9 -translate-y-10 cursor-pointer justify-center rounded-full border-black/5 px-0 shadow-[0_3px_12px_rgba(60,40,110,0.12)] active:scale-95 dark:border-line'
-                  : 'h-11 w-full translate-y-0 rounded-full border-black/5 pl-3.5 pr-2.5 shadow-[0_2px_14px_rgba(60,40,110,0.06)] dark:border-line'
-              )}
+              className="flex h-[38px] min-w-0 flex-1 items-center gap-1.5 rounded-full border border-[#e6e8ee] bg-white pl-3 pr-2 shadow-[0_2px_10px_rgba(60,40,110,0.05)] dark:border-white/10 dark:bg-surface"
             >
-              <SearchIcon
-                className={cn(
-                  'h-4 w-4 shrink-0 transition-colors duration-300',
-                  collapsed ? 'text-neutral-700 dark:text-content' : 'text-neutral-400'
-                )}
-              />
+              <SearchIcon className="h-4 w-4 shrink-0 text-neutral-400" />
               <input
                 ref={searchRef}
                 type="search"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                onFocus={() => setFocused(true)}
-                onBlur={() => {
-                  setFocused(false);
-                  if (!query.trim()) setPinnedSearch(false);
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setFocused(true);
                 }}
-                placeholder="搜索爆款短剧、题材、演员..."
+                onFocus={() => setFocused(true)}
+                onBlur={() => window.setTimeout(() => setFocused(false), 150)}
+                placeholder="搜索短剧、题材、演员"
                 aria-label="搜索短剧"
                 enterKeyHint="search"
-                tabIndex={collapsed ? -1 : 0}
-                className={cn(
-                  'h-full min-w-0 flex-1 bg-transparent text-[13px] text-neutral-900 outline-none transition-opacity duration-200 placeholder:text-neutral-400 [&::-webkit-search-cancel-button]:appearance-none dark:text-content',
-                  collapsed && 'pointer-events-none w-0 flex-none opacity-0'
-                )}
+                className="h-full min-w-0 flex-1 bg-transparent text-[13px] text-neutral-900 outline-none placeholder:text-neutral-400 [&::-webkit-search-cancel-button]:appearance-none dark:text-content"
               />
-              {query && !collapsed && (
+              {query && (
                 <button
                   type="button"
                   aria-label="清空搜索"
@@ -341,45 +335,40 @@ export default function DramaPage() {
                 </button>
               )}
             </form>
+
+            {(searching || focused) && (
+              <button
+                type="button"
+                disabled={!q}
+                onClick={() => {
+                  commitSearch(q);
+                  setFocused(false);
+                  searchRef.current?.blur();
+                }}
+                className="shrink-0 rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-[13px] py-1.5 text-[13px] font-semibold text-white disabled:opacity-45"
+              >
+                搜索
+              </button>
+            )}
           </div>
 
-          {searching ? (
-            <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
-              {SCOPES.map((sc) => (
-                <button
-                  key={sc.id}
-                  type="button"
-                  onClick={() => setScope(sc.id)}
-                  className={cn(
-                    'shrink-0 rounded-full px-3 py-1 text-[12px] transition-colors',
-                    scope === sc.id
-                      ? 'border border-[#d8ccff] bg-[#efeaff] font-medium text-[#7c3aed] dark:border-[#8b6bff]/40 dark:bg-[#8b6bff]/20 dark:text-[#c7b5ff]'
-                      : 'border border-black/5 bg-white/90 text-neutral-600 dark:border-line dark:bg-surface dark:text-muted'
-                  )}
-                >
-                  {sc.label}
-                </button>
-              ))}
-            </div>
-          ) : (
-            <div className="-mx-4 mt-3 flex gap-1.5 overflow-x-auto px-4 no-scrollbar">
-              {TAGS.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTag(t)}
-                  className={cn(
-                    'shrink-0 rounded-full px-3 py-1 text-[12px] transition-colors',
-                    tag === t
-                      ? 'border border-[#d8ccff] bg-[#efeaff] font-medium text-[#7c3aed] dark:border-[#8b6bff]/40 dark:bg-[#8b6bff]/20 dark:text-[#c7b5ff]'
-                      : 'border border-black/5 bg-white/90 text-neutral-600 dark:border-line dark:bg-surface dark:text-muted'
-                  )}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          )}
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {TAGS.map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setTag(t)}
+                className={cn(
+                  'shrink-0 rounded-full px-3.5 py-[7px] text-[12.5px] transition-colors',
+                  tag === t
+                    ? 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-semibold text-white'
+                    : 'border border-[#e6e8ee] bg-white text-neutral-900 dark:border-white/10 dark:bg-[#16202e] dark:text-content'
+                )}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
@@ -396,7 +385,6 @@ export default function DramaPage() {
         ) : searching ? (
           <DramaSearchResults
             query={q}
-            scope={scope}
             localItems={localMatches}
             onlineItems={onlineMatches}
             searchingRemote={remoteLoading}
@@ -571,7 +559,6 @@ function DramaCard({ item, query, onClick }: { item: DoubanItem; query?: string;
 
 function DramaSearchResults({
   query,
-  scope,
   localItems,
   onlineItems,
   searchingRemote,
@@ -580,7 +567,6 @@ function DramaSearchResults({
   onPickTerm,
 }: {
   query: string;
-  scope: ScopeId;
   localItems: DramaSearchItem[];
   onlineItems: DramaSearchItem[];
   searchingRemote: boolean;
@@ -588,10 +574,8 @@ function DramaSearchResults({
   onOpen: (item: DramaSearchItem) => void;
   onPickTerm: (term: string) => void;
 }) {
-  const showLocal = scope === 'all' || scope === 'local';
-  const showOnline = scope === 'all' || scope === 'online';
-  const visibleLocal = showLocal ? localItems : [];
-  const visibleOnline = showOnline ? onlineItems : [];
+  const visibleLocal = localItems;
+  const visibleOnline = onlineItems;
   const total = visibleLocal.length + visibleOnline.length;
   const empty = !searchingRemote && total === 0;
 
@@ -604,15 +588,11 @@ function DramaSearchResults({
 
   return (
     <div className="space-y-5">
-      {!(searchingRemote && total === 0) && (
-        <p className="truncate text-[12px] text-neutral-400" role="status">
-          {summary}
-        </p>
-      )}
+
 
       {visibleLocal.length > 0 && (
         <section>
-          <h2 className="mb-2.5 text-[16px] font-bold tracking-tight">当前推荐命中</h2>
+          <h2 className="mb-2.5 text-[15px] font-bold tracking-tight">当前推荐命中</h2>
           <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4">
             {visibleLocal.map((item) => (
               <DramaCard key={`local-${item.douban.id}`} item={item.douban} query={query} onClick={() => onOpen(item)} />
@@ -624,7 +604,7 @@ function DramaSearchResults({
       {visibleOnline.length > 0 && (
         <section>
           <div className="mb-2.5 flex items-center justify-between">
-            <h2 className="text-[16px] font-bold tracking-tight">在线片源</h2>
+            <h2 className="text-[15px] font-bold tracking-tight">在线片源</h2>
             {searchingRemote ? (
               <span className="flex items-center gap-1 text-[10.5px] text-[#7c5cff]">
                 <span className="h-1.5 w-1.5 animate-ping rounded-full bg-[#8b6bff]" />
@@ -657,22 +637,9 @@ function DramaSearchResults({
       )}
 
       {empty && (
-        <div className="rounded-2xl border border-dashed border-black/10 bg-white/60 p-6 text-center dark:border-line dark:bg-surface/60">
-          <p className="text-[13px] font-medium">没有找到「{query}」</p>
-          <p className="mt-1 text-[11.5px] text-neutral-400">试试剧名、题材，或从热门搜索里挑一个</p>
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {HOT_KEYWORDS.slice(0, 4).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => onPickTerm(k)}
-                className="rounded-full bg-[#efeaff] px-2.5 py-1 text-[11px] text-[#7c3aed] dark:bg-[#8b6bff]/20 dark:text-[#c7b5ff]"
-              >
-                {k}
-              </button>
-            ))}
-          </div>
-        </div>
+        <p className="py-12 text-center text-[13px] text-neutral-400">
+          未找到「{query}」相关短剧，换个关键词试试
+        </p>
       )}
     </div>
   );

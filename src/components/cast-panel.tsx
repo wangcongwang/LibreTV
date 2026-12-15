@@ -333,21 +333,30 @@ export function CastPanel({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 p-4"
+      className="fixed inset-0 z-[9999] flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
       onClick={onClose}
       role="presentation"
     >
       <div
-        className="w-full max-w-md max-h-[85vh] overflow-y-auto rounded-xl border border-line bg-surface p-5 shadow-2xl"
+        className="max-h-[85dvh] w-full max-w-[430px] overflow-y-auto rounded-t-[24px] border border-line bg-surface p-5 pb-[calc(20px+env(safe-area-inset-bottom))] shadow-2xl sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label="投屏到设备"
       >
+        <div className="mb-1 flex justify-center">
+          <span className="h-1 w-9 rounded-full bg-black/15 dark:bg-white/25" />
+        </div>
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-content">选择投屏方式</h2>
-          <button className="btn-ghost btn-sm" onClick={onClose} aria-label="关闭">
-            关闭
+          <h2 className="text-[17px] font-bold text-content">投屏</h2>
+          <button
+            className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 active:scale-95"
+            onClick={onClose}
+            aria-label="关闭"
+          >
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden>
+              <path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
+            </svg>
           </button>
         </div>
 

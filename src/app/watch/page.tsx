@@ -104,6 +104,7 @@ function WatchContent() {
   const { verified } = useAuth();
   const { toast } = useToast();
   const activeCast = useCastSession((s) => s.activeCast);
+  const setActiveCast = useCastSession((s) => s.setActiveCast);
 
   const sourceKey = searchParams.get('source') || '';
   const vodId = searchParams.get('id') || '';
@@ -117,6 +118,27 @@ function WatchContent() {
   const [switchOpen, setSwitchOpen] = useState(false);
   const [skipPanelOpen, setSkipPanelOpen] = useState(false);
   const [castOpen, setCastOpen] = useState(false);
+
+  // 正在投屏时，播放键直接遥控电视，不再让手机本地出声
+  const toggleCastPlayback = async () => {
+    if (!activeCast) return;
+    const elapsed = activeCast.paused || !activeCast.startedAt ? 0 : Math.max(0, (Date.now() - activeCast.startedAt) / 1000);
+    const position = (activeCast.startPosition ?? 0) + elapsed;
+    try {
+      await fetch('/api/cast/control', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceId: activeCast.deviceId, action: activeCast.paused ? 'resume' : 'pause' }),
+      });
+      setActiveCast({ ...activeCast, startPosition: position, startedAt: Date.now(), paused: !activeCast.paused });
+    } catch {
+      /* 设备离线时保持原状态 */
+    }
+  };
+  const togglePlay = () => {
+    if (activeCast) void toggleCastPlayback();
+    else playerApiRef.current?.toggle();
+  };
   const [episodeSheetOpen, setEpisodeSheetOpen] = useState(false);
   const [cleanScreen, setCleanScreen] = useState(false);
   const [descExpanded, setDescExpanded] = useState(false);
@@ -753,7 +775,7 @@ function WatchContent() {
     <div className="min-h-screen flex flex-col bg-[#f5f3ff] text-neutral-900 dark:bg-[#0b101a] dark:text-content">
       {/* 顶部深色导航栏 */}
       <header className="sticky top-0 z-30 bg-[#0d0e14] pt-[env(safe-area-inset-top)] text-white">
-        <div className="mx-auto grid h-[50px] max-w-7xl grid-cols-[44px_1fr_84px] items-center px-2.5">
+        <div className="mx-auto grid h-[50px] max-w-7xl grid-cols-[44px_1fr_44px] items-center px-2.5">
           <button
             type="button"
             onClick={goBack}
@@ -766,14 +788,7 @@ function WatchContent() {
           </button>
           <h1 className="min-w-0 truncate text-center text-[16px] font-semibold text-white">{videoTitle}</h1>
           <div className="flex items-center justify-end gap-1">
-            <button
-              type="button"
-              aria-label="分享"
-              onClick={() => void handleShare()}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-white active:scale-90"
-            >
-              <ShareSvg className="h-5 w-5" />
-            </button>
+
             <button
               type="button"
               aria-label={isBookmarked ? '取消收藏' : '收藏'}
@@ -811,17 +826,17 @@ function WatchContent() {
       </div>
 
       {/* 下方圆角详情面板 */}
-      <main className="relative z-10 -mt-2 flex-1 rounded-t-3xl bg-white px-4 pb-24 pt-5 shadow-[0_-8px_24px_rgba(20,16,45,0.08)] dark:bg-[#0f1524] sm:mt-0 sm:rounded-none sm:bg-transparent sm:shadow-none">
+      <main className="relative z-10 mt-0 flex-1 rounded-t-[20px] bg-white px-4 pb-24 pt-5 shadow-[0_-8px_24px_rgba(20,16,45,0.08)] dark:bg-[#0f1524] sm:mt-0 sm:rounded-none sm:bg-transparent sm:shadow-none">
         <div className="mx-auto max-w-7xl lg:grid lg:grid-cols-[1fr_330px] lg:gap-6">
           <div className="space-y-5">
             {/* 片名 + 评分/备注 + 演职信息 */}
             <section className="space-y-1.5">
               <div className="flex items-start justify-between gap-3">
-                <h2 className="text-[20px] font-bold tracking-tight text-neutral-900 dark:text-content">
+                <h2 className="text-[21px] font-bold tracking-tight text-neutral-900 dark:text-content">
                   {videoTitle}
                 </h2>
                 {videoInfo?.remarks && (
-                  <span className="shrink-0 pt-1 text-[13px] font-semibold text-amber-500">
+                  <span className="shrink-0 pt-1 text-[13.5px] font-semibold text-amber-500">
                     ★ {videoInfo.remarks}
                   </span>
                 )}
@@ -833,20 +848,20 @@ function WatchContent() {
             </section>
 
             {/* 4 个核心操作胶囊 */}
-            <section className="grid grid-cols-4 gap-2 sm:flex sm:flex-wrap sm:gap-2.5">
+            <section className="grid grid-cols-[1.35fr_1fr_1fr_1fr] gap-2 sm:flex sm:flex-wrap sm:gap-2.5">
               <button
                 type="button"
-                onClick={() => playerApiRef.current?.toggle()}
+                onClick={togglePlay}
                 className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-3 text-[13px] font-semibold text-white shadow-[0_6px_16px_rgba(139,107,255,0.3)] active:scale-95 sm:px-5"
               >
                 <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                  {isPlaying ? (
+                  {(activeCast ? !activeCast.paused : isPlaying) ? (
                     <path d="M7 5h4v14H7V5Zm6 0h4v14h-4V5Z" />
                   ) : (
                     <path d="M8 5v14l11-7-11-7Z" />
                   )}
                 </svg>
-                <span className="truncate">{isPlaying ? '暂停播放' : '立即播放'}</span>
+                <span className="truncate">{activeCast ? (activeCast.paused ? '继续投屏' : '暂停投屏') : isPlaying ? '暂停播放' : '立即播放'}</span>
               </button>
 
               <button
