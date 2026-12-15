@@ -1445,7 +1445,37 @@ function SearchResults({
       </div>
 
       {searchingRemote && total === 0 && (
-        <div className="space-y-2.5 pt-2">
+        <div className="animate-fade-in">
+          <div className="relative mb-4 overflow-hidden rounded-2xl border border-[#e7ddff]/80 bg-white/70 px-4 py-5 backdrop-blur-md dark:border-line dark:bg-surface/70">
+            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_130%_at_50%_0%,rgba(139,107,255,0.16),transparent_62%)]" />
+            <div className="relative flex flex-col items-center gap-3">
+              <div className="relative flex h-[74px] w-[74px] items-center justify-center">
+                <span className="absolute inset-0 rounded-full border border-[#cbb8ff]/60" />
+                <span className="drama-ring absolute inset-0 rounded-full border border-[#8b6bff]/45" />
+                <span className="drama-ring absolute inset-0 rounded-full border border-[#38bdf8]/40" style={{ animationDelay: '1.2s' }} />
+                <span className="drama-sweep absolute inset-[3px] rounded-full" />
+                <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-white shadow-[0_4px_14px_rgba(124,92,255,0.28)] dark:bg-surface">
+                  <SearchIcon className="h-4 w-4 text-[#7c5cff]" />
+                </span>
+              </div>
+              <div className="flex items-end gap-2">
+                <span className="text-[12.5px] font-medium text-[#7c5cff]">正在全网检索</span>
+                <span className="flex h-3 items-end gap-[3px]" aria-hidden>
+                  {[0, 1, 2, 3].map((i) => (
+                    <span
+                      key={i}
+                      className="drama-wave h-3 w-[3px] rounded-full bg-[linear-gradient(180deg,#a78bfa,#38bdf8)]"
+                      style={{ animationDelay: `${i * 0.12}s` }}
+                    />
+                  ))}
+                </span>
+              </div>
+              <p className="max-w-[250px] text-center text-[11px] leading-relaxed text-neutral-400">
+                正在匹配本地曲库与在线音源，通常只需几秒
+              </p>
+            </div>
+          </div>
+          <div className="space-y-2.5 pt-2">
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex items-center gap-3 px-1.5 py-2">
               <span className="drama-shimmer h-3 w-4 rounded" style={{ animationDelay: `${i * 70}ms` }} />
@@ -1457,6 +1487,7 @@ function SearchResults({
               <span className="drama-shimmer h-3 w-8 rounded-full" style={{ animationDelay: `${i * 70 + 90}ms` }} />
             </div>
           ))}
+          </div>
         </div>
       )}
 

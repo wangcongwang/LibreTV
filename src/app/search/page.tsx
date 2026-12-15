@@ -415,7 +415,7 @@ function SearchPageContent() {
               />
             ) : list.length > 0 ? (
               <>
-                <div className="grid gap-3 items-start grid-cols-1 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="flex flex-col gap-2.5">
                   {visibleGroups.map((group) => (
                     <AggregatedCard
                       key={group.key}
@@ -437,7 +437,7 @@ function SearchPageContent() {
                 )}
               </>
             ) : isSearching ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div className="flex flex-col gap-2.5">
                 {Array.from({ length: 6 }).map((_, i) => (
                   <div key={i} className="card flex h-28 overflow-hidden">
                     <div className="w-[105px] sm:w-[120px] shrink-0 bg-chip animate-pulse" />

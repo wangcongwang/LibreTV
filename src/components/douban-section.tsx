@@ -578,7 +578,7 @@ function CategoryCarousel({
   }, [index]);
 
   if (loading && items.length === 0) {
-    return <div className="mb-4 w-full aspect-[1.9/1] rounded-[22px] bg-black/10 animate-pulse" />;
+    return <div className="mb-4 w-full aspect-[1.85/1] rounded-[18px] bg-black/10 animate-pulse" />;
   }
   if (items.length === 0) return null;
 
@@ -619,7 +619,7 @@ function CategoryCarousel({
                   onPick(item.title);
                 }
               }}
-              className="relative aspect-[1.85/1] w-[calc(100%-28px)] shrink-0 snap-start sm:aspect-[2.7/1] sm:w-full cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
+              className="relative aspect-[1.85/1] w-[calc(100%-28px)] shrink-0 snap-start cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
             >
               {cover && (
                 <SmartImage

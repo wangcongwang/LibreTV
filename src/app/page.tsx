@@ -409,7 +409,7 @@ function HomeContent() {
               <NoSourceGuide hasSources={customAPIs.length > 0 || envSources.length > 0} />
             ) : list.length > 0 ? (
               <>
-                <div className={cn('grid gap-3 items-start', isTv ? 'grid-cols-3 lg:grid-cols-4 gap-4' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3')}>
+                <div className={cn('grid gap-3 items-start', isTv ? 'grid-cols-3 lg:grid-cols-4 gap-4' : 'grid-cols-1')}>
                   {visibleGroups.map((group) => (
                     <AggregatedCard
                       key={group.key}
