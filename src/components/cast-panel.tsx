@@ -108,6 +108,7 @@ export function CastPanel({
   live = false,
 }: CastPanelProps) {
   const [mode, setMode] = useState<CastMode>('dlna');
+  const [castStrategy, setCastStrategy] = useState<'auto' | 'direct' | 'direct_cloud' | 'relay'>('auto');
   const [devices, setDevices] = useState<CastDevice[]>(cachedDevices);
   const [scanning, setScanning] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -122,6 +123,18 @@ export function CastPanel({
   const videoEl = open ? getVideoRef.current?.() ?? null : null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const canAirPlay = Boolean(videoEl && typeof (videoEl as any).webkitShowPlaybackTargetPicker === 'function');
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem('yxj-cast-mode');
+    if (saved === 'auto' || saved === 'direct' || saved === 'direct_cloud' || saved === 'relay') {
+      setCastStrategy(saved);
+    }
+  }, []);
+
+  const chooseCastStrategy = (value: 'auto' | 'direct' | 'direct_cloud' | 'relay') => {
+    setCastStrategy(value);
+    window.localStorage.setItem('yxj-cast-mode', value);
+  };
 
   const scan = useCallback(async () => {
     setScanning(true);
@@ -180,6 +193,11 @@ export function CastPanel({
     setError('');
     setMessage('');
     const castUrl = toAbsoluteMediaUrl(mediaUrl);
+    // 手机中转：交给服务端 /api/proxy 转一遍，电视只访问本机地址
+    const playUrl =
+      castStrategy === 'relay' && typeof window !== 'undefined'
+        ? `${window.location.origin}/api/proxy?url=${encodeURIComponent(castUrl)}`
+        : castUrl;
     try {
       const bridge = getNativeBridge();
       if (action === 'play' && activeCast && activeCast.deviceId !== device.id) {
@@ -197,7 +215,7 @@ export function CastPanel({
         const position = action === 'play' && !live ? (getPosition?.() ?? 0) : 0;
         const raw =
           action === 'play'
-            ? bridge.play(device.id, castUrl, title, position)
+            ? bridge.play(device.id, playUrl, title, position)
             : action === 'pause'
               ? bridge.pause(device.id)
               : bridge.stop(device.id);
@@ -208,7 +226,7 @@ export function CastPanel({
         await postJson('/api/cast/control', {
           deviceId: device.id,
           action,
-          url: action === 'play' ? castUrl : undefined,
+          url: action === 'play' ? playUrl : undefined,
           title: action === 'play' ? title : undefined,
           position: action === 'play' && !live ? (getPosition?.() ?? 0) : 0,
         });
@@ -373,6 +391,39 @@ export function CastPanel({
               <path strokeLinecap="round" d="M6 6l12 12M18 6 6 18" />
             </svg>
           </button>
+        </div>
+
+        {/* 投屏方式：与安卓一致，自动 / 强制直连 / 直连+云端 / 手机中转 */}
+        <div className="mb-3 rounded-xl border border-line bg-chip/60 p-3">
+          <div className="mb-2 text-[12px] font-semibold text-content">投屏方式</div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {([
+              ['auto', '自动'],
+              ['direct', '强制直连'],
+              ['direct_cloud', '直连+云端'],
+              ['relay', '手机中转'],
+            ] as const).map(([value, label]) => {
+              const selected = castStrategy === value;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => chooseCastStrategy(value)}
+                  className={cn(
+                    'rounded-[9px] border px-1 py-2 text-[11px] transition-colors',
+                    selected
+                      ? 'border-[#8b5cf6]/55 bg-[#8b5cf6]/15 font-semibold text-[#7c3aed] dark:text-[#c7b5ff]'
+                      : 'border-transparent bg-surface/70 font-medium text-content'
+                  )}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          {activeCast && (
+            <p className="mt-2 text-[10px] text-faint">切换后需停止当前投屏，再重新投一次才会生效</p>
+          )}
         </div>
 
         {/* 投屏方式切换：DLNA / 苹果 AirPlay */}
