@@ -399,6 +399,7 @@ fun LandscapeCard(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun AggregatedVideoCard(
     group: AggregatedVideoGroup,
     api: ApiClient,
@@ -460,17 +461,23 @@ fun AggregatedVideoCard(
                 Text(meta, color = colors.muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(4.dp))
-            Row(
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                group.items.take(3).forEach { srcItem ->
-                    Box(
+                // 与网页版一致：展示全部可用源，不再只显示前 3 个
+                group.items.forEach { srcItem ->
+                    val noCast = srcItem.sourceKey == "uuuka" || srcItem.sourceName.contains("即刻") ||
+                        srcItem.sourceName.contains("网盘")
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .background(colors.chip)
                             .clickable { onOpen(srcItem) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
                             text = srcItem.sourceName,
@@ -479,10 +486,15 @@ fun AggregatedVideoCard(
                             fontWeight = FontWeight.Medium,
                             maxLines = 1
                         )
+                        if (noCast) {
+                            Text(
+                                text = "不可投屏",
+                                color = colors.faint,
+                                fontSize = 8.5.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
-                }
-                if (group.items.size > 3) {
-                    Text("+${group.items.size - 3}", color = colors.faint, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
                 }
             }
         }

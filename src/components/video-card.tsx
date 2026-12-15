@@ -301,7 +301,13 @@ export function AggregatedCard({
                   }}
                   aria-label={`使用 ${item.sourceName} 播放${label && !sharedRemarks ? `，${label}` : ''}`}
                 >
-                  <span className="font-medium text-content truncate flex-1 min-w-0">{item.sourceName}</span>
+                  <span className="font-medium text-content truncate min-w-0">{item.sourceName}</span>
+                  {(item.sourceKey === 'uuuka' || /即刻|网盘/.test(item.sourceName)) && (
+                    <span className="shrink-0 rounded bg-amber-500/10 px-1 py-px text-[9px] text-amber-600 dark:text-amber-400">
+                      不可投屏
+                    </span>
+                  )}
+                  <span className="flex-1" />
                   <QualityBadge
                     entry={qualities[itemKey]}
                     loading={probing[itemKey]}

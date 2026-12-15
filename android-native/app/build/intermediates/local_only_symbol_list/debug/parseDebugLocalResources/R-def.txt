@@ -1,0 +1,15 @@
+R_DEF: Internal format may change without notice
+local
+drawable ic_notification_cast
+drawable ic_notification_music
+drawable launch_background
+drawable logo_mark
+drawable logo_splash_safe
+drawable splash_logo
+mipmap ic_launcher
+string app_name
+string notch_accessibility_desc
+string notification_channel_music
+style Theme.Yingxiaoji
+style Theme.Yingxiaoji.Base
+xml notch_accessibility

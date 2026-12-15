@@ -1,0 +1,63 @@
+com.yingxiaoji.app-profileinstaller-1.3.1-0 /Users/wang/.gradle/caches/9.4.1/transforms/000dd4c5b29914b54573a68eb77b41d4/transformed/profileinstaller-1.3.1/res
+com.yingxiaoji.app-material-icons-extended-release-1 /Users/wang/.gradle/caches/9.4.1/transforms/05c083fbc2aea08f2740e8c61c80aa33/transformed/material-icons-extended-release/res
+com.yingxiaoji.app-savedstate-1.2.1-2 /Users/wang/.gradle/caches/9.4.1/transforms/0735dd8455beae62db8b4f10810e2574/transformed/savedstate-1.2.1/res
+com.yingxiaoji.app-savedstate-ktx-1.2.1-3 /Users/wang/.gradle/caches/9.4.1/transforms/08acd65dcdc60e378c8f6ce1584adf02/transformed/savedstate-ktx-1.2.1/res
+com.yingxiaoji.app-navigation-common-2.8.4-4 /Users/wang/.gradle/caches/9.4.1/transforms/09e77b3df5a27806ae0c02f183848d92/transformed/navigation-common-2.8.4/res
+com.yingxiaoji.app-foundation-release-5 /Users/wang/.gradle/caches/9.4.1/transforms/169f825028b17f6a002d50b4a56d3633/transformed/foundation-release/res
+com.yingxiaoji.app-activity-1.9.3-6 /Users/wang/.gradle/caches/9.4.1/transforms/1ba9efb8a877bee0043e7734ec8732be/transformed/activity-1.9.3/res
+com.yingxiaoji.app-navigation-runtime-2.8.4-7 /Users/wang/.gradle/caches/9.4.1/transforms/28ae8554115bb2e2399a4e453f3ba20c/transformed/navigation-runtime-2.8.4/res
+com.yingxiaoji.app-material-ripple-release-8 /Users/wang/.gradle/caches/9.4.1/transforms/2f4c8c44c360db765d02e72e22c6f7f5/transformed/material-ripple-release/res
+com.yingxiaoji.app-foundation-layout-release-9 /Users/wang/.gradle/caches/9.4.1/transforms/331fe3f4049840d240ea869324caf61b/transformed/foundation-layout-release/res
+com.yingxiaoji.app-ui-unit-release-10 /Users/wang/.gradle/caches/9.4.1/transforms/3ba00326757a0d558adc3eba2e98580b/transformed/ui-unit-release/res
+com.yingxiaoji.app-annotation-experimental-1.4.1-11 /Users/wang/.gradle/caches/9.4.1/transforms/3e3ac451b20c3753ffdbba50087480cd/transformed/annotation-experimental-1.4.1/res
+com.yingxiaoji.app-lifecycle-viewmodel-release-12 /Users/wang/.gradle/caches/9.4.1/transforms/48e156e309c75fd9e81ac8eae6c864cf/transformed/lifecycle-viewmodel-release/res
+com.yingxiaoji.app-ui-release-13 /Users/wang/.gradle/caches/9.4.1/transforms/4a5b94c05cb61d2c0245e2b4d8cf7213/transformed/ui-release/res
+com.yingxiaoji.app-animation-core-release-14 /Users/wang/.gradle/caches/9.4.1/transforms/4ca386a8bdc81d6c421eb82ca7542f39/transformed/animation-core-release/res
+com.yingxiaoji.app-material-icons-core-release-15 /Users/wang/.gradle/caches/9.4.1/transforms/51532eb0cf66e5dd96831528417310f6/transformed/material-icons-core-release/res
+com.yingxiaoji.app-material3-release-16 /Users/wang/.gradle/caches/9.4.1/transforms/51fe76652f57e4bbe3e64625f5c2b017/transformed/material3-release/res
+com.yingxiaoji.app-lifecycle-livedata-core-2.8.7-17 /Users/wang/.gradle/caches/9.4.1/transforms/526d6db60af137a0c6db2997bc13a5a6/transformed/lifecycle-livedata-core-2.8.7/res
+com.yingxiaoji.app-core-ktx-1.15.0-18 /Users/wang/.gradle/caches/9.4.1/transforms/5b7f3b8070f7231914fca61a2ef38e09/transformed/core-ktx-1.15.0/res
+com.yingxiaoji.app-lifecycle-runtime-compose-release-19 /Users/wang/.gradle/caches/9.4.1/transforms/66d07fbeb15b93025b379817d6ea8693/transformed/lifecycle-runtime-compose-release/res
+com.yingxiaoji.app-navigation-runtime-ktx-2.8.4-20 /Users/wang/.gradle/caches/9.4.1/transforms/681dd724943a692becbee2e738827ab8/transformed/navigation-runtime-ktx-2.8.4/res
+com.yingxiaoji.app-ui-text-release-21 /Users/wang/.gradle/caches/9.4.1/transforms/6a4eeda080c40b32cbc237af917444c9/transformed/ui-text-release/res
+com.yingxiaoji.app-runtime-release-22 /Users/wang/.gradle/caches/9.4.1/transforms/6c045bc9401dbef3a2519ff9ed23cbca/transformed/runtime-release/res
+com.yingxiaoji.app-appcompat-resources-1.6.1-23 /Users/wang/.gradle/caches/9.4.1/transforms/72c336c7d7289353ca6abb7545d6667d/transformed/appcompat-resources-1.6.1/res
+com.yingxiaoji.app-runtime-saveable-release-24 /Users/wang/.gradle/caches/9.4.1/transforms/733292410db8332eaf7e503a0af0ca9d/transformed/runtime-saveable-release/res
+com.yingxiaoji.app-ui-tooling-release-25 /Users/wang/.gradle/caches/9.4.1/transforms/764176c5e884428bdcdb6c94c7015406/transformed/ui-tooling-release/res
+com.yingxiaoji.app-coil-base-2.7.0-26 /Users/wang/.gradle/caches/9.4.1/transforms/7cd375b346a4fec765df3976c364e5c7/transformed/coil-base-2.7.0/res
+com.yingxiaoji.app-core-runtime-2.2.0-27 /Users/wang/.gradle/caches/9.4.1/transforms/811d1a473c23e3fa9cce31478f5c65f8/transformed/core-runtime-2.2.0/res
+com.yingxiaoji.app-media3-exoplayer-1.4.1-28 /Users/wang/.gradle/caches/9.4.1/transforms/8da1dabf365e2a5733f5500022b699fa/transformed/media3-exoplayer-1.4.1/res
+com.yingxiaoji.app-navigation-common-ktx-2.8.4-29 /Users/wang/.gradle/caches/9.4.1/transforms/8e035f2f283fe8b3b912f14b9e9cc1e2/transformed/navigation-common-ktx-2.8.4/res
+com.yingxiaoji.app-startup-runtime-1.1.1-30 /Users/wang/.gradle/caches/9.4.1/transforms/90655649ee30594d5869c99778c58e1c/transformed/startup-runtime-1.1.1/res
+com.yingxiaoji.app-emoji2-1.3.0-31 /Users/wang/.gradle/caches/9.4.1/transforms/90c638e68a6e589348e34b594a4a1303/transformed/emoji2-1.3.0/res
+com.yingxiaoji.app-material-release-32 /Users/wang/.gradle/caches/9.4.1/transforms/952a263ecf04f7b0e2d44265ed0e2aaf/transformed/material-release/res
+com.yingxiaoji.app-activity-compose-1.9.3-33 /Users/wang/.gradle/caches/9.4.1/transforms/9aed3d7a0ab342a44223ce13ce2033b8/transformed/activity-compose-1.9.3/res
+com.yingxiaoji.app-lifecycle-runtime-ktx-release-34 /Users/wang/.gradle/caches/9.4.1/transforms/9c185df2a8a2239bc9efb84a90426f87/transformed/lifecycle-runtime-ktx-release/res
+com.yingxiaoji.app-lifecycle-viewmodel-compose-release-35 /Users/wang/.gradle/caches/9.4.1/transforms/a28fe77a3e777b45dad9c0e6cf775931/transformed/lifecycle-viewmodel-compose-release/res
+com.yingxiaoji.app-navigation-compose-2.8.4-36 /Users/wang/.gradle/caches/9.4.1/transforms/a4b031e417323d635e23e0b0ba2cf160/transformed/navigation-compose-2.8.4/res
+com.yingxiaoji.app-core-1.15.0-37 /Users/wang/.gradle/caches/9.4.1/transforms/a6a986228664dc9aaf68953f2f621691/transformed/core-1.15.0/res
+com.yingxiaoji.app-activity-ktx-1.9.3-38 /Users/wang/.gradle/caches/9.4.1/transforms/aedd111a2dcd41d62516a6e7960ad6e9/transformed/activity-ktx-1.9.3/res
+com.yingxiaoji.app-lifecycle-runtime-release-39 /Users/wang/.gradle/caches/9.4.1/transforms/affabdaef71ff3550c41017af18bb756/transformed/lifecycle-runtime-release/res
+com.yingxiaoji.app-customview-poolingcontainer-1.0.0-40 /Users/wang/.gradle/caches/9.4.1/transforms/b1850080c56e34704c217f2ddf781f67/transformed/customview-poolingcontainer-1.0.0/res
+com.yingxiaoji.app-animation-release-41 /Users/wang/.gradle/caches/9.4.1/transforms/b1bc9b61d6facb0a108aa964660809bc/transformed/animation-release/res
+com.yingxiaoji.app-ui-graphics-release-42 /Users/wang/.gradle/caches/9.4.1/transforms/b7d5d07e84239b2b36f1478757cc26ec/transformed/ui-graphics-release/res
+com.yingxiaoji.app-lifecycle-process-2.8.7-43 /Users/wang/.gradle/caches/9.4.1/transforms/bd43e3fe0e4d7da2861302e45d94d2e1/transformed/lifecycle-process-2.8.7/res
+com.yingxiaoji.app-recyclerview-1.3.0-44 /Users/wang/.gradle/caches/9.4.1/transforms/c17990a4ba7982b4350fc7e55ed7e778/transformed/recyclerview-1.3.0/res
+com.yingxiaoji.app-ui-tooling-preview-release-45 /Users/wang/.gradle/caches/9.4.1/transforms/c1a8f80fff533ada44516f44f5c0caf4/transformed/ui-tooling-preview-release/res
+com.yingxiaoji.app-ui-util-release-46 /Users/wang/.gradle/caches/9.4.1/transforms/c6e264022c4cf95109941dceab360730/transformed/ui-util-release/res
+com.yingxiaoji.app-media3-session-1.4.1-47 /Users/wang/.gradle/caches/9.4.1/transforms/cc29dc5dcc0bc288e139d6536247f204/transformed/media3-session-1.4.1/res
+com.yingxiaoji.app-media-1.7.0-48 /Users/wang/.gradle/caches/9.4.1/transforms/cf0e95a3c5807bf75829dcfd5036a371/transformed/media-1.7.0/res
+com.yingxiaoji.app-graphics-path-1.0.1-49 /Users/wang/.gradle/caches/9.4.1/transforms/d3cc69dd0fd0174d5167649568a586d2/transformed/graphics-path-1.0.1/res
+com.yingxiaoji.app-lifecycle-viewmodel-savedstate-2.8.7-50 /Users/wang/.gradle/caches/9.4.1/transforms/d51b9398495ff59687c9b3db5ddf4c7f/transformed/lifecycle-viewmodel-savedstate-2.8.7/res
+com.yingxiaoji.app-lifecycle-viewmodel-ktx-2.8.7-51 /Users/wang/.gradle/caches/9.4.1/transforms/d8583e52f5c3243a0545d2a2f272361a/transformed/lifecycle-viewmodel-ktx-2.8.7/res
+com.yingxiaoji.app-ui-geometry-release-52 /Users/wang/.gradle/caches/9.4.1/transforms/e79ac18af218d4b4e711458eabc5a568/transformed/ui-geometry-release/res
+com.yingxiaoji.app-tracing-1.2.0-53 /Users/wang/.gradle/caches/9.4.1/transforms/f169d5f8de06b524c9e343dbe4fba783/transformed/tracing-1.2.0/res
+com.yingxiaoji.app-ui-tooling-data-release-54 /Users/wang/.gradle/caches/9.4.1/transforms/fb2d0a8fa861bc72a71488189215a502/transformed/ui-tooling-data-release/res
+com.yingxiaoji.app-media3-ui-1.4.1-55 /Users/wang/.gradle/caches/9.4.1/transforms/fc4d7bcb5f55cc174f986ca45a86c805/transformed/media3-ui-1.4.1/res
+com.yingxiaoji.app-pngs-56 /Users/wang/Documents/trae_projects/YXJ APP/android-native/app/build/generated/res/pngs/debug
+com.yingxiaoji.app-resValues-57 /Users/wang/Documents/trae_projects/YXJ APP/android-native/app/build/generated/res/resValues/debug
+com.yingxiaoji.app-packageDebugResources-58 /Users/wang/Documents/trae_projects/YXJ APP/android-native/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.yingxiaoji.app-packageDebugResources-59 /Users/wang/Documents/trae_projects/YXJ APP/android-native/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.yingxiaoji.app-debug-60 /Users/wang/Documents/trae_projects/YXJ APP/android-native/app/build/intermediates/merged_res/debug/mergeDebugResources
+com.yingxiaoji.app-debug-61 /Users/wang/Documents/trae_projects/YXJ APP/android-native/app/src/debug/res
+com.yingxiaoji.app-main-62 /Users/wang/Documents/trae_projects/YXJ APP/android-native/app/src/main/res
