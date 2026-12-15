@@ -541,6 +541,7 @@ function CategoryCarousel({
   const [paused, setPaused] = useState(false);
   const railRef = useRef<HTMLDivElement>(null);
   const touchStartX = useRef<number | null>(null);
+  const prevIndexRef = useRef(0);
 
   const step = () => {
     const rail = railRef.current;
@@ -555,12 +556,26 @@ function CategoryCarousel({
     const rail = railRef.current;
     const s = step();
     if (!rail || !s) return;
-    rail.scrollTo({ left: i * s, behavior: smooth ? 'smooth' : 'auto' });
+    // 首尾各放一张克隆卡，真实第 0 张位于索引 1，保证左右都能露出相邻卡边缘
+    const target = items.length > 1 ? i + 1 : i;
+    if (!smooth) {
+      // 初始定位时临时关闭 snap，避免浏览器把刚设好的偏移又吸回第一张
+      const prevSnap = rail.style.scrollSnapType;
+      rail.style.scrollSnapType = 'none';
+      rail.scrollLeft = target * s;
+      requestAnimationFrame(() => {
+        rail.style.scrollSnapType = prevSnap;
+      });
+      return;
+    }
+    rail.scrollTo({ left: target * s, behavior: 'smooth' });
   };
 
   useEffect(() => {
     setIndex(0);
-    scrollToIndex(0, false);
+    // 等布局与图片尺寸稳定后再定位到真实第 1 张（左侧露出上一张克隆卡边缘）
+    const timer = window.setTimeout(() => scrollToIndex(0, false), 160);
+    return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categoryLabel, items.length]);
 
@@ -573,7 +588,19 @@ function CategoryCarousel({
   }, [paused, items.length]);
 
   useEffect(() => {
+    const rail = railRef.current;
+    const s = step();
+    // 最后一张 → 第一张：先滑到尾部克隆卡，再瞬移回真实第一张，避免整条倒滑
+    if (rail && s && items.length > 1 && index === 0 && prevIndexRef.current === items.length - 1) {
+      rail.scrollTo({ left: (items.length + 1) * s, behavior: 'smooth' });
+      const timer = window.setTimeout(() => {
+        rail.scrollTo({ left: s, behavior: 'auto' });
+      }, 380);
+      prevIndexRef.current = index;
+      return () => window.clearTimeout(timer);
+    }
     scrollToIndex(index);
+    prevIndexRef.current = index;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
@@ -584,9 +611,36 @@ function CategoryCarousel({
 
   return (
     <div className="relative mb-4 select-none">
+      {items.length > 1 && (
+        <>
+          {/* 左右两侧各露出一截相邻轮播图边缘 */}
+          <div className="pointer-events-none absolute bottom-1 left-1 top-0 z-0 w-[18px] overflow-hidden rounded-l-[14px] bg-slate-900/90 opacity-90">
+            <SmartImage
+              url={toHighResCover(items[(index - 1 + items.length) % items.length].cover)}
+              mode={imageProxyMode}
+              customProxy={customImageProxy}
+              alt=""
+              className="h-full w-full object-cover"
+              loading="eager"
+            />
+            <div className="absolute inset-0 bg-black/25" aria-hidden />
+          </div>
+          <div className="pointer-events-none absolute bottom-1 right-1 top-0 z-0 w-[18px] overflow-hidden rounded-r-[14px] bg-slate-900/90 opacity-90">
+            <SmartImage
+              url={toHighResCover(items[(index + 1) % items.length].cover)}
+              mode={imageProxyMode}
+              customProxy={customImageProxy}
+              alt=""
+              className="h-full w-full object-cover"
+              loading="eager"
+            />
+            <div className="absolute inset-0 bg-black/25" aria-hidden />
+          </div>
+        </>
+      )}
       <div
         ref={railRef}
-        className="flex snap-x snap-mandatory gap-[10px] overflow-x-auto px-3.5 pb-1 sm:px-0 no-scrollbar"
+        className="relative z-10 flex snap-x snap-mandatory scroll-pl-7 scroll-pr-7 gap-[10px] overflow-x-auto px-7 pb-1 no-scrollbar"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
         onTouchStart={(e) => {
@@ -601,15 +655,32 @@ function CategoryCarousel({
           const rail = railRef.current;
           const s = step();
           if (!rail || !s) return;
-          const near = Math.round(rail.scrollLeft / s);
-          if (near !== index && near >= 0 && near < items.length) setIndex(near);
+          const raw = Math.round(rail.scrollLeft / s);
+          if (items.length > 1) {
+            // 滑到克隆卡后无动画跳回真实卡，形成无限循环
+            if (raw === 0) {
+              rail.scrollTo({ left: items.length * s, behavior: 'auto' });
+              setIndex(items.length - 1);
+              return;
+            }
+            if (raw === items.length + 1) {
+              rail.scrollTo({ left: s, behavior: 'auto' });
+              setIndex(0);
+              return;
+            }
+            const near = raw - 1;
+            if (near !== index && near >= 0 && near < items.length) setIndex(near);
+            return;
+          }
+          if (raw !== index && raw >= 0 && raw < items.length) setIndex(raw);
         }}
       >
-        {items.map((item, i) => {
+        {(items.length > 1 ? [items[items.length - 1], ...items, items[0]] : items).map((item, i) => {
+          const realIndex = items.length > 1 ? (i === 0 ? items.length - 1 : i === items.length + 1 ? 0 : i - 1) : i;
           const cover = toHighResCover(item.cover);
           return (
             <div
-              key={item.id}
+              key={`${item.id}-${i}`}
               role="button"
               tabIndex={0}
               onClick={() => onPick(item.title)}
@@ -619,7 +690,7 @@ function CategoryCarousel({
                   onPick(item.title);
                 }
               }}
-              className="relative aspect-[1.85/1] w-[calc(100%-28px)] shrink-0 snap-start cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
+              className="relative aspect-[1.85/1] w-[calc(100%-56px)] shrink-0 snap-start cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
             >
               {cover && (
                 <SmartImage
@@ -628,7 +699,7 @@ function CategoryCarousel({
                   customProxy={customImageProxy}
                   alt={item.title}
                   className="absolute inset-0 h-full w-full object-cover object-[50%_24%]"
-                  loading={i === 0 ? 'eager' : 'lazy'}
+                  loading={realIndex === 0 ? 'eager' : 'lazy'}
                 />
               )}
               <div
