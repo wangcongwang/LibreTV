@@ -3,6 +3,7 @@ import { guardRequest } from '@/lib/api-guard';
 import { cmsRequestHeaders, filterAdultResults, filterRelevantResults, normalizeTitle, parseSearchList } from '@/lib/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
+import { hhSearch, isHhSource } from '@/lib/hh-api';
 import type { SearchResponse, SearchStreamEvent, SourceConfig, SourceSearchOutcome } from '@/lib/types';
 
 export const runtime = 'nodejs';
@@ -65,6 +66,11 @@ async function searchSource(source: SourceConfig, wd: string): Promise<SourceSea
 
   if (!/^https?:\/\//.test(source.url || '')) {
     return finish({ sourceKey: source.key, ok: false, list: [], error: '无效的源地址' });
+  }
+  // HH 影视是签名接口，不走 AppleCMS 解析
+  if (isHhSource(source)) {
+    const list = await hhSearch(source, wd);
+    return finish({ sourceKey: source.key, ok: list.length > 0, list, error: list.length ? undefined : 'HH影视未返回结果' });
   }
   // 用户可控地址发起服务端请求，必须先过 SSRF 校验（协议白名单 + 内网/保留地址）
   const verdict = await checkUpstreamAllowed(source.url);
