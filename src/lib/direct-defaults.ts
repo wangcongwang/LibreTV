@@ -12,8 +12,6 @@ export const DIRECT_DEFAULT_SOURCES: SourceConfig[] = [
   { key: 'env_7', name: '新狼资源', url: 'https://api.xinlangapi.com/xinlangapi.php/provide/vod' },
   { key: 'env_8', name: '电影天堂', url: 'https://caiji.dyttzyapi.com/api.php/provide/vod' },
   { key: 'env_9', name: '360资源', url: 'https://360zy.com/api.php/provide/vod' },
-  { key: 'hhduc', name: 'HH影视', url: 'https://m.hhduc.com/api/mw-movie' },
-  { key: 'uuuka', name: '即刻短剧', url: 'https://api.uuuka.com', detail: 'https://api.uuuka.com' },
 ];
 
 export const DIRECT_DEFAULT_LIVE_SOURCES: LiveSourceConfig[] = [
@@ -31,11 +29,6 @@ export const DIRECT_DEFAULT_LIVE_SOURCES: LiveSourceConfig[] = [
     key: 'envlive_2',
     name: 'iptv-org 中国大陆（523 台）',
     url: 'https://raw.githubusercontent.com/iptv-org/iptv/master/streams/cn.m3u',
-  },
-  {
-    key: 'envlive_3',
-    name: 'fanmingming IPv6 直播',
-    url: 'https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u',
   },
 ];
 
