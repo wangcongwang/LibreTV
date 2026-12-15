@@ -21,6 +21,8 @@ type CacheItem = { at: number; url: string };
 const cache = new Map<string, CacheItem>();
 const TTL = 7 * 24 * 60 * 60 * 1000;
 const MAX_CACHE = 4000;
+/** 上游 GD 整站故障时熔断 10 分钟，后续直接走 Apple 兜底，避免每张图都等超时 */
+let gdDownUntil = 0;
 
 function read(key: string): string | null {
   const hit = cache.get(key);
@@ -41,17 +43,23 @@ function write(key: string, url: string) {
 }
 
 async function gd(params: Record<string, string>): Promise<unknown> {
+  if (Date.now() < gdDownUntil) throw new Error('上游熔断中');
   const url = new URL(UPSTREAM);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-  const res = await fetch(url.toString(), {
-    headers: { 'user-agent': UA, accept: 'application/json' },
-    signal: AbortSignal.timeout(6_000),
-    cache: 'no-store',
-  });
-  if (!res.ok) throw new Error(`上游返回 ${res.status}`);
-  const text = await res.text();
-  if (!text.trim().startsWith('[') && !text.trim().startsWith('{')) throw new Error('上游返回非 JSON');
-  return JSON.parse(text);
+  try {
+    const res = await fetch(url.toString(), {
+      headers: { 'user-agent': UA, accept: 'application/json' },
+      signal: AbortSignal.timeout(4_000),
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error(`上游返回 ${res.status}`);
+    const text = await res.text();
+    if (!text.trim().startsWith('[') && !text.trim().startsWith('{')) throw new Error('上游返回非 JSON');
+    return JSON.parse(text);
+  } catch (err) {
+    gdDownUntil = Date.now() + 10 * 60 * 1000;
+    throw err;
+  }
 }
 
 async function picUrl(picId: string): Promise<string> {
@@ -89,28 +97,28 @@ async function searchPicId(name: string, artist: string): Promise<string> {
 async function itunesArt(name: string, artist: string): Promise<string> {
   const term = `${name} ${artist}`.trim();
   if (!term) return '';
-  for (const country of ['cn', 'us']) {
-    try {
-      const url = new URL('https://itunes.apple.com/search');
-      url.searchParams.set('term', term);
-      url.searchParams.set('media', 'music');
-      url.searchParams.set('entity', 'song');
-      url.searchParams.set('limit', '5');
-      url.searchParams.set('country', country);
-      const res = await fetch(url.toString(), {
-        headers: { 'user-agent': UA, accept: 'application/json' },
-        signal: AbortSignal.timeout(6_000),
-        cache: 'no-store',
-      });
-      if (!res.ok) continue;
-      const data = (await res.json()) as { results?: { artworkUrl100?: string }[] };
-      const art = data.results?.find((r) => r.artworkUrl100)?.artworkUrl100;
-      if (art) return art.replace('100x100', '600x600');
-    } catch {
-      /* 换下一个国家区 */
-    }
+  try {
+    const url = new URL('https://itunes.apple.com/search');
+    url.searchParams.set('term', term);
+    url.searchParams.set('media', 'music');
+    url.searchParams.set('entity', 'song');
+    url.searchParams.set('limit', '8');
+    const res = await fetch(url.toString(), {
+      headers: { 'user-agent': UA, accept: 'application/json' },
+      signal: AbortSignal.timeout(4_000),
+      cache: 'no-store',
+    });
+    if (!res.ok) return '';
+    const data = (await res.json()) as { results?: { trackName?: string; artworkUrl100?: string }[] };
+    const list = (data.results || []).filter((r) => r.artworkUrl100);
+    if (!list.length) return '';
+    const clean = (v: string) => v.replace(/\s+/g, '').toLowerCase();
+    const exact = list.find((r) => clean(r.trackName || '') === clean(name));
+    const art = (exact || list[0]).artworkUrl100!;
+    return art.replace('100x100', '600x600');
+  } catch {
+    return '';
   }
-  return '';
 }
 
 /** 按歌曲 ID 取专辑图：网易云公开详情接口直接给 CDN 原图，不依赖 GD */

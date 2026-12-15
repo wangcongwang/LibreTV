@@ -23,12 +23,12 @@ export default function SourcesPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
             </svg>
           </button>
-          <h1 className="text-[20px] font-bold leading-tight tracking-tight text-content">数据源管理</h1>
+          <h1 className="text-[18px] font-bold leading-tight tracking-tight text-content">数据源管理</h1>
         </div>
       </header>
 
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-4 pt-2 pb-12">
-        <SourceManagerContent />
+        <SourceManagerContent android />
       </main>
     </div>
   );

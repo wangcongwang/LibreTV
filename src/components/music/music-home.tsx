@@ -1471,22 +1471,18 @@ function SearchResults({
                 </span>
               </div>
               <p className="max-w-[250px] text-center text-[11px] leading-relaxed text-neutral-400">
-                正在匹配本地曲库与在线音源，通常只需几秒
+                正在比对当前推荐与在线片源，通常只需几秒
               </p>
             </div>
           </div>
-          <div className="space-y-2.5 pt-2">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="flex items-center gap-3 px-1.5 py-2">
-              <span className="drama-shimmer h-3 w-4 rounded" style={{ animationDelay: `${i * 70}ms` }} />
-              <span className="drama-shimmer h-10 w-10 shrink-0 rounded-xl" style={{ animationDelay: `${i * 70 + 30}ms` }} />
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <div className="drama-shimmer h-3.5 w-3/5 rounded-full" style={{ animationDelay: `${i * 70 + 50}ms` }} />
-                <div className="drama-shimmer h-2.5 w-2/5 rounded-full" style={{ animationDelay: `${i * 70 + 70}ms` }} />
+          <div className="grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i}>
+                <div className="drama-shimmer aspect-[3/4] rounded-xl" style={{ animationDelay: `${i * 90}ms` }} />
+                <div className="drama-shimmer mt-2 h-3 w-4/5 rounded-full" style={{ animationDelay: `${i * 90 + 40}ms` }} />
+                <div className="drama-shimmer mt-1.5 h-2.5 w-1/2 rounded-full" style={{ animationDelay: `${i * 90 + 80}ms` }} />
               </div>
-              <span className="drama-shimmer h-3 w-8 rounded-full" style={{ animationDelay: `${i * 70 + 90}ms` }} />
-            </div>
-          ))}
+            ))}
           </div>
         </div>
       )}

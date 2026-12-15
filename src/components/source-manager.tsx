@@ -46,8 +46,16 @@ import { buildTvboxConfig } from '@/lib/tvbox-export';
  * 选中位置记忆到 localStorage，再次打开回到上次所在面板。
  */
 
-export function SourceManagerContent() {
+export function SourceManagerContent({ android = false }: { android?: boolean } = {}) {
   const [tab, setTab] = useState<'vod' | 'sub' | 'io'>('vod');
+  if (android) {
+    return (
+      <div className="space-y-7">
+        <VodSourcesPanel android />
+        <SourceSubscriptions />
+      </div>
+    );
+  }
   return (
     <div className="space-y-4">
       <TabRow
@@ -153,7 +161,7 @@ const VOD_FILTERS: { id: VodFilter; label: string }[] = [
   { id: 'manual', label: '手动添加' },
 ];
 
-function VodSourcesPanel() {
+function VodSourcesPanel({ android = false }: { android?: boolean } = {}) {
   const store = useAppStore();
   const { toast } = useToast();
   const [editing, setEditing] = useState<string | null>(null);
@@ -218,13 +226,32 @@ function VodSourcesPanel() {
   return (
     <section>
       <SectionTitle
-        title="点播源"
-        hint={empty ? undefined : `共 ${all.length} 个 · 已启用 ${all.filter((s) => store.selectedKeys.includes(s.key)).length}`}
+        title={android ? `点播采集源（${all.length}）` : '点播源'}
+        hint={android ? undefined : empty ? undefined : `共 ${all.length} 个 · 已启用 ${all.filter((s) => store.selectedKeys.includes(s.key)).length}`}
         extra={
-          <button className="btn-primary btn-sm" onClick={() => setEditing('__new__')}>
-            <Icon name="plus" className="w-3.5 h-3.5" />
-            添加 API
-          </button>
+          android ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void runAll()}
+                className="rounded-full border border-line bg-surface px-3 py-1.5 text-[12px] font-medium text-content active:scale-95"
+              >
+                {isProbing ? '测速中...' : '一键测速'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditing('__new__')}
+                className="rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-3 py-1.5 text-[12px] font-medium text-white active:scale-95"
+              >
+                + 添加源
+              </button>
+            </div>
+          ) : (
+            <button className="btn-primary btn-sm" onClick={() => setEditing('__new__')}>
+              <Icon name="plus" className="w-3.5 h-3.5" />
+              添加 API
+            </button>
+          )
         }
       />
 
@@ -250,6 +277,7 @@ function VodSourcesPanel() {
         />
       ) : (
         <>
+          {!android && (
           <div className="space-y-2 mb-3">
             <SearchInput value={query} onChange={setQuery} placeholder="搜索名称或地址" />
             <div className="flex flex-wrap items-center gap-1">
@@ -304,6 +332,7 @@ function VodSourcesPanel() {
               </div>
             )}
           </div>
+          )}
 
           {filtered.length === 0 ? (
             <EmptyState variant="plain" title="没有符合条件的源" />

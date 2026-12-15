@@ -53,7 +53,14 @@ export function SmartImage({
   }, [cachedUrl, idx, candidates.length, onExhausted]);
 
   const src = cachedUrl || candidates[idx];
-  if (!src) return null;
+  if (!src) {
+    if (onExhausted) return null;
+    // 没有兜底回调时也避免整块留白：显示统一的唱片占位图
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img src="/icons/cover-fallback.svg" alt={alt} className={className} loading={loading} aria-hidden />
+    );
+  }
 
   return (
     // eslint-disable-next-line @next/next/no-img-element
