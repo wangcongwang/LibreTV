@@ -1,4 +1,5 @@
 'use client';
+import { DIRECT_DEFAULT_LIVE_SOURCES, DIRECT_DEFAULT_SUBSCRIPTIONS } from '@/lib/direct-defaults';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Drawer } from './drawer';
@@ -52,6 +53,9 @@ export function SourceManagerContent({ android = false }: { android?: boolean } 
     return (
       <div className="space-y-7">
         <VodSourcesPanel android />
+        <TvBoxBuiltInSection />
+        <LiveSourcesSection />
+        <BuiltInMusicSection />
         <SourceSubscriptions />
       </div>
     );
@@ -1033,6 +1037,122 @@ const REFRESH_OPTIONS: DropdownOption[] = [
  * - 自动刷新：每个订阅可单独设周期（默认手动），到期才在打开站点时静默同步；
  * - 分享：「导出数据源」输出 LibreTV 订阅 JSON（全量），「导出 TVBox」输出 TVBox 配置 JSON（已勾选启用的源）。
  */
+/** 内置 TVBox 多仓（与安卓 DirectDefaults.tvboxInterfaces 对齐） */
+function TvBoxBuiltInSection() {
+  const store = useAppStore();
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="text-[14px] font-bold text-content">TVBox 点播多仓（{DIRECT_DEFAULT_SUBSCRIPTIONS.length}）</h2>
+      </div>
+      <div className="space-y-2">
+        {DIRECT_DEFAULT_SUBSCRIPTIONS.map((item) => {
+          const enabled = store.subscriptions.some((sub) => sub.url === item.url);
+          return (
+            <div key={item.url} className="flex items-center gap-2 rounded-xl border border-line bg-card p-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-content">
+                  <span className="truncate">{item.name}</span>
+                  <span className="shrink-0 rounded bg-chip px-1.5 py-0.5 text-[10px] text-faint">内置</span>
+                </div>
+                <div className="truncate text-[11px] text-faint">{item.url}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  enabled ? store.removeSubscription(item.url) : store.addSubscription(item.url, item.name)
+                }
+                className={cn(
+                  'shrink-0 rounded-full px-3 py-1.5 text-[11px] font-medium active:scale-95',
+                  enabled
+                    ? 'border border-line bg-surface text-muted'
+                    : 'bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] text-white'
+                )}
+              >
+                {enabled ? '已启用' : '启用'}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** 内置 IPTV 直播源（与安卓 DirectDefaults.liveSources 对齐） */
+function LiveSourcesSection() {
+  const liveEnvSources = useAppStore((s) => s.liveEnvSources);
+  const selected = useAppStore((s) => s.liveSelectedUrls);
+  const toggleLiveSelected = useAppStore((s) => s.toggleLiveSelected);
+  const list = liveEnvSources.length ? liveEnvSources : DIRECT_DEFAULT_LIVE_SOURCES;
+
+  // 首次进入时默认启用第一个内置直播源，避免三条都是未勾选状态
+  useEffect(() => {
+    if (selected.length === 0 && list.length > 0) toggleLiveSelected(list[0].url);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <section>
+      <h2 className="mb-2 text-[14px] font-bold text-content">IPTV 直播源（{list.length}）</h2>
+      <div className="space-y-2">
+        {list.map((src) => {
+          const checked = selected.includes(src.url);
+          return (
+            <label
+              key={src.key}
+              className="flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-card p-3"
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={() => toggleLiveSelected(src.url)}
+                className="h-4 w-4 shrink-0 accent-accent"
+                aria-label={`启用 ${src.name}`}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[13px] font-semibold text-content">
+                  <span className="truncate">{src.name}</span>
+                  <span className="shrink-0 rounded bg-chip px-1.5 py-0.5 text-[10px] text-faint">内置</span>
+                </div>
+                <div className="truncate text-[11px] text-faint">{src.url}</div>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/** 内置音乐解析源：网页端固定使用，无需配置，展示出来方便对照安卓 */
+function BuiltInMusicSection() {
+  const rows = [
+    { name: 'GD 音乐台', url: 'https://music-api.gdstudio.xyz/api.php', hint: '在线搜索与播放主源' },
+    { name: 'Apple iTunes', url: 'https://itunes.apple.com/search', hint: '封面与试听兜底' },
+  ];
+  return (
+    <section>
+      <h2 className="mb-2 text-[14px] font-bold text-content">内置音乐源（{rows.length}）</h2>
+      <div className="space-y-2">
+        {rows.map((row) => (
+          <div key={row.name} className="flex items-center gap-2 rounded-xl border border-line bg-card p-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[13px] font-semibold text-content">
+                <span>{row.name}</span>
+                <span className="rounded bg-chip px-1.5 py-0.5 text-[10px] text-faint">内置</span>
+                <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] text-emerald-600">默认启用</span>
+              </div>
+              <div className="truncate text-[11px] text-faint">{row.url}</div>
+              <div className="text-[10px] text-faint">{row.hint}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function SourceSubscriptions() {
   const store = useAppStore();
   const { toast } = useToast();
