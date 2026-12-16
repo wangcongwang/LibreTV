@@ -28,3 +28,6 @@ android-native/build/
 # TV 专用构建产物与打包
 .next-tv/
 dist-tv/
+
+# Android gradle caches
+android-native/.gradle/
