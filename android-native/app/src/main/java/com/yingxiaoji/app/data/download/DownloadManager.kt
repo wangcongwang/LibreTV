@@ -441,7 +441,11 @@ class NativeDownloadManager(
         pumpVideoQueue()
     }
 
-    private fun buildRequest(url: String, extraHeaders: Map<String, String> = emptyMap()): Request {
+    private fun buildRequest(
+        url: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+        refererOverride: String? = null
+    ): Request {
         val origin = runCatching { URI(url).let { "${it.scheme}://${it.host}/" } }.getOrDefault("")
         val builder = Request.Builder()
             .url(url)
@@ -451,14 +455,24 @@ class NativeDownloadManager(
             )
             .header("Accept", "*/*")
             .header("Accept-Encoding", "identity")
-        // 采集站/CDN 普遍校验来源，缺 Referer 会被 403 或直接挂住不回包
-        if (origin.isNotBlank()) {
+        // 采集站/CDN 普遍校验来源，缺 Referer 会被 403 或直接挂住不回包。
+        // HH 影视的 CDN 只认 https://m.hhduc.com/，用片源域名当 Referer 会 403。
+        if (!refererOverride.isNullOrBlank()) {
+            builder.header("Referer", refererOverride)
+            builder.header("Origin", "https://m.hhduc.com")
+        } else if (origin.isNotBlank()) {
             builder.header("Referer", origin)
             builder.header("Origin", origin.trimEnd('/'))
         }
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         return builder.get().build()
     }
+
+    private fun refererOverrideFor(entry: DownloadTaskEntry): String? =
+        if (entry.sourceKey == "hhduc" ||
+            entry.url.contains("hhduc", ignoreCase = true) ||
+            entry.url.contains("blbtgg", ignoreCase = true)
+        ) "https://m.hhduc.com/" else null
 
     /** 总长度：Content-Range 的 total 优先，其次 Content-Length + 已下载偏移 */
     private fun totalBytesOf(res: okhttp3.Response, startOffset: Long): Long {
@@ -477,8 +491,8 @@ class NativeDownloadManager(
      * 用 1 字节的 Range 请求探测源站是否支持分段。
      * 只有明确返回 206 + Content-Range 才认为能多连接；返回 200 的老源站不碰。
      */
-    private fun probeRange(url: String): RangeProbe? = runCatching {
-        downloadClient.newCall(buildRequest(url, mapOf("Range" to "bytes=0-0"))).execute().use { res ->
+    private fun probeRange(url: String, referer: String? = null): RangeProbe? = runCatching {
+        downloadClient.newCall(buildRequest(url, mapOf("Range" to "bytes=0-0"), referer)).execute().use { res ->
             val type = res.header("Content-Type").orEmpty()
             if (type.contains("mpegurl", ignoreCase = true) ||
                 type.contains("m3u8", ignoreCase = true) ||
@@ -505,7 +519,8 @@ class NativeDownloadManager(
         url: String,
         start: Long,
         end: Long,
-        file: File
+        file: File,
+        referer: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val expected = end - start + 1L
         var attempt = 0
@@ -516,7 +531,7 @@ class NativeDownloadManager(
             val from = start + (if (file.exists()) file.length() else 0L)
             try {
                 downloadClient.newCall(
-                    buildRequest(url, mapOf("Range" to "bytes=$from-$end"))
+                    buildRequest(url, mapOf("Range" to "bytes=$from-$end"), referer)
                 ).execute().use { res ->
                     if (res.code != 206) throw IllegalStateException("range_unsupported")
                     val rangeStart = res.header("Content-Range")
@@ -561,7 +576,8 @@ class NativeDownloadManager(
         entry: DownloadTaskEntry,
         url: String,
         partFile: File,
-        total: Long
+        total: Long,
+        referer: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
         val chunkSize = maxOf(PARALLEL_MIN_CHUNK, total / PARALLEL_MAX_CONNECTIONS)
         val count = ((total + chunkSize - 1) / chunkSize).toInt()
@@ -596,7 +612,7 @@ class NativeDownloadManager(
                 }
                 try {
                     chunks.map { (start, end, file) ->
-                        async { downloadRangeChunk(url, start, end, file) }
+                        async { downloadRangeChunk(url, start, end, file, referer) }
                     }.awaitAll()
                 } finally {
                     progress.cancel()
@@ -732,10 +748,11 @@ class NativeDownloadManager(
 
                 // 没有历史进度的大视频先探一次 Range：支持就开 6 条连接并行拉。
                 // 有 .part 的继续走单流续传，避免打断已有进度。
+                val refererOverride = refererOverrideFor(entry)
                 if (resumeFrom == 0L && entry.format != "MP3") {
-                    val probe = probeRange(targetUrl)
+                    val probe = probeRange(targetUrl, refererOverride)
                     if (probe != null && probe.total >= PARALLEL_MIN_BYTES) {
-                        if (downloadParallel(entry, targetUrl, partFile, probe.total)) {
+                        if (downloadParallel(entry, targetUrl, partFile, probe.total, refererOverride)) {
                             if (outFile.exists()) outFile.delete()
                             if (!partFile.renameTo(outFile)) {
                                 partFile.copyTo(outFile, overwrite = true)
@@ -757,7 +774,7 @@ class NativeDownloadManager(
                     }
                 }
 
-                downloadClient.newCall(buildRequest(targetUrl, headers)).execute().use { res ->
+                downloadClient.newCall(buildRequest(targetUrl, headers, refererOverride)).execute().use { res ->
                     if (!res.isSuccessful) {
                         store.upsertDownload(entry.copy(status = "error"))
                         return@launch
@@ -866,19 +883,19 @@ class NativeDownloadManager(
         job.start()
     }
 
-    private suspend fun fetchText(url: String): String? = withContext(Dispatchers.IO) {
+    private suspend fun fetchText(url: String, referer: String? = null): String? = withContext(Dispatchers.IO) {
         runCatching {
-            downloadClient.newCall(buildRequest(url)).execute().use { res ->
+            downloadClient.newCall(buildRequest(url, refererOverride = referer)).execute().use { res ->
                 if (res.isSuccessful) res.body?.string() else null
             }
         }.getOrNull()
     }
 
     /** 单个分片：3 次退避重试，仍失败返回 null（跳过该片，避免整集失败） */
-    private suspend fun fetchSegmentBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+    private suspend fun fetchSegmentBytes(url: String, referer: String? = null): ByteArray? = withContext(Dispatchers.IO) {
         repeat(3) { attempt ->
             val bytes = runCatching {
-                downloadClient.newCall(buildRequest(url)).execute().use { res ->
+                downloadClient.newCall(buildRequest(url, refererOverride = referer)).execute().use { res ->
                     if (res.isSuccessful) res.body?.bytes() else null
                 }
             }.getOrNull()
@@ -905,7 +922,7 @@ class NativeDownloadManager(
     }
 
     private suspend fun downloadHlsPlaylist(entry: DownloadTaskEntry, m3u8Url: String, safeName: String) {
-        val text = fetchText(m3u8Url)
+        val text = fetchText(m3u8Url, refererOverrideFor(entry))
         if (text.isNullOrBlank()) {
             store.upsertDownload(entry.copy(status = "error"))
             return
@@ -919,6 +936,7 @@ class NativeDownloadManager(
         playlistText: String,
         safeName: String
     ) = withContext(Dispatchers.IO) {
+        val mediaReferer = refererOverrideFor(entry)
         val lines = playlistText.lines().map { it.trim() }.filter { it.isNotEmpty() }
 
         // 主清单：挑码率最高的一路，避免下到 360P
@@ -962,7 +980,7 @@ class NativeDownloadManager(
 
         var aesKey: ByteArray? = null
         if (keyMethod != null && keyMethod.equals("AES-128", ignoreCase = true)) {
-            aesKey = keyUri?.let { fetchSegmentBytes(it) }
+            aesKey = keyUri?.let { fetchSegmentBytes(it, mediaReferer) }
             if (aesKey == null) {
                 store.upsertDownload(entry.copy(status = "error"))
                 return@withContext
@@ -999,7 +1017,7 @@ class NativeDownloadManager(
         val initFile = File(partsDir, "init.bin")
 
         if (mapUri != null && !hasBytes(initFile)) {
-            val initBytes = fetchSegmentBytes(mapUri)
+            val initBytes = fetchSegmentBytes(mapUri, mediaReferer)
             if (initBytes == null || initBytes.isEmpty()) {
                 store.upsertDownload(entry.copy(status = "error"))
                 return@withContext
@@ -1033,7 +1051,7 @@ class NativeDownloadManager(
             val datas = coroutineScope {
                 batch.map { idx ->
                     async {
-                        val raw = fetchSegmentBytes(segmentUrls[idx]) ?: return@async null
+                        val raw = fetchSegmentBytes(segmentUrls[idx], mediaReferer) ?: return@async null
                         if (aesKey != null) {
                             val iv = declaredIv ?: sequenceIv(mediaSeq + idx)
                             decryptAes128(raw, aesKey, iv)

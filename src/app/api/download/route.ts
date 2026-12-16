@@ -50,9 +50,9 @@ function parseAttrs(line: string): Record<string, string> {
   return out;
 }
 
-async function fetchText(url: string): Promise<string> {
+async function fetchText(url: string, referer?: string): Promise<string> {
   const res = await fetch(url, {
-    headers: { 'user-agent': UA, referer: new URL(url).origin + '/' },
+    headers: { 'user-agent': UA, referer: referer || new URL(url).origin + '/' },
     signal: AbortSignal.timeout(SEGMENT_TIMEOUT_MS),
     cache: 'no-store',
   });
@@ -61,7 +61,7 @@ async function fetchText(url: string): Promise<string> {
 }
 
 /** 主清单时挑选带宽最高的变体 */
-async function resolveMediaPlaylist(url: string, text: string): Promise<{ url: string; text: string }> {
+async function resolveMediaPlaylist(url: string, text: string, referer?: string): Promise<{ url: string; text: string }> {
   if (!text.includes('#EXT-X-STREAM-INF')) return { url, text };
   const lines = text.split(/\r?\n/);
   let best: { bandwidth: number; uri: string } | null = null;
@@ -75,7 +75,7 @@ async function resolveMediaPlaylist(url: string, text: string): Promise<{ url: s
   }
   if (!best) throw new Error('清单中没有可用清晰度');
   const variantUrl = resolveUri(url, best.uri);
-  return { url: variantUrl, text: await fetchText(variantUrl) };
+  return { url: variantUrl, text: await fetchText(variantUrl, referer) };
 }
 
 function parseMediaPlaylist(baseUrl: string, text: string): { segments: Segment[]; fmp4: boolean } {
@@ -133,12 +133,12 @@ function parseMediaPlaylist(baseUrl: string, text: string): { segments: Segment[
   return { segments, fmp4 };
 }
 
-async function fetchBuffer(url: string, range?: { length: number; offset: number }, attempt = 0): Promise<Buffer> {
+async function fetchBuffer(url: string, range?: { length: number; offset: number }, attempt = 0, referer?: string): Promise<Buffer> {
   try {
     const res = await fetch(url, {
       headers: {
         'user-agent': UA,
-        referer: new URL(url).origin + '/',
+        referer: referer || new URL(url).origin + '/',
         ...(range ? { range: `bytes=${range.offset}-${range.offset + range.length - 1}` } : {}),
       },
       signal: AbortSignal.timeout(SEGMENT_TIMEOUT_MS),
@@ -149,7 +149,7 @@ async function fetchBuffer(url: string, range?: { length: number; offset: number
   } catch (err) {
     if (attempt < 2) {
       await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
-      return fetchBuffer(url, range, attempt + 1);
+      return fetchBuffer(url, range, attempt + 1, referer);
     }
     throw err;
   }
@@ -157,10 +157,10 @@ async function fetchBuffer(url: string, range?: { length: number; offset: number
 
 const keyCache = new Map<string, Buffer>();
 
-async function getKey(uri: string): Promise<Buffer> {
+async function getKey(uri: string, referer?: string): Promise<Buffer> {
   const hit = keyCache.get(uri);
   if (hit) return hit;
-  const buf = await fetchBuffer(uri);
+  const buf = await fetchBuffer(uri, undefined, 0, referer);
   keyCache.set(uri, buf);
   return buf;
 }
@@ -181,15 +181,15 @@ function decrypt(buf: Buffer, key: Buffer, iv?: Buffer, seq = 0): Buffer {
 
 const SEGMENT_CONCURRENCY = 4;
 
-async function* produceSegments(segments: Segment[]): AsyncGenerator<Buffer> {
-  if (segments[0]?.map) yield await fetchBuffer(segments[0].map);
+async function* produceSegments(segments: Segment[], referer?: string): AsyncGenerator<Buffer> {
+  if (segments[0]?.map) yield await fetchBuffer(segments[0].map, undefined, 0, referer);
 
   // 预取：维持 4 个分片在途、按顺序吐给响应流。
   // 纯串行时每片一个 RTT，长剧集下载看起来像卡住；并发后吞吐取决于带宽。
   const fetchOne = async (seg: Segment): Promise<Buffer> => {
-    let buf = await fetchBuffer(seg.uri, seg.range);
+    let buf = await fetchBuffer(seg.uri, seg.range, 0, referer);
     if (seg.key) {
-      const keyBuf = await getKey(seg.key.uri);
+      const keyBuf = await getKey(seg.key.uri, referer);
       buf = decrypt(buf, keyBuf, seg.key.iv, seg.seq);
     }
     return buf;
@@ -238,7 +238,9 @@ export async function GET(req: Request) {
 
   const params = new URL(req.url).searchParams;
   let target = params.get('url') || '';
+  let mediaReferer: string | undefined;
   // HH 影视选集是 /api/hh-play?id=&nid= 占位地址，下载前在服务端换成带签名的真实 m3u8
+  // 其 CDN 校验 Referer 必须是 https://m.hhduc.com/，否则 m3u8 与分片都会 403
   if (target.startsWith('/api/hh-play')) {
     const hop = new URL(target, 'http://localhost');
     const id = hop.searchParams.get('id') || '';
@@ -248,6 +250,7 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'HH 影视暂无可下载线路' }, { status: 502 });
     }
     target = resolved;
+    mediaReferer = 'https://m.hhduc.com/';
   }
   if (!target || !isValidProxyUrl(target)) {
     return NextResponse.json({ error: '无效的下载地址' }, { status: 400 });
@@ -260,7 +263,7 @@ export async function GET(req: Request) {
 
   try {
     const head = await fetch(target, {
-      headers: { 'user-agent': UA, referer: new URL(target).origin + '/' },
+      headers: { 'user-agent': UA, referer: mediaReferer || new URL(target).origin + '/' },
       signal: AbortSignal.timeout(SEGMENT_TIMEOUT_MS),
       cache: 'no-store',
     });
@@ -297,13 +300,13 @@ export async function GET(req: Request) {
     }
 
     const master = await head.text();
-    const media = await resolveMediaPlaylist(target, master);
+    const media = await resolveMediaPlaylist(target, master, mediaReferer);
     const { segments, fmp4 } = parseMediaPlaylist(media.url, media.text);
     if (!segments.length) {
       return NextResponse.json({ error: '清单中没有可下载分片' }, { status: 502 });
     }
     const ext = fmp4 ? 'mp4' : 'ts';
-    const stream = Readable.toWeb(Readable.from(produceSegments(segments))) as ReadableStream<Uint8Array>;
+    const stream = Readable.toWeb(Readable.from(produceSegments(segments, mediaReferer))) as ReadableStream<Uint8Array>;
     return new Response(stream, {
       headers: {
         'content-type': fmp4 ? 'video/mp4' : 'video/mp2t',
