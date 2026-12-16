@@ -39,6 +39,7 @@ import com.yingxiaoji.app.data.model.SearchResultItem
 import com.yingxiaoji.app.data.model.SuggestItem
 import com.yingxiaoji.app.data.model.VideoInfo
 import com.yingxiaoji.app.data.network.ApiClient
+import com.yingxiaoji.app.data.network.PinyinSearch
 import com.yingxiaoji.app.data.store.AppStore
 import com.yingxiaoji.app.ui.components.AggregatedVideoCard
 import com.yingxiaoji.app.ui.components.tvFocusHighlight
@@ -146,14 +147,28 @@ fun SearchScreen(
         searchTimedOut = false
         searching = true
         searchJob = scope.launch {
+            // 拼音首字母/拼音查询（如 xyj）→ 先转出中文片名候选，原词 + 候选一起搜
+            val terms = mutableListOf(kw)
+            if (PinyinSearch.isPinyinQuery(kw)) {
+                runCatching { PinyinSearch.candidates(kw) }.getOrDefault(emptyList())
+                    .forEach { c -> if (c.isNotBlank() && c != kw && terms.none { it == c }) terms.add(c) }
+            }
             // 给整次搜索一个总上限：快到时间的源先出结果，慢源不再无限拖住转圈。
             val done = try {
                 withTimeoutOrNull(8_000L) {
-                    api.searchStream(kw, activeSources, settings.yellowFilter) { outcome ->
-                        if (generation == searchGeneration) {
-                            settledCount++
-                            if (outcome.list.isNotEmpty()) {
-                                results = results + outcome.list
+                    val seen = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+                    coroutineScope {
+                        terms.forEach { term ->
+                            launch {
+                                api.searchStream(term, activeSources, settings.yellowFilter) { outcome ->
+                                    if (generation == searchGeneration) {
+                                        settledCount++
+                                        val fresh = outcome.list.filter { seen.add(it.sourceKey + "|" + it.vodId) }
+                                        if (fresh.isNotEmpty()) {
+                                            results = results + fresh
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -164,6 +179,11 @@ fun SearchScreen(
                 null
             }
             if (generation == searchGeneration) {
+                // 本地模糊匹配：保留片名 包含 / 拼音首字母 / 全拼 / 隔字 命中的结果
+                if (results.isNotEmpty()) {
+                    val matched = results.filter { item -> terms.any { PinyinSearch.matches(it, item.name) } }
+                    if (matched.isNotEmpty()) results = matched
+                }
                 searchTimedOut = done == null
                 searching = false
             }
@@ -221,7 +241,13 @@ fun SearchScreen(
             return@LaunchedEffect
         }
         delay(180)
-        suggestions = runCatching { api.fetchSuggest(kw) }.getOrDefault(emptyList())
+        var sug = runCatching { api.fetchSuggest(kw) }.getOrDefault(emptyList())
+        if (sug.isEmpty() && PinyinSearch.isPinyinQuery(kw)) {
+            // 拼音首字母/拼音：用百度联想转出中文片名候选作为联想词
+            val py = runCatching { PinyinSearch.candidates(kw) }.getOrDefault(emptyList())
+            if (py.isNotEmpty()) sug = py.map { SuggestItem(title = it) }
+        }
+        suggestions = sug
     }
 
     val groups = remember(results) { aggregateSearchResults(results) }
@@ -374,7 +400,7 @@ fun SearchScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val statusText = when {
-                        searching -> "“$submittedQuery”（$settledCount/${activeSources.size} 源…）"
+                        searching -> "“$submittedQuery”（${settledCount.coerceAtMost(activeSources.size)}/${activeSources.size} 源…）"
                         searchTimedOut -> "“$submittedQuery”（${groups.size} 部 · 部分源超时）"
                         else -> "“$submittedQuery”（${groups.size} 部）"
                     }

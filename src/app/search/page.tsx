@@ -124,19 +124,52 @@ function SearchPageContent() {
 
   const searchQuery = useQuery({
     queryKey: ['search', urlQuery, querySourceSignature, yellowFilter],
-    queryFn: ({ signal }) => {
+    queryFn: async ({ signal }) => {
       setStreamedOutcomes([]);
       const sources = querySources.filter(
         (s) => !isSourceDisabled({ sourceHealth: useAppStore.getState().sourceHealth }, s.key)
       );
       if (sources.length === 0) return { list: [], failures: [] };
-      return api.search(urlQuery.slice(0, 100), sources, yellowFilter, {
-        signal,
-        onSource: (outcome) => {
-          setStreamedOutcomes((prev) => [...prev, outcome]);
-          useAppStore.getState().recordSourceHealth([outcome]);
-        },
-      });
+      const kw = urlQuery.trim().slice(0, 100);
+      // 拼音首字母/拼音（如 xyj）：转出中文片名候选，原词 + 候选一起搜（TV 遥控器输入友好）
+      const terms: string[] = [kw];
+      if (/^[a-z0-9]{2,30}$/i.test(kw) && /[a-z]/i.test(kw)) {
+        try {
+          const sug = await api.suggest(kw, signal);
+          for (const item of sug.suggestions || []) {
+            const t = (item.title || '').trim();
+            if (t && t !== kw && !terms.includes(t)) terms.push(t);
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      const seen = new Set<string>();
+      const merged: SearchResultItem[] = [];
+      const failures: { sourceKey: string; error: string; timedOut?: boolean }[] = [];
+      const results = await Promise.all(
+        terms.map((term) =>
+          api
+            .search(term, sources, yellowFilter, {
+              signal,
+              onSource: (outcome) => {
+                setStreamedOutcomes((prev) => [...prev, outcome]);
+                useAppStore.getState().recordSourceHealth([outcome]);
+              },
+            })
+            .catch(() => ({ list: [] as SearchResultItem[], failures: [] as { sourceKey: string; error: string; timedOut?: boolean }[] }))
+        )
+      );
+      for (const r of results) {
+        for (const item of r.list) {
+          const key = `${item.sourceKey}|${item.vodId}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(item);
+        }
+        if (r.failures) failures.push(...r.failures);
+      }
+      return { list: merged, failures };
     },
     enabled: Boolean(urlQuery) && querySources.length > 0,
     staleTime: 300_000,

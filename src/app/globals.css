@@ -174,7 +174,8 @@ body {
     }
   }
   .app-page-enter {
-    animation: app-page-in 0.22s ease-out;
+    /* 鸿蒙壳/WebView 里切底部 Tab 重挂载 template 会触发淡入上移，表现为闪动；关闭转场动画 */
+    animation: none;
   }
   @media (prefers-reduced-motion: reduce) {
     .app-page-enter {

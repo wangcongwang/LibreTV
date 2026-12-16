@@ -50,6 +50,7 @@ import com.yingxiaoji.app.data.model.SearchResultItem
 import com.yingxiaoji.app.data.model.VideoDetail
 import com.yingxiaoji.app.data.model.VideoInfo
 import com.yingxiaoji.app.data.network.ApiClient
+import com.yingxiaoji.app.data.network.PinyinSearch
 import com.yingxiaoji.app.data.store.AppStore
 import com.yingxiaoji.app.ui.components.GradientPillButton
 import com.yingxiaoji.app.ui.components.SmartImage
@@ -89,7 +90,8 @@ fun TvDetailScreen(
         runCatching {
             api.searchStream(title, active, store.settings.value.yellowFilter) { outcome ->
                 val hit = outcome.list.firstOrNull {
-                    it.name.contains(title, ignoreCase = true) || title.contains(it.name, ignoreCase = true)
+                    it.name.contains(title, ignoreCase = true) || title.contains(it.name, ignoreCase = true) ||
+                        PinyinSearch.matches(title, it.name)
                 }
                 if (hit != null && found.none { it.sourceKey == hit.sourceKey && it.vodId == hit.vodId }) {
                     found.add(hit)
