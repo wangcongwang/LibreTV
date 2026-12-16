@@ -1,5 +1,7 @@
 package com.yingxiaoji.app.ui.screens
 
+import com.yingxiaoji.app.TvSupport
+
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -239,7 +241,8 @@ fun WatchScreen(
 
     // 短剧强制竖屏播放，全屏也不横过来
     LaunchedEffect(forcePortrait) {
-        if (forcePortrait) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // TV 版固定横屏，不因短剧强制竖屏
+        if (forcePortrait && !TvSupport.isTvFlavor) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
     // Fetch detail if episodes weren't passed
@@ -556,13 +559,15 @@ fun WatchScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            if (!TvSupport.isTvFlavor) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             player.release()
         }
     }
 
     fun setPlayerOrientation(landscape: Boolean) {
         isLandscape = landscape
+        // TV 版本来就是横屏，不再切换方向
+        if (TvSupport.isTvFlavor) return
         activity?.requestedOrientation = if (landscape) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         } else {

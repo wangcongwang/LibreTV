@@ -28,6 +28,19 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // phone = 手机版；tv = 安卓电视版（固定横屏、Leanback 启动图标、弱化音乐/下载）
+    flavorDimensions += "device"
+    productFlavors {
+        create("phone") {
+            dimension = "device"
+        }
+        create("tv") {
+            dimension = "device"
+            applicationIdSuffix = ".tv"
+            versionNameSuffix = "-tv"
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (keystorePropertiesFile.exists()) {
@@ -50,6 +63,12 @@ android {
                 "proguard-rules.pro"
             )
         }
+    }
+
+    lint {
+        // 离线环境无 lint 依赖，打包不再跑 release lint 阻断
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     compileOptions {

@@ -44,13 +44,13 @@ class YingxiaojiApp : Application(), ImageLoaderFactory {
             override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {
                 startedActivityCount++
-                notchIslandManager.onForegroundChanged(false)
+                if (!TvSupport.isTvFlavor) notchIslandManager.onForegroundChanged(false)
             }
             override fun onActivityResumed(activity: Activity) {}
             override fun onActivityPaused(activity: Activity) {}
             override fun onActivityStopped(activity: Activity) {
                 startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
-                if (startedActivityCount == 0 && !activity.isChangingConfigurations) {
+                if (startedActivityCount == 0 && !activity.isChangingConfigurations && !TvSupport.isTvFlavor) {
                     notchIslandManager.onForegroundChanged(true)
                 }
             }

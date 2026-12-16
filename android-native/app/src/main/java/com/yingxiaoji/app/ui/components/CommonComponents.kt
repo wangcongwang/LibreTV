@@ -1130,6 +1130,7 @@ fun YingxiaojiBottomBar(
     api: ApiClient,
     onNavigate: (String) -> Unit,
     onMusicDoubleTap: () -> Unit = {},
+    tvMode: Boolean = false,
     musicBarMinimized: Boolean = false,
     onMusicClick: (() -> Unit)? = null
 ) {
@@ -1183,9 +1184,11 @@ fun YingxiaojiBottomBar(
                     BottomTabItem("短剧", "drama", currentRoute == "drama", Modifier.weight(1f)) {
                         onNavigate("drama")
                     }
-                    Spacer(Modifier.weight(1f))
-                    BottomTabItem("下载", "download", currentRoute == "downloads", Modifier.weight(1f)) {
-                        onNavigate("downloads")
+                    if (!tvMode) {
+                        Spacer(Modifier.weight(1f))
+                        BottomTabItem("下载", "download", currentRoute == "downloads", Modifier.weight(1f)) {
+                            onNavigate("downloads")
+                        }
                     }
                     BottomTabItem("我的", "mine", currentRoute == "mine", Modifier.weight(1f)) {
                         onNavigate("mine")
@@ -1203,7 +1206,8 @@ fun YingxiaojiBottomBar(
         }
 
         // 中央听歌按钮：未播放时为白底外圈+蓝紫粉渐变圆球+白色耳机图标，播放中切换为旋转专辑封面与霓虹外环
-        CenterMusicOrb(
+        // TV 版弱化音乐模块，不显示中央听歌球
+        if (!tvMode) CenterMusicOrb(
             playing = isMusicPlaying,
             current = musicState.current,
             api = api,

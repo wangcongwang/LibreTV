@@ -78,8 +78,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // App 主界面固定竖屏，避免手机旋转后页面被拉成横屏。
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // 手机版固定竖屏，避免手机旋转后页面被拉成横屏；TV 版固定横屏铺满电视。
+        requestedOrientation = if (TvSupport.isTvFlavor) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
         if (intent?.getBooleanExtra(com.yingxiaoji.app.player.NotchIslandManager.EXTRA_OPEN_MUSIC_PLAYER, false) == true) {
             openMusicSignal.intValue++
         }
@@ -448,6 +452,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                 },
                                 onMusicDoubleTap = { showMyPlaylists = true },
+                                tvMode = TvSupport.isTvFlavor,
                                 musicBarMinimized = musicBarMinimized,
                                 onMusicClick = {
                                     if (currentRoute == "music") {
@@ -511,7 +516,7 @@ class MainActivity : ComponentActivity() {
                         showBottomBar -> 86.dp
                         else -> 24.dp
                     }
-                    if (currentRoute != "music" &&
+                    if (!TvSupport.isTvFlavor && currentRoute != "music" &&
                         musicState.current != null && !musicState.playerExpanded &&
                         !floatingMusicBubbleHidden
                     ) {
@@ -551,7 +556,7 @@ class MainActivity : ComponentActivity() {
 
                     // 全屏音乐播放器遮罩：返回时立即移除整棵播放器视图。
                     // 不做淡出，避免部分机型把正在淡出的封面/歌词层留在上一层页面上形成残影。
-                    if (musicState.playerExpanded && musicState.current != null) {
+                    if (!TvSupport.isTvFlavor && musicState.playerExpanded && musicState.current != null) {
                         MusicPlayerOverlay(
                             api = app.api,
                             store = app.store,
