@@ -889,8 +889,15 @@ export function PlayerShell({
       // 而不是直接钉死错误遮罩——重建后视频轨重新 append，黑屏有声即可解除
       if (!playbackStartedRef.current && !videoErrorRetryUsedRef.current) {
         videoErrorRetryUsedRef.current = true;
+        const cur = currentMediaUrlRef.current;
+        // Safari 原生 HLS 管线直连报错（缺 CORS / 防盗链）时不会走 hls.js 的代理回退，这里补一次同源代理重试
+        if (supportsNativeHls(art.video) && !cur.startsWith('/api/proxy')) {
+          showHint('直连失败，改用代理重试...');
+          setupHls(art.video, `/api/proxy?url=${encodeURIComponent(cur)}`, false);
+          return;
+        }
         showHint('播放异常，正在重试...');
-        setupHls(art.video, currentMediaUrlRef.current, true);
+        setupHls(art.video, cur, true);
         return;
       }
       setError('视频播放失败，请尝试其他视频源');

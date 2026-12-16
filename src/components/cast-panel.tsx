@@ -26,6 +26,7 @@ interface CastDevice {
 interface SystemCastVideo extends HTMLVideoElement {
   webkitShowPlaybackTargetPicker?: () => void;
   webkitCurrentPlaybackTargetIsWireless?: boolean;
+  webkitEnterFullscreen?: () => void;
 }
 
 function isAppleDevice(): boolean {
@@ -122,6 +123,7 @@ export function CastPanel({
   const getVideoRef = useRef(getVideo);
   getVideoRef.current = getVideo;
   // 系统投屏能力：AirPlay（iPhone/iPad/Mac Safari）与 Remote Playback（Chrome/Edge Cast）
+  const [airplaySupported, setAirplaySupported] = useState(false);
   const [airplayAvailable, setAirplayAvailable] = useState(false);
   const [remoteCastAvailable, setRemoteCastAvailable] = useState(false);
   const [systemCasting, setSystemCasting] = useState(false);
@@ -147,18 +149,22 @@ export function CastPanel({
       // 关键：Safari 只有允许 AirPlay 后才能弹系统设备列表
       try { v.setAttribute('x-webkit-airplay', 'allow'); } catch { /* ignore */ }
       try { v.setAttribute('playsinline', 'true'); } catch { /* ignore */ }
+      try { v.setAttribute('webkit-playsinline', 'true'); } catch { /* ignore */ }
       try { v.disableRemotePlayback = false; } catch { /* ignore */ }
 
       const canAirPlay = typeof v.webkitShowPlaybackTargetPicker === 'function';
+      // 以 API 是否存在判断是否支持 AirPlay；availability 事件只作提示（iOS Safari 对页面加载后
+      // 动态插入的 <video> 可能直接派发 not-available，WebKit 已知问题，不能让按钮因此消失）
+      const supported = canAirPlay || (typeof window !== 'undefined' && 'WebKitPlaybackTargetAvailabilityEvent' in window);
+      setAirplaySupported(supported);
       const remote = v.remote;
       const canRemote = !!remote && typeof remote.prompt === 'function' && v.disableRemotePlayback === false;
-      setAirplayAvailable(canAirPlay);
       setRemoteCastAvailable(canRemote);
       setSystemCasting(Boolean(v.webkitCurrentPlaybackTargetIsWireless) || remote?.state === 'connected');
 
       const onAvailability = (e: Event) => {
         const av = (e as Event & { availability?: string }).availability;
-        setAirplayAvailable(av !== 'not-available' && canAirPlay);
+        setAirplayAvailable(av === 'available');
       };
       const onWireless = () => {
         setSystemCasting(Boolean(v.webkitCurrentPlaybackTargetIsWireless) || remote?.state === 'connected');
@@ -183,6 +189,31 @@ export function CastPanel({
     };
   }, [open]);
 
+  /** 用系统原生播放器打开：iPhone 系统全屏播放器自带「隔空播放」按钮，作为兜底通道 */
+  const openNativePlayer = () => {
+    setError('');
+    setMessage('');
+    const raw = getVideoRef.current?.();
+    if (!raw) { setError('播放器还没准备好，请稍后再试'); return; }
+    const v = raw as SystemCastVideo;
+    try { v.setAttribute('x-webkit-airplay', 'allow'); } catch { /* ignore */ }
+    try { v.setAttribute('webkit-playsinline', 'true'); } catch { /* ignore */ }
+    if (typeof v.webkitEnterFullscreen === 'function') {
+      try {
+        v.webkitEnterFullscreen();
+        setMessage('已打开系统播放器，点右上角「隔空播放」图标选择电视');
+        return;
+      } catch { /* fallthrough */ }
+    }
+    if (typeof v.requestFullscreen === 'function') {
+      void v.requestFullscreen()
+        .then(() => setMessage('已进入全屏，请在系统播放控件里选择隔空播放'))
+        .catch(() => setError('打开系统播放器失败，请用 Safari 打开本页再投屏'));
+      return;
+    }
+    setError('当前浏览器不支持 AirPlay，请用 iPhone/iPad 上的 Safari 打开本页再投屏');
+  };
+
   /** AirPlay：iPhone / iPad / Mac Safari 系统设备列表（Apple TV、支持 AirPlay 的电视/盒子） */
   const startAirPlay = () => {
     setError('');
@@ -191,16 +222,23 @@ export function CastPanel({
     if (!raw) { setError('播放器还没准备好，请稍后再试'); return; }
     const v = raw as SystemCastVideo;
     try { v.setAttribute('x-webkit-airplay', 'allow'); } catch { /* ignore */ }
+    try { v.setAttribute('webkit-playsinline', 'true'); } catch { /* ignore */ }
     try { v.disableRemotePlayback = false; } catch { /* ignore */ }
     if (typeof v.webkitShowPlaybackTargetPicker !== 'function') {
-      setError('当前浏览器不支持 AirPlay 设备选择，请使用 iPhone/iPad/Mac 上的 Safari 打开本页');
+      // 微信 / Chrome 等非 Safari 内核没有该 API：用系统全屏播放器兜底
+      openNativePlayer();
       return;
+    }
+    // iOS 26 已知问题：video 处于静音状态时调用 AirPlay 选择器会静默失败，先把静音取消
+    try { if (v.muted) v.muted = false; } catch { /* ignore */ }
+    if (v.paused) {
+      try { void v.play().catch(() => {}); } catch { /* ignore */ }
     }
     try {
       v.webkitShowPlaybackTargetPicker();
       setMessage('已打开 AirPlay 设备列表，选择电视 / Apple TV 即可');
     } catch {
-      setError('打开 AirPlay 设备列表失败，请确认与电视在同一 Wi-Fi');
+      openNativePlayer();
     }
   };
 
@@ -517,7 +555,7 @@ export function CastPanel({
         {error && <p className="mb-3 text-xs text-danger">{error}</p>}
 
         {/* 系统投屏：苹果设备 AirPlay / Chrome Cast（不依赖服务器局域网扫描） */}
-        {(appleDevice || airplayAvailable || remoteCastAvailable || systemCasting) && (
+        {(appleDevice || airplaySupported || remoteCastAvailable || systemCasting) && (
           <div className="mb-3 rounded-xl border border-line bg-chip/60 p-3">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[12px] font-semibold text-content">
@@ -526,20 +564,36 @@ export function CastPanel({
               {systemCasting && <span className="text-[10.5px] font-medium text-success">投屏中</span>}
             </div>
             <div className="flex flex-col gap-1.5">
-              {airplayAvailable ? (
-                <button
-                  type="button"
-                  onClick={startAirPlay}
-                  className="w-full rounded-[10px] bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-3 py-2.5 text-[12.5px] font-semibold text-white active:scale-[0.98]"
-                >
-                  AirPlay 选择设备（Apple TV / 支持 AirPlay 的电视）
-                </button>
+              {airplaySupported ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={startAirPlay}
+                    className="w-full rounded-[10px] bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-3 py-2.5 text-[12.5px] font-semibold text-white active:scale-[0.98]"
+                  >
+                    AirPlay 选择设备（Apple TV / 支持 AirPlay 的电视）
+                  </button>
+                  {!airplayAvailable && !systemCasting && (
+                    <p className="text-[10.5px] leading-relaxed text-faint">
+                      没搜到电视时：确认电视已开启「隔空播放 / AirPlay」且与手机在同一 Wi-Fi；也可以点下方「用系统播放器打开」，在系统播放控件里点隔空播放图标。
+                    </p>
+                  )}
+                </>
               ) : appleDevice ? (
                 <p className="rounded-[10px] border border-dashed border-line px-2.5 py-2 text-[11px] text-muted">
-                  当前浏览器未提供 AirPlay 设备选择，请用 Safari 打开本页并保持与电视在同一 Wi-Fi；
-                  或在电视端打开 AirPlay 接收（部分电视需在设置里开启「AirPlay / 隔空播放」）。
+                  当前浏览器（如 iPhone 微信 / Chrome）未提供 AirPlay 设备选择，请用 Safari 打开本页；
+                  或点下方「用系统播放器打开」后在系统播放器里选择隔空播放。
                 </p>
               ) : null}
+              {appleDevice && (
+                <button
+                  type="button"
+                  onClick={openNativePlayer}
+                  className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[12px] font-medium text-content active:scale-[0.98]"
+                >
+                  用系统播放器打开（可选 AirPlay）
+                </button>
+              )}
               {remoteCastAvailable && (
                 <button
                   type="button"
