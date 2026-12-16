@@ -668,6 +668,8 @@ fun WatchScreen(
     }
     var isBookmarked by remember { mutableStateOf(false) }
     var hideControlsTick by remember { mutableIntStateOf(0) }
+    // 快进/快退等临时反馈唤出的控制栏：很快自动隐藏，恢复干净画面
+    var controlsBrief by remember { mutableStateOf(false) }
 
     var stallCount by remember { mutableIntStateOf(0) }
     var stallWindowStart by remember { mutableLongStateOf(0L) }
@@ -718,10 +720,16 @@ fun WatchScreen(
         }
     }
 
-    LaunchedEffect(playerControlsVisible, isPlayerPlaying, hideControlsTick) {
+    LaunchedEffect(playerControlsVisible, isPlayerPlaying, hideControlsTick, controlsBrief) {
         if (playerControlsVisible && isPlayerPlaying && !forcePortrait) {
-            delay(if (TvSupport.isTvFlavor) 8_000L else 3600L)
+            val delayMs = if (controlsBrief) {
+                if (TvSupport.isTvFlavor) 1_200L else 1_400L
+            } else {
+                if (TvSupport.isTvFlavor) 8_000L else 3600L
+            }
+            delay(delayMs)
             playerControlsVisible = false
+            controlsBrief = false
         }
     }
 
@@ -746,8 +754,10 @@ fun WatchScreen(
         if (player.isPlaying) {
             player.pause()
             playerControlsVisible = true
+            controlsBrief = false
         } else {
             player.play()
+            controlsBrief = false
             hideControlsTick++
         }
     }
@@ -1459,7 +1469,10 @@ fun WatchScreen(
                 isCastActive = activeCast != null,
                 onToggleControls = {
                     playerControlsVisible = !playerControlsVisible
-                    if (playerControlsVisible) hideControlsTick++
+                    if (playerControlsVisible) {
+                        controlsBrief = false
+                        hideControlsTick++
+                    }
                 },
                 onTogglePlayPause = { togglePlayPause() },
                 onSeekToMs = { target ->
@@ -1475,13 +1488,13 @@ fun WatchScreen(
                 // TV：选集/换源在上一页（TvDetailScreen）完成，播放器不再放这两个按钮
                 onOpenEpisodes = if (TvSupport.isTvFlavor) null else ({ episodeSheetOpen = true }),
                 onOpenSwitchSource = if (TvSupport.isTvFlavor) null else ({ switchOpen = true }),
-                onShowControls = { playerControlsVisible = true; hideControlsTick++ },
+                onShowControls = { playerControlsVisible = true; controlsBrief = false; hideControlsTick++ },
+                onShowControlsBrief = { playerControlsVisible = true; controlsBrief = true; hideControlsTick++ },
                 onSeekBy = { delta ->
                     val dur = player.duration
                     val target = (player.currentPosition + delta).coerceIn(0L, if (dur > 0L) dur else Long.MAX_VALUE)
                     player.seekTo(target)
                     playerPosMs = target
-                    hideControlsTick++
                 },
                 keysEnabled = !episodeSheetOpen && !switchOpen && !castOpen,
                 onPrevEpisode = if (episodes.size > 1) ({ if (currentIndex > 0) currentIndex-- }) else null,
@@ -2033,6 +2046,7 @@ private fun SleekVideoPlayer(
     canNextEpisode: Boolean = false,
     onSelectSpeed: (Float) -> Unit = {},
     onShowControls: () -> Unit = {},
+    onShowControlsBrief: (() -> Unit)? = null,
     keysEnabled: Boolean = true,
     onSeekBy: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
@@ -2069,6 +2083,7 @@ private fun SleekVideoPlayer(
     var tvControlsFocused by remember { mutableStateOf(false) }
     var tvFocusTick by remember { mutableIntStateOf(0) }
     val showControlsState = rememberUpdatedState(onShowControls)
+    val showBriefState = rememberUpdatedState(onShowControlsBrief ?: onShowControls)
     val togglePlayState = rememberUpdatedState(onTogglePlayPause)
     val isPlayingState = rememberUpdatedState(isPlaying)
     val uiShownState = rememberUpdatedState(uiShown)
@@ -2081,14 +2096,14 @@ private fun SleekVideoPlayer(
         if (repeatCount == 0) {
             lastHoldSeekAt = android.os.SystemClock.elapsedRealtime()
             seekByState.value(deltaMs)
-            showControlsState.value()
+            showBriefState.value()
             return true
         }
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastHoldSeekAt >= 160L) {
             lastHoldSeekAt = now
             seekByState.value(deltaMs)
-            showControlsState.value()
+            showBriefState.value()
         }
         return true
     }
