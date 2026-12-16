@@ -10,9 +10,10 @@ import type { Playlist, Track } from './types';
 export function coverSrc(track?: Track | null): string {
   if (!track) return '';
   if (track.cover) return track.cover;
-  if (track.picId) return `/api/cover?id=${encodeURIComponent(track.picId)}&source=${encodeURIComponent(track.source || 'netease')}`;
   if (!track.name) return '';
-  const q = new URLSearchParams({ name: track.name });
+  // picId 与歌名/歌手一起带上：GD 音乐台挂掉时服务端还能按名称走网易云/Apple 兜底出图
+  const q = new URLSearchParams({ source: track.source || 'netease', name: track.name });
+  if (track.picId) q.set('id', track.picId);
   if (track.artist) q.set('artist', track.artist);
   return `/api/cover?${q.toString()}`;
 }

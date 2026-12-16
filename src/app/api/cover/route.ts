@@ -138,11 +138,70 @@ async function neteaseSongPic(songId: string): Promise<string> {
   }
 }
 
+const NE_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+
+/**
+ * 网易云公开搜索兜底：GD 音乐台整站不可用时（503 等），按「歌名 + 歌手」搜一首最匹配的，
+ * 再查歌曲详情拿专辑原图。曲库里的 picId 封面（/api/cover?id=…）因此也能出图，不再全部退成占位图。
+ */
+async function neteaseSearchPicUrl(name: string, artist: string): Promise<string> {
+  const nm = name.trim();
+  if (!nm) return '';
+  const clean = (v: string) => v.replace(/\s+/g, '').toLowerCase();
+  const queries = [`${nm} ${artist}`.trim(), nm].filter((q, i, arr) => q && arr.indexOf(q) === i);
+  for (const q of queries) {
+    try {
+      const url = new URL('https://music.163.com/api/search/get');
+      url.searchParams.set('s', q);
+      url.searchParams.set('type', '1');
+      url.searchParams.set('limit', '10');
+      url.searchParams.set('offset', '0');
+      const res = await fetch(url.toString(), {
+        headers: { 'user-agent': NE_UA, referer: 'https://music.163.com/', accept: 'application/json' },
+        signal: AbortSignal.timeout(6_000),
+        cache: 'no-store',
+      });
+      if (!res.ok) continue;
+      const data = (await res.json()) as {
+        result?: { songs?: { id?: number; name?: string; artists?: { name?: string }[] }[] };
+      };
+      const songs = (data.result?.songs || []).filter((s) => s?.id && s?.name);
+      if (!songs.length) continue;
+      const scored = songs
+        .map((song, index) => {
+          const title = clean(String(song.name || ''));
+          const singers = clean((song.artists || []).map((a) => a.name || '').join(' '));
+          let score = 0;
+          if (title === clean(nm)) score += 3;
+          else if (title.includes(clean(nm)) || clean(nm).includes(title)) score += 1;
+          if (artist && singers.includes(clean(artist))) score += 3;
+          if (/cover|原唱|翻唱|翻自|伴奏|钢琴|dj|remix|片段/i.test(`${title}${singers}`)) score -= 2;
+          return { song, index, score };
+        })
+        .sort((a, b) => b.score - a.score || a.index - b.index);
+      const pic = await neteaseSongPic(String(scored[0].song.id));
+      if (pic) return pic;
+    } catch {
+      /* 换下一个关键词 */
+    }
+  }
+  return '';
+}
+
+/** 302 到外链图片地址；本站占位图用相对 Location，避免生产环境拼出 http://localhost 的跳转地址 */
 function redirectTo(url: string) {
-  return NextResponse.redirect(url.startsWith('http') ? url : new URL(url, 'http://localhost').toString(), {
+  if (!/^https?:\/\//i.test(url)) {
+    return new NextResponse(null, { status: 302, headers: { location: url, 'cache-control': 'no-store' } });
+  }
+  return NextResponse.redirect(url, {
     status: 302,
     headers: { 'cache-control': 'public, max-age=604800, stale-while-revalidate=86400' },
   });
+}
+
+function fallbackRedirect() {
+  return redirectTo(FALLBACK);
 }
 
 export async function GET(req: Request) {
@@ -153,31 +212,41 @@ export async function GET(req: Request) {
   const artist = (params.get('artist') || '').trim();
   const key = sid ? `sid:${sid}` : id ? `id:${id}` : name ? `q:${name}:${artist}` : '';
 
-  if (!key) return NextResponse.redirect(new URL(FALLBACK, req.url), 302);
+  if (!key) return fallbackRedirect();
 
   const hit = read(key);
   if (hit) return redirectTo(hit);
 
   try {
     if (sid) {
-      const url = await neteaseSongPic(sid);
-      const final = url || (await itunesArt(name, artist)) || FALLBACK;
-      write(key, final);
-      return redirectTo(final);
+      let url = await neteaseSongPic(sid);
+      if (!url) url = await neteaseSearchPicUrl(name, artist);
+      if (!url) url = await itunesArt(name, artist);
+      if (!url) return fallbackRedirect();
+      write(key, url);
+      return redirectTo(url);
     }
     let picId = id;
     if (!picId) picId = await searchPicId(name, artist);
-    let url = picId ? await picUrl(picId) : '';
-    // 网易云缺封面（或整站抽风）时，换 Apple 的专辑图，避免露出默认占位图
+    let url = '';
+    if (picId) {
+      try {
+        url = await picUrl(picId);
+      } catch {
+        url = '';
+      }
+    }
+    // GD 音乐台挂掉时 picId 换不到图：用网易云搜索按「歌名 + 歌手」兜底，再换 Apple 专辑图，避免全部露占位图
+    if (!url) url = await neteaseSearchPicUrl(name, artist);
     if (!url) url = await itunesArt(name, artist);
-    if (!url) return NextResponse.redirect(new URL(FALLBACK, req.url), 302);
+    if (!url) return fallbackRedirect();
     write(key, url);
     // 顺手把 picId 也写进缓存，后续同一首歌不用再搜
     if (picId && picId !== id) write(`id:${picId}`, url);
     return redirectTo(url);
   } catch {
     try {
-      const art = await itunesArt(name, artist);
+      const art = (await neteaseSearchPicUrl(name, artist)) || (await itunesArt(name, artist));
       if (art) {
         write(key, art);
         return redirectTo(art);
@@ -185,6 +254,6 @@ export async function GET(req: Request) {
     } catch {
       /* 忽略 */
     }
-    return NextResponse.redirect(new URL(FALLBACK, req.url), 302);
+    return fallbackRedirect();
   }
 }

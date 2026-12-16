@@ -205,7 +205,7 @@ async function neteaseSearch(name: string, count: number) {
         lyricId: String(song.id),
         source: 'netease' as const,
         duration: song.duration ? Math.round(song.duration / 1000) : undefined,
-        cover: `/api/cover?sid=${song.id}`,
+        cover: `/api/cover?sid=${song.id}&name=${encodeURIComponent(String(song.name ?? ''))}&artist=${encodeURIComponent((song.artists ?? []).map((a) => a.name).filter(Boolean).join(' / '))}`,
       }));
   } catch {
     return [];

@@ -72,12 +72,15 @@ export function setNowPlaying(meta: NowPlayingMeta): void {
   pushNative(true);
   if (!mediaSessionAvailable()) return;
   try {
+    if (typeof MediaMetadata === 'undefined') return;
     const art = absolutize(meta.artwork);
     const fallback192 = absolutize('/icons/icon-192.png');
     const fallback512 = absolutize('/icons/icon-512.png');
     const artwork: MediaImage[] = [];
     if (art && art !== fallback192 && art !== fallback512) {
-      artwork.push({ src: art, sizes: '512x512' });
+      // 封面用同源绝对地址（/api/cover 会 302 到图床），iOS 控制中心/锁屏按这个地址拉封面
+      artwork.push({ src: art });
+      artwork.push({ src: art, sizes: '256x256' });
     }
     if (fallback192) artwork.push({ src: fallback192, sizes: '192x192', type: 'image/png' });
     if (fallback512) artwork.push({ src: fallback512, sizes: '512x512', type: 'image/png' });

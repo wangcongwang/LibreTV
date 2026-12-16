@@ -190,7 +190,11 @@ function ensureAudio(): HTMLAudioElement | null {
   el.preload = 'auto';
   el.setAttribute('playsinline', '');
   el.setAttribute('webkit-playsinline', '');
-  el.style.display = 'none';
+  // 不用 display:none：部分 iOS Safari 版本会对彻底隐藏的 audio 不挂 Control Center「正在播放」卡片，
+  // 改用 1px 移出屏幕的方式隐藏（同样不可见，但保留系统媒体会话感知）
+  el.style.cssText = 'position:fixed;left:-9999px;bottom:0;width:1px;height:1px;opacity:0;pointer-events:none;';
+  el.setAttribute('aria-hidden', 'true');
+  el.tabIndex = -1;
   if (document.body) {
     document.body.appendChild(el);
   } else {
@@ -388,6 +392,13 @@ async function playResolved(el: HTMLAudioElement, track: Track, resolved: { trac
     return;
   }
   consecutiveErrors = 0;
+  // iOS Safari 只在真正出声播放后才把会话挂到控制中心/锁屏：播放确认后再同步一次元数据与状态
+  registerMusicMediaHandlers();
+  syncMusicMetadata(useMusicPlayer.getState().current ?? resolved.track);
+  setPlaybackState('playing');
+  if (Number.isFinite(el.duration) && el.duration > 0) {
+    setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
+  }
   useMusicPlayer.setState({ playing: true, loading: false });
 }
 
@@ -477,6 +488,9 @@ export const useMusicPlayer = create<MusicStore>()(
           recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
           playCounts: { ...state.playCounts, [key]: (state.playCounts[key] ?? 0) + 1 },
         }));
+        // 在点击事件的同步栈里先写入 Media Session 元数据：iOS Safari 对控制中心卡片的接管更可靠
+        registerMusicMediaHandlers();
+        syncMusicMetadata(track);
         void loadAndPlay(track, false);
       },
 
@@ -497,6 +511,8 @@ export const useMusicPlayer = create<MusicStore>()(
         }
         consecutiveErrors = 0;
         if (el.src && el.src !== window.location.href) {
+          registerMusicMediaHandlers();
+          syncMusicMetadata(state.current);
           void el.play().then(
             () => set({ playing: true, error: null }),
             () => set({ error: '音频加载失败，换一首试试' })
