@@ -1,5 +1,6 @@
 package com.yingxiaoji.app.ui.screens
 
+import android.view.KeyEvent
 import com.yingxiaoji.app.TvSupport
 
 import android.app.Activity
@@ -44,6 +45,11 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
@@ -212,6 +218,8 @@ fun WatchScreen(
     var isLandscape by remember { mutableStateOf(TvSupport.isTvFlavor) }
     var playerControlsVisible by remember { mutableStateOf(true) }
     var episodeSheetOpen by remember { mutableStateOf(false) }
+    // 播放器控制栏（按钮）当前是否持有焦点：为 true 时方向键/确认键交给控件导航
+    var controlsHaveFocus by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1.0f) }
     var qualityHeights by remember { mutableStateOf<List<Int>>(emptyList()) }
     var selectedQualityHeight by remember { mutableIntStateOf(0) } // 0 = 自动
@@ -1220,7 +1228,62 @@ fun WatchScreen(
     }
 
     if (isFullscreen) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .then(
+                    if (TvSupport.isTvFlavor) Modifier.onPreviewKeyEvent { ev ->
+                        if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        // 弹窗打开时键盘事件交给弹窗处理
+                        if (episodeSheetOpen || switchOpen || castOpen) return@onPreviewKeyEvent false
+                        // 焦点在播放器按钮上时，方向键/确认键交给按钮导航
+                        if (controlsHaveFocus) return@onPreviewKeyEvent false
+                        fun showControls() {
+                            playerControlsVisible = true
+                            hideControlsTick++
+                        }
+                        fun seekBy(deltaMs: Long) {
+                            val dur = effectiveDurMs.coerceAtLeast(0L)
+                            val target = (player.currentPosition + deltaMs).coerceIn(0L, if (dur > 0L) dur else Long.MAX_VALUE)
+                            player.seekTo(target)
+                            playerPosMs = target
+                        }
+                        when (ev.nativeKeyEvent.keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                seekBy(-10_000L); showControls(); true
+                            }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                seekBy(10_000L); showControls(); true
+                            }
+                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                                togglePlayPause(); showControls(); true
+                            }
+                            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                if (!playerControlsVisible) {
+                                    showControls(); true
+                                } else false
+                            }
+                            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                                togglePlayPause(); showControls(); true
+                            }
+                            KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                                player.playWhenReady = true; showControls(); true
+                            }
+                            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                                player.playWhenReady = false; showControls(); true
+                            }
+                            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                                seekBy(10_000L); showControls(); true
+                            }
+                            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                                seekBy(-10_000L); showControls(); true
+                            }
+                            else -> false
+                        }
+                    } else Modifier
+                )
+        ) {
             SleekVideoPlayer(
                 player = player,
                 playableUrl = playableUrl,
@@ -1253,6 +1316,7 @@ fun WatchScreen(
                 onOpenCast = { castOpen = true },
                 onOpenEpisodes = if (episodes.size > 1) ({ episodeSheetOpen = true }) else null,
                 onOpenSwitchSource = { switchOpen = true },
+                onControlsFocusChanged = { controlsHaveFocus = it },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1785,6 +1849,7 @@ private fun SleekVideoPlayer(
     onOpenCast: () -> Unit,
     onOpenEpisodes: (() -> Unit)? = null,
     onOpenSwitchSource: (() -> Unit)? = null,
+    onControlsFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val posSec = posMs / 1000L
@@ -1832,7 +1897,7 @@ private fun SleekVideoPlayer(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().onFocusChanged { onControlsFocusChanged(it.hasFocus) }) {
                 // 顶部栏（全屏显示完整标题/返回/投屏；竖屏仅显示简洁集数角标与旋转）
                 if (isFullscreen) {
                     Row(

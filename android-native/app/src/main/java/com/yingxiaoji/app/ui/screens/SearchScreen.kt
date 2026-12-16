@@ -104,7 +104,9 @@ fun SearchScreen(
     api: ApiClient,
     store: AppStore,
     onBack: () -> Unit,
-    onPlayEpisode: (SearchResultItem, Int, List<String>, VideoInfo) -> Unit
+    onPlayEpisode: (SearchResultItem, Int, List<String>, VideoInfo) -> Unit,
+    /** TV 版：点击搜索结果直接跳播放页（不走底部详情弹窗） */
+    onOpenItem: ((SearchResultItem) -> Unit)? = null
 ) {
     val colors = LocalYxjColors.current
     val scope = rememberCoroutineScope()
@@ -122,6 +124,9 @@ fun SearchScreen(
     var searchGeneration by remember { mutableIntStateOf(0) }
     var settledCount by remember { mutableIntStateOf(0) }
     var detailItem by remember { mutableStateOf<SearchResultItem?>(null) }
+    fun openResult(item: SearchResultItem) {
+        if (TvSupport.isTvFlavor && onOpenItem != null) onOpenItem(item) else detailItem = item
+    }
 
     var hotBoards by remember { mutableStateOf(HotBoardMemory.boards) }
     var hotBoardsLoading by remember { mutableStateOf(HotBoardMemory.boards.isEmpty()) }
@@ -416,7 +421,7 @@ fun SearchScreen(
                                     row.forEach { group ->
                                         Box(modifier = Modifier.weight(1f)) {
                                             AggregatedVideoCard(group, api) { selectedItem ->
-                                                detailItem = selectedItem
+                                                openResult(selectedItem)
                                             }
                                         }
                                     }
@@ -426,7 +431,7 @@ fun SearchScreen(
                         } else {
                             items(groups, key = { it.key }) { group ->
                                 AggregatedVideoCard(group, api) { selectedItem ->
-                                    detailItem = selectedItem
+                                    openResult(selectedItem)
                                 }
                             }
                         }

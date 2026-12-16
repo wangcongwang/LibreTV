@@ -14,6 +14,7 @@ import { applyEnvPresets } from '@/lib/subscription-sync';
 import { canAutoFailover, findFirstAliveSite, markAutoFailover } from '@/lib/site-failover';
 import { useTvMode } from '@/lib/tv-mode';
 import { TvRemote } from './tv-remote';
+import { UpdateNotice } from './update-notice';
 
 export function Providers({ children }: { children: ReactNode }) {
   const isTv = useTvMode();
@@ -117,6 +118,8 @@ export function Providers({ children }: { children: ReactNode }) {
           <GlobalCastBanner />
           {/* 音乐播放器常驻：音频是单例，切页面不中断；迷你条/播放页按需出现（TV 版弱化音乐，不挂载） */}
           {!isTv && <MusicLayer />}
+          {/* 发现新版本弹窗（网页版 / TV 模式通用） */}
+          <UpdateNotice />
           {/* 电视遥控器：方向键空间导航 + 确认/返回键 */}
           <TvRemote active={isTv} />
           <AuthProvider>{children}</AuthProvider>

@@ -31,3 +31,6 @@ dist-tv/
 
 # Android gradle caches
 android-native/.gradle/
+
+# 本地 APK 产物
+dist-apk/

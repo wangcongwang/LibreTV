@@ -1745,28 +1745,51 @@ class DirectApi(
 
     suspend fun checkVersion(): VersionInfo = withContext(Dispatchers.IO) {
         val current = BuildConfig.VERSION_NAME
-        val obj = getJson(
-            "https://api.github.com/repos/wangcongwang/LibreTV/releases/latest",
-            6_000L,
-            mapOf("Accept" to "application/vnd.github+json"),
-            userAgent = "LibreTV-Updater"
-        )
+        val obj = runCatching {
+            getJson(
+                "https://api.github.com/repos/wangcongwang/LibreTV/releases/latest",
+                6_000L,
+                mapOf("Accept" to "application/vnd.github+json"),
+                userAgent = "LibreTV-Updater"
+            )
+        }.getOrNull()
         val tag = obj?.string("tag_name")?.removePrefix("v").orEmpty()
-        val latest = if (tag.isNotBlank() && compareVersion(tag, current) > 0) tag else current
+        var latest = if (tag.isNotBlank() && compareVersion(tag, current) > 0) tag else current
+        // 没有 GitHub Release 时看 main 分支 package.json 的版本号（bump-version.sh 会同步更新）
+        if (compareVersion(latest, current) <= 0) {
+            val pkgUrls = listOf(
+                "https://raw.githubusercontent.com/wangcongwang/LibreTV/main/package.json",
+                "https://ghfast.top/https://raw.githubusercontent.com/wangcongwang/LibreTV/main/package.json"
+            )
+            for (u in pkgUrls) {
+                val pkg = runCatching { getJson(u, 6_000L) }.getOrNull()
+                val v = pkg?.string("version")?.removePrefix("v").orEmpty()
+                if (v.isNotBlank() && compareVersion(v, current) > 0) {
+                    latest = v
+                    break
+                }
+            }
+        }
         val assets = obj?.array("assets")
-        val apk = assets?.mapNotNull { element ->
+        var apk = assets?.mapNotNull { element ->
             runCatching {
                 val asset = element.asJsonObject
                 val name = asset.string("name")
                 if (name.endsWith(".apk", ignoreCase = true)) asset.string("browser_download_url") else null
             }.getOrNull()
         }?.firstOrNull()
+        // 兜底：官方服务器上的静态 APK（deploy 时同步上传，在线更新直接下载）
+        if (apk.isNullOrBlank()) {
+            apk = "http://59.80.20.98:8081/downloads/" +
+                (if (com.yingxiaoji.app.TvSupport.isTvFlavor) "yxj-android-tv.apk" else "yxj-android-phone.apk")
+        }
         VersionInfo(
             currentVersion = current,
             latestVersion = latest,
             hasUpdate = compareVersion(latest, current) > 0,
             releaseUrl = obj?.string("html_url").orEmpty(),
-            apkUrl = apk
+            apkUrl = apk,
+            notes = obj?.string("body").orEmpty().take(200)
         )
     }
 

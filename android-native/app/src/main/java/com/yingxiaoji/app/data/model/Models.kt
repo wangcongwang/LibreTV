@@ -317,5 +317,6 @@ data class VersionInfo(
     val latestVersion: String = "2.24.3",
     val hasUpdate: Boolean = false,
     val releaseUrl: String = "",
-    val apkUrl: String? = null
+    val apkUrl: String? = null,
+    val notes: String = ""
 )

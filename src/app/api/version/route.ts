@@ -79,11 +79,12 @@ export async function GET() {
   }
 
   const assets = release?.assets ?? [];
+  // 优先 GitHub Release 资源；没有 Release 时用站点自带的静态 APK（部署时上传到 public/downloads）
   const apkUrl =
     assets.find((a) => a.name?.toLowerCase().includes('phone') && a.name?.endsWith('.apk'))
       ?.browser_download_url ??
     assets.find((a) => a.name?.endsWith('.apk'))?.browser_download_url ??
-    null;
+    '/downloads/yxj-android-phone.apk';
   const macUrl =
     assets.find((a) => a.name?.endsWith('.dmg') || a.name?.endsWith('.zip'))
       ?.browser_download_url ?? null;

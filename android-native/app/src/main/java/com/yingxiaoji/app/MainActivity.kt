@@ -46,12 +46,14 @@ import com.google.gson.reflect.TypeToken
 import com.yingxiaoji.app.data.model.HistoryEntry
 import com.yingxiaoji.app.data.model.HomeFilters
 import com.yingxiaoji.app.data.model.SearchResultItem
+import com.yingxiaoji.app.data.model.VersionInfo
 import com.yingxiaoji.app.data.model.VideoInfo
 import com.yingxiaoji.app.player.CastController
 import com.yingxiaoji.app.player.CastSession
 import com.yingxiaoji.app.ui.components.ActiveCastBar
 import com.yingxiaoji.app.ui.components.FloatingMusicBubbleOverlay
 import com.yingxiaoji.app.ui.components.MiniMusicPlayerBar
+import com.yingxiaoji.app.ui.components.UpdateAvailableDialog
 import com.yingxiaoji.app.ui.components.YingxiaojiBottomBar
 import com.yingxiaoji.app.ui.screens.*
 import com.yingxiaoji.app.ui.theme.LocalYxjColors
@@ -144,6 +146,14 @@ class MainActivity : ComponentActivity() {
                 if (openMusicTick > 0 && app.audioManager.state.value.current != null) {
                     app.audioManager.setPlayerExpanded(true)
                 }
+            }
+
+            // 启动后自动检查新版本：发现更新弹窗，可在线下载 APK 安装
+            var updateInfo by remember { mutableStateOf<VersionInfo?>(null) }
+            LaunchedEffect(Unit) {
+                delay(2200)
+                runCatching { app.api.checkVersion() }
+                    .onSuccess { info -> if (info.hasUpdate) updateInfo = info }
             }
 
             val baseDensity = LocalDensity.current
@@ -329,7 +339,22 @@ class MainActivity : ComponentActivity() {
                                 api = app.api,
                                 store = app.store,
                                 onBack = { navController.popBackStack() },
-                                onPlayEpisode = ::openEpisode
+                                onPlayEpisode = ::openEpisode,
+                                onOpenItem = if (TvSupport.isTvFlavor) ({ item ->
+                                    // TV：点搜索结果直接进播放页，由播放页自己拉取剧集并自动全屏
+                                    navigateToWatch(
+                                        item.sourceKey,
+                                        item.sourceUrl,
+                                        item.vodId,
+                                        item.name,
+                                        0,
+                                        emptyList(),
+                                        item.pic,
+                                        null,
+                                        false,
+                                        item.typeName ?: ""
+                                    )
+                                }) else null
                             )
                         }
                         composable(
@@ -618,6 +643,11 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+
+                    // 发现新版本弹窗（手机版 / TV 版通用）
+                    updateInfo?.let { info ->
+                        UpdateAvailableDialog(info = info, api = app.api, onDismiss = { updateInfo = null })
                     }
 
                     // 启动页：背景跟随当前主题色，中间 120×120 透明 Logo
