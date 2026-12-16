@@ -503,15 +503,15 @@ export function Header({
                     <span aria-hidden className="pointer-events-none absolute inset-[2px] rounded-full bg-white dark:bg-[#0d1526]" />
                     <span className="relative z-10 h-[52px] w-[52px] overflow-hidden rounded-full bg-[#1a1230]">
                       <span className="animate-disc block h-full w-full">
-                        {musicCurrent.cover ? (
+                        {musicCurrent?.cover ? (
                           <SmartImage
-                            url={musicCurrent.cover}
+                            url={musicCurrent?.cover ?? ''}
                             mode="direct"
-                            alt={musicCurrent.name}
+                            alt={musicCurrent?.name ?? ''}
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <CoverArt seed={musicCurrent.album || musicCurrent.name} className="h-full w-full" />
+                          <CoverArt seed={musicCurrent?.album || musicCurrent?.name || ''} className="h-full w-full" />
                         )}
                       </span>
                     </span>
