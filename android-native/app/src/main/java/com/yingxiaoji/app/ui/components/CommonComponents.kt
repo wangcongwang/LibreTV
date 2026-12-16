@@ -288,6 +288,7 @@ fun PosterCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .tvFocusHighlight(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -365,6 +366,7 @@ fun LandscapeCard(
             .aspectRatio(1.6f)
             .clip(RoundedCornerShape(14.dp))
             .background(Color(0xFF0F172A))
+            .tvFocusHighlight(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         SmartImage(
@@ -413,6 +415,7 @@ fun AggregatedVideoCard(
             .clip(RoundedCornerShape(12.dp))
             .background(colors.card)
             .border(1.dp, colors.line, RoundedCornerShape(12.dp))
+            .tvFocusHighlight(RoundedCornerShape(12.dp))
             .clickable { onOpen(primary) }
             .padding(10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)

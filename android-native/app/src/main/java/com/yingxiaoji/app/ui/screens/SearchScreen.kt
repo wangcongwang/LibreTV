@@ -41,6 +41,7 @@ import com.yingxiaoji.app.data.model.VideoInfo
 import com.yingxiaoji.app.data.network.ApiClient
 import com.yingxiaoji.app.data.store.AppStore
 import com.yingxiaoji.app.ui.components.AggregatedVideoCard
+import com.yingxiaoji.app.ui.components.tvFocusHighlight
 import com.yingxiaoji.app.ui.components.SmartImage
 import com.yingxiaoji.app.ui.components.VideoDetailSheet
 import com.yingxiaoji.app.ui.components.aggregateSearchResults
@@ -266,6 +267,7 @@ fun SearchScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .tvFocusHighlight(RoundedCornerShape(8.dp), focusedScale = 1.02f, focusBorderWidth = 2.dp)
                                         .clickable { executeSearch(sug.title) }
                                         .padding(vertical = 9.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -308,6 +310,7 @@ fun SearchScreen(
                                             .clip(CircleShape)
                                             .background(colors.surface)
                                             .border(1.dp, colors.line, CircleShape)
+                                            .tvFocusHighlight(shape = CircleShape, focusedScale = 1.08f, focusBorderWidth = 2.dp)
                                             .clickable { executeSearch(term) }
                                             .padding(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
@@ -384,6 +387,7 @@ fun SearchScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(colors.chip)
+                                .tvFocusHighlight(shape = CircleShape, focusedScale = 1.08f, focusBorderWidth = 2.dp)
                                 .clickable {
                                     query = ""
                                     submittedQuery = ""
@@ -639,6 +643,7 @@ private fun HotBoardCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .tvFocusHighlight(RoundedCornerShape(10.dp), focusedScale = 1.02f, focusBorderWidth = 2.dp)
                         .clickable { onClickItem(item) },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)

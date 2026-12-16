@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
@@ -32,6 +33,7 @@ import com.yingxiaoji.app.TvSupport
 import com.yingxiaoji.app.ui.components.CyberSpinner
 import com.yingxiaoji.app.ui.components.adaptiveColumns
 import com.yingxiaoji.app.ui.components.PosterCard
+import com.yingxiaoji.app.ui.components.tvFocusHighlight
 import com.yingxiaoji.app.ui.theme.LocalYxjColors
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -284,6 +286,7 @@ fun FilterScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .tvFocusHighlight(RoundedCornerShape(10.dp), focusedScale = 1.02f, focusBorderWidth = 2.dp)
                             .clickable { collapsed = !collapsed }
                             .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.Center,
@@ -391,6 +394,7 @@ private fun FilterPill(
         modifier = Modifier
             .clip(CircleShape)
             .background(if (active) colors.accent.copy(alpha = 0.15f) else Color.Transparent)
+            .tvFocusHighlight(shape = CircleShape, focusedScale = 1.08f, focusBorderWidth = 2.dp)
             .clickable { onSelect(value) }
             .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
@@ -412,6 +416,7 @@ private fun TvTopAction(label: String, icon: androidx.compose.ui.graphics.vector
         modifier = Modifier
             .clip(CircleShape)
             .background(colors.chip)
+            .tvFocusHighlight(shape = CircleShape, focusedScale = 1.06f, focusBorderWidth = 2.dp)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

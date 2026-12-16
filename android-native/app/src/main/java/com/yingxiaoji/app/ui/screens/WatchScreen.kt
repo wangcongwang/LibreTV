@@ -1125,6 +1125,9 @@ fun WatchScreen(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    if (episodes.isEmpty()) {
+                        Text("剧集信息加载中，请稍候…", fontSize = 13.sp, color = colors.muted)
+                    }
                     val indices = if (reversed) episodes.indices.reversed().toList() else episodes.indices.toList()
                     // TV：弹窗打开后自动聚焦第一个集数，遥控器方向键即可在集数间移动、确认选择
                     val firstCellFocus = remember { FocusRequester() }
@@ -1232,6 +1235,126 @@ fun WatchScreen(
                 castPortrait = forcePortrait
             )
         }
+        if (episodeSheetOpen) {
+            ModalBottomSheet(
+                onDismissRequest = { episodeSheetOpen = false },
+                containerColor = colors.surface,
+                sheetMaxWidth = if (TvSupport.isTvFlavor) 920.dp else 640.dp
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 20.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("选集（共 ${episodes.size}$epUnit）", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.content)
+                        if (episodes.size > 1) {
+                            Text(
+                                if (reversed) "正序" else "倒序",
+                                fontSize = 12.5.sp,
+                                color = colors.purple,
+                                modifier = Modifier.clickable { reversed = !reversed }.padding(4.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    if (episodes.isEmpty()) {
+                        Text("剧集信息加载中，请稍候…", fontSize = 13.sp, color = colors.muted)
+                    }
+                    val indices = if (reversed) episodes.indices.reversed().toList() else episodes.indices.toList()
+                    // TV：弹窗打开后自动聚焦第一个集数，遥控器方向键即可在集数间移动、确认选择
+                    val firstCellFocus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) {
+                        delay(200)
+                        runCatching { firstCellFocus.requestFocus() }
+                    }
+                    LazyVerticalGrid(
+                        columns = if (TvSupport.isTvFlavor) GridCells.Adaptive(64.dp) else GridCells.Fixed(4),
+                        modifier = Modifier.heightIn(max = if (TvSupport.isTvFlavor) 420.dp else 360.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(indices) { idx ->
+                            val active = idx == currentIndex
+                            // 名字太长就去掉“第/期”，再按长度缩字号，避免被裁掉
+                            val cellLabel = compactEpisodeLabel(epLabelOf(idx))
+                            val cellFont = when {
+                                cellLabel.length <= 5 -> 12.5.sp
+                                cellLabel.length <= 8 -> 11.sp
+                                cellLabel.length <= 12 -> 9.5.sp
+                                else -> 8.5.sp
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .then(if (TvSupport.isTvFlavor && idx == indices.first()) Modifier.focusRequester(firstCellFocus) else Modifier)
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (active) colors.purplePinkBrush
+                                        else Brush.horizontalGradient(listOf(colors.chip, colors.chip))
+                                    )
+                                    .clickable {
+                                        currentIndex = idx
+                                        episodeSheetOpen = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = cellLabel,
+                                    fontSize = cellFont,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (active) Color.White else colors.content,
+                                    maxLines = 1,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                    if (episodes.size > 1) {
+                        Spacer(Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.purplePinkBrush)
+                                .clickable { cacheAllEpisodes("drama") },
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("缓存全集（共 ${episodes.size}$epUnit · 最多同时 5 集）", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (switchOpen) {
+            SwitchSourceSheet(
+                title = videoTitle,
+                currentSourceKey = currentSourceKey,
+                api = api,
+                store = store,
+                onPick = { newItem, newEps ->
+                    currentSourceKey = newItem.sourceKey
+                    currentSourceUrl = newItem.sourceUrl
+                    currentVodId = newItem.vodId
+                    episodes = newEps
+                    if (currentIndex >= newEps.size) currentIndex = 0
+                    switchOpen = false
+                },
+                onDismiss = { switchOpen = false }
+            )
+        }
+
         return
     }
 
@@ -1267,7 +1390,7 @@ fun WatchScreen(
                 onCycleSpeed = { cyclePlaybackSpeed() },
                 onSelectQuality = { selectQuality(it) },
                 onOpenCast = { castOpen = true },
-                onOpenEpisodes = if (episodes.size > 1) ({ episodeSheetOpen = true }) else null,
+                onOpenEpisodes = { episodeSheetOpen = true },
                 onOpenSwitchSource = { switchOpen = true },
                 onShowControls = { playerControlsVisible = true; hideControlsTick++ },
                 modifier = Modifier.fillMaxSize()
@@ -1866,7 +1989,8 @@ private fun SleekVideoPlayer(
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
                         showControlsState.value()
-                        if (controlsVisibleState.value && tvSelected < 0) tvSelected = 1.coerceAtMost(actions.lastIndex)
+                        // 一次“上”即唤出控制栏并高亮底部功能按钮条（默认停在 播放/暂停），左右可切换
+                        if (tvSelected < 0) tvSelected = 1.coerceAtMost(actions.lastIndex)
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
@@ -2079,13 +2203,23 @@ private fun SleekVideoPlayer(
                                     val selected = index == tvSelected
                                     Box(
                                         modifier = Modifier
+                                            .then(if (selected) Modifier.scale(1.14f) else Modifier)
+                                            .shadow(
+                                                elevation = if (selected) 10.dp else 0.dp,
+                                                shape = RoundedCornerShape(50),
+                                                ambientColor = Color(0xFF8B5CF6),
+                                                spotColor = Color(0xFFEC4899)
+                                            )
                                             .clip(RoundedCornerShape(50))
                                             .background(
-                                                if (selected) Color(0xFF8B5CF6)
-                                                else Color.White.copy(alpha = 0.18f)
+                                                if (selected) Brush.horizontalGradient(
+                                                    listOf(Color(0xFF8B5CF6), Color(0xFFEC4899))
+                                                ) else Brush.horizontalGradient(
+                                                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.14f))
+                                                )
                                             )
                                             .border(
-                                                width = if (selected) 2.dp else 0.dp,
+                                                width = if (selected) 2.5.dp else 0.dp,
                                                 color = if (selected) Color.White else Color.Transparent,
                                                 shape = RoundedCornerShape(50)
                                             )
@@ -2098,8 +2232,8 @@ private fun SleekVideoPlayer(
                                     ) {
                                         Text(
                                             pair.first,
-                                            color = Color.White,
-                                            fontSize = 14.sp,
+                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
+                                            fontSize = if (selected) 15.sp else 13.5.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                                         )
                                     }
