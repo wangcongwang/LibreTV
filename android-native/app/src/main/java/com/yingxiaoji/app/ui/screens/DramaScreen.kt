@@ -159,7 +159,7 @@ fun DramaScreen(
                 val fresh = batch.filter { item ->
                     val key = item.title.trim().lowercase()
                     if (key.isBlank()) return@filter false
-                    if (item.cover.isBlank() && !item.id.startsWith("uuuka:")) return@filter false
+                    if (item.cover.isBlank()) return@filter false
                     firstSeen.add(key)
                 }
                 if (fresh.isEmpty()) return
@@ -199,7 +199,7 @@ fun DramaScreen(
                         for (i in 0 until maxSize) {
                             collected.forEach { list -> list.getOrNull(i)?.let { add(it) } }
                         }
-                    }.filter { it.title.isNotBlank() && (it.cover.isNotBlank() || it.id.startsWith("uuuka:")) }
+                    }.filter { it.title.isNotBlank() && it.cover.isNotBlank() }
                         .distinctBy { it.title.trim().lowercase() }
                     if (merged.isEmpty()) return
                     val limited = merged.take(200)
@@ -267,8 +267,7 @@ fun DramaScreen(
         val parts = item.id.split(":", limit = 2)
         val src = if (parts.size >= 2) activeSources.find { it.key == parts[0] } else null
         if (src != null) {
-            // 即刻短剧的 vodId 里编码了夸克网盘地址，必须保留完整 id 给详情页解码。
-            val vodId = if (src.key == "uuuka" || parts[0] == "uuuka") item.id else parts[1]
+            val vodId = parts[1]
             detailItem = SearchResultItem(src.key, src.name, vodId, item.title, item.cover, "短剧", remarks = item.remarks, sourceUrl = src.url)
         } else {
             onOpenSearch(item.title)

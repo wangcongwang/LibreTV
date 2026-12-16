@@ -254,9 +254,7 @@ fun HomeScreen(
                             }
                         }.awaitAll()
                         val list = pages.flatten().distinctBy { it.title.trim().lowercase() }
-                        // 即刻短剧没有封面，只进短剧列表，不占首页大图轮播。
-                        newCarousel = list.filterNot { it.id.startsWith("uuuka:") }
-                            .shuffled().take(6)
+                        newCarousel = list.shuffled().take(6)
                         newFeed = list.take(200)
                     } else if (activeType == "anime") {
                         val doubanTag = if (effectiveTag == "热门") "动画" else effectiveTag

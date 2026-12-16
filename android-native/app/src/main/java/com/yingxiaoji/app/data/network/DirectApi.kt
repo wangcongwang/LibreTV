@@ -612,122 +612,9 @@ class DirectApi(
         return matched.distinctBy { it.id }.take(limit).map { it.id }
     }
 
-    private fun isUuukaSource(source: SourceConfig): Boolean =
-        source.key == "uuuka" || source.url.contains("uuuka.com", ignoreCase = true)
-
-    /** 短剧聚合最多取 6 个源；即刻短剧没有封面，只在搜索结果里出现，不进入短剧列表。 */
+    /** 短剧聚合最多取 6 个源。 */
     private fun shortDramaSources(sources: List<SourceConfig>): List<SourceConfig> =
-        sources.filterNot { isUuukaSource(it) }.distinctBy { it.key }.take(6)
-
-    private fun uuukaTitle(raw: String): String {
-        val noYear = raw.replace(Regex("""\s*\((?:19|20)\d{2}\)\s*$"""), "").trim()
-        val noEpisodes = noYear.replace(Regex("""[（(]\d{1,4}集[）)]"""), "").trim()
-        val first = noEpisodes.substringBefore("&").trim()
-        return first.ifBlank { noEpisodes }
-    }
-
-    private fun uuukaResult(source: SourceConfig, obj: JsonObject): SearchResultItem? {
-        val rawTitle = obj.string("title")
-        val link = obj.string("source_link")
-        if (rawTitle.isBlank() || link.isBlank()) return null
-        val type = obj.string("type")
-        val episodes = Regex("""[（(](\d{1,4})集[）)]""").find(rawTitle)
-            ?.groupValues?.getOrNull(1)
-        val year = Regex("""\((?:19|20)\d{2}\)""").find(rawTitle)?.value
-            ?.trim('(', ')')
-        return SearchResultItem(
-            sourceKey = source.key,
-            sourceName = source.name,
-            // 详情页只有 source_link，把网盘地址编码进 id，避免额外改模型。
-            vodId = "uuuka:${enc(link)}",
-            name = uuukaTitle(rawTitle),
-            pic = null,
-            typeName = if (type == "dongman") "动漫漫剧" else "短剧",
-            year = year,
-            remarks = episodes?.let { "网盘·全${it}集" } ?: "网盘资源",
-            sourceUrl = source.url,
-            isAdult = source.isAdult
-        )
-    }
-
-    private suspend fun uuukaShortDramas(
-        source: SourceConfig,
-        tag: String,
-        page: Int,
-        timeoutMs: Long
-    ): List<DoubanItem> {
-        val base = source.url.trimEnd('/')
-        val contentType = if (tag == "动漫漫剧") "dongman" else "post"
-        val keyword = when (tag) {
-            "", "热门", "全部" -> null
-            "AI 漫剧" -> "AI"
-            "动漫漫剧" -> "漫剧"
-            else -> tag
-        }
-        val url = buildString {
-            append(base)
-            append("/api/contents/")
-            append(contentType)
-            append("?page=")
-            append(page.coerceIn(1, 1000))
-            append("&limit=100")
-            if (!keyword.isNullOrBlank()) {
-                append("&keyword=")
-                append(enc(keyword))
-            }
-        }
-        val root = getJson(url, timeoutMs, mapOf("Accept" to "application/json")) ?: return emptyList()
-        val payload = root.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: return emptyList()
-        val array = payload.array("items") ?: return emptyList()
-        // 「全部/热门」只放一小段做补充，别让没有封面的网盘条目占满首屏。
-        val limit = if (tag in setOf("", "热门", "全部")) 24 else 100
-        return array.mapNotNull { element ->
-            runCatching {
-                val item = uuukaResult(source, element.asJsonObject) ?: return@runCatching null
-                DoubanItem(
-                    id = item.vodId,
-                    title = item.name,
-                    cover = "",
-                    remarks = item.remarks,
-                    isTv = true
-                )
-            }.getOrNull()
-        }.take(limit)
-    }
-
-    private suspend fun uuukaSearch(source: SourceConfig, wd: String): List<SearchResultItem> {
-        val base = source.url.trimEnd('/')
-        val root = getJson(
-            "$base/api/search?keyword=${enc(wd)}&limit=100",
-            5_000L,
-            mapOf("Accept" to "application/json")
-        ) ?: return emptyList()
-        val payload = root.get("data")?.takeIf { it.isJsonObject }?.asJsonObject ?: return emptyList()
-        val array = payload.array("items") ?: return emptyList()
-        return array.mapNotNull { element ->
-            runCatching {
-                val obj = element.asJsonObject
-                val type = obj.string("type")
-                if (type != "post" && type != "dongman") return@runCatching null
-                uuukaResult(source, obj)
-            }.getOrNull()
-        }
-    }
-
-    private fun uuukaDetail(id: String, source: SourceConfig): VideoDetail {
-        val encoded = id.removePrefix("uuuka:")
-        val link = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
-        return VideoDetail(
-            episodes = emptyList(),
-            videoInfo = VideoInfo(
-                desc = "夸克网盘资源，打开后登录并保存到网盘即可播放。",
-                remarks = "夸克网盘",
-                sourceKey = source.key,
-                sourceName = source.name,
-                sourceUrl = link
-            )
-        )
-    }
+        sources.distinctBy { it.key }.take(6)
 
     private suspend fun cmsShortDramas(
         source: SourceConfig,
@@ -736,7 +623,6 @@ class DirectApi(
         timeoutMs: Long = 5_000L,
         fastHot: Boolean = false
     ): List<DoubanItem> {
-        if (isUuukaSource(source)) return uuukaShortDramas(source, tag, page, timeoutMs)
         if (!source.url.startsWith("http")) return emptyList()
         val base = source.url.trimEnd('/')
         val isHot = tag.isBlank() || tag == "热门"
@@ -810,7 +696,7 @@ class DirectApi(
         val seen = HashSet<String>()
         var items = settled.filter { item ->
             val title = item.title.trim().lowercase()
-            if (title.isBlank() || (item.cover.isBlank() && !item.id.startsWith("uuuka:")) || !seen.add(title)) return@filter false
+            if (title.isBlank() || item.cover.isBlank() || !seen.add(title)) return@filter false
             true
         }
         if (filterAdult) items = items.filterNot { isAdultText(it.title) }
@@ -823,7 +709,7 @@ class DirectApi(
         val seen = HashSet<String>()
         var items = list.filter { item ->
             val title = item.title.trim().lowercase()
-            if (title.isBlank() || (item.cover.isBlank() && !item.id.startsWith("uuuka:")) || !seen.add(title)) return@filter false
+            if (title.isBlank() || item.cover.isBlank() || !seen.add(title)) return@filter false
             true
         }
         if (filterAdult) items = items.filterNot { isAdultText(it.title) }
@@ -1044,35 +930,6 @@ class DirectApi(
 
     private suspend fun searchOne(source: SourceConfig, wd: String): SourceSearchOutcome {
         val started = System.currentTimeMillis()
-        if (isUuukaSource(source)) {
-            val result = withTimeoutOrNull(6_000L) {
-                runCatching { uuukaSearch(source, wd) }.fold(
-                    onSuccess = { list ->
-                        SourceSearchOutcome(
-                            sourceKey = source.key,
-                            ok = true,
-                            list = list,
-                            ms = (System.currentTimeMillis() - started).toInt()
-                        )
-                    },
-                    onFailure = { error ->
-                        SourceSearchOutcome(
-                            sourceKey = source.key,
-                            ok = false,
-                            error = error.message ?: "即刻短剧请求失败",
-                            ms = (System.currentTimeMillis() - started).toInt()
-                        )
-                    }
-                )
-            }
-            return result ?: SourceSearchOutcome(
-                sourceKey = source.key,
-                ok = false,
-                error = "即刻短剧请求超时（>6s）",
-                timedOut = true,
-                ms = (System.currentTimeMillis() - started).toInt()
-            )
-        }
         if (isHhSource(source)) {
             val hhResult = withTimeoutOrNull(7_000L) {
                 runCatching { hhSearch(source, wd) }.fold(
@@ -1407,12 +1264,6 @@ class DirectApi(
         val key = "detail:${source.url}:$id"
         cacheGet<VideoDetail>(key, 60 * 1000L)?.let { return@withContext it }
 
-        if (isUuukaSource(source)) {
-            val parsed = uuukaDetail(id, source)
-            cachePut(key, parsed)
-            return@withContext parsed
-        }
-
         if (isHhSource(source)) {
             val parsed = hhDetail(id, source)
             cachePut(key, parsed)
@@ -1451,10 +1302,7 @@ class DirectApi(
     suspend fun testSource(url: String): Pair<Boolean, Int> = withContext(Dispatchers.IO) {
         val started = System.currentTimeMillis()
         val ok = runCatching {
-            if (url.contains("uuuka.com", ignoreCase = true)) {
-                getJson("${url.trimEnd('/')}/api/health", 8_000L)
-                    ?.get("success")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
-            } else if (url.contains("hhduc.com", ignoreCase = true)) {
+            if (url.contains("hhduc.com", ignoreCase = true)) {
                 hhTest()
             } else {
                 val clean = url.trim().trimEnd('/')

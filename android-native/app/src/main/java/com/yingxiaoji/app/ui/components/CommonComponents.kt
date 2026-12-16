@@ -474,8 +474,7 @@ fun AggregatedVideoCard(
             ) {
                 // 与网页版一致：展示全部可用源，不再只显示前 3 个
                 group.items.forEach { srcItem ->
-                    val noCast = srcItem.sourceKey == "uuuka" || srcItem.sourceName.contains("即刻") ||
-                        srcItem.sourceName.contains("网盘")
+                    val noCast = srcItem.sourceName.contains("网盘")
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -672,41 +671,6 @@ fun VideoDetailSheet(
                 detail != null -> {
                     val video = detail!!
                     val eps = video.episodes
-                    val isUuuka = video.videoInfo.sourceKey == "uuuka" ||
-                        activeItem.sourceUrl?.contains("uuuka.com", ignoreCase = true) == true
-                    val external = video.videoInfo.sourceUrl
-                        ?.takeIf { isUuuka && it.startsWith("http") }
-                    if (external != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("网盘资源", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            GradientPillButton(
-                                text = "打开网盘",
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(external))
-                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        )
-                                    }
-                                },
-                                fontSize = 13.sp,
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Link, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                }
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "该资源来自夸克网盘，打开后登录并保存到网盘即可播放。",
-                            fontSize = 12.sp,
-                            color = colors.muted,
-                            lineHeight = 18.sp
-                        )
-                    } else {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -777,7 +741,6 @@ fun VideoDetailSheet(
                                 }
                             }
                         }
-                    }
                 }
             }
         }
@@ -868,13 +831,13 @@ fun VideoDetailSheet(
                                 }
                             }
                         }
-                    }
                 }
             }
         }
     }
 }
 
+}
 @Composable
 fun MiniMusicPlayerBar(
     state: MusicPlayerUiState,

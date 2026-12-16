@@ -19,9 +19,7 @@ object DirectDefaults {
         SourceConfig("env_8", "电影天堂", "https://caiji.dyttzyapi.com/api.php/provide/vod"),
         SourceConfig("env_9", "360资源", "https://360zy.com/api.php/provide/vod"),
         // HH 影视是签名 API，不是 AppleCMS；DirectApi 内按 hhduc 单独适配。
-        SourceConfig("hhduc", "HH影视", "https://m.hhduc.com/api/mw-movie"),
-        // 即刻短剧：只提供标题和夸克网盘分享链接，详情页按网盘资源处理。
-        SourceConfig("uuuka", "即刻短剧", "https://api.uuuka.com", detail = "https://api.uuuka.com")
+        SourceConfig("hhduc", "HH影视", "https://m.hhduc.com/api/mw-movie")
     )
 
     /** 内置 TVBox 接口：只保留实测可访问的两个多仓地址，失效接口不再内置。 */

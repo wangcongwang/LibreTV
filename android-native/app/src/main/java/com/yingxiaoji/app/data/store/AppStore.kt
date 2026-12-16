@@ -278,20 +278,29 @@ class AppStore(private val context: Context) {
             }
         }
         prefs.edit().putBoolean("hh_source_added", true).apply()
-        // 2.25.139 新增即刻短剧：老用户升级时补一次，之后删掉不会再自动加回。
-        if (!prefs.getBoolean("uuuka_source_added_v1", false)) {
-            val uuuka = DirectDefaults.sources.filter { it.key == "uuuka" }
-            val existing = _envSources.value.map { it.key }.toSet()
-            val missing = uuuka.filterNot { it.key in existing }
-            if (missing.isNotEmpty()) {
-                setEnvSources(_envSources.value + missing)
-                if (_selectedKeys.value.isNotEmpty()) {
-                    val nextSel = (_selectedKeys.value + missing.map { it.key }).distinct()
-                    _selectedKeys.value = nextSel
-                    saveJson("selected_keys", nextSel)
-                }
+        // 2.25.200 即刻短剧（uuuka）彻底下架：老版本补过的源、勾选、观看记录一并清掉。
+        if (!prefs.getBoolean("uuuka_source_removed_v1", false)) {
+            val removedKeys = _envSources.value.filter {
+                it.key == "uuuka" ||
+                    it.url.contains("uuuka.com", ignoreCase = true) ||
+                    it.name.contains("即刻短剧")
+            }.map { it.key }.toSet() + setOf("uuuka")
+            val nextEnv = _envSources.value.filterNot { it.key in removedKeys }
+            if (nextEnv.size != _envSources.value.size) setEnvSources(nextEnv)
+            val nextSel = _selectedKeys.value.filterNot { it in removedKeys }
+            if (nextSel != _selectedKeys.value) {
+                _selectedKeys.value = nextSel
+                saveJson("selected_keys", nextSel)
             }
-            prefs.edit().putBoolean("uuuka_source_added_v1", true).apply()
+            val nextHistory = _history.value.filterNot {
+                it.sourceKey == "uuuka" ||
+                    it.sourceUrl?.contains("uuuka.com", ignoreCase = true) == true
+            }
+            if (nextHistory.size != _history.value.size) {
+                _history.value = nextHistory
+                saveJson("watch_history", nextHistory)
+            }
+            prefs.edit().putBoolean("uuuka_source_removed_v1", true).apply()
         }
         // 2.25.146 红果源不可用：移除内置/旧版补过的红果完整版及其本机解密缓存。
         if (!prefs.getBoolean("ogu_source_removed_v1", false)) {

@@ -879,8 +879,9 @@ export const useAppStore = create<AppState>()(
       // v8：订阅新增 refreshDays / failStreak——两者都缺省即「纯手动 + 无失败记录」，
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
       // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
+      // v10：即刻短剧（uuuka）片源彻底下架，清理本地残留。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 9,
+      version: 10,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
@@ -937,6 +938,32 @@ export const useAppStore = create<AppState>()(
         }
         if (version < 9) {
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
+        }
+        if (version < 10) {
+          // 即刻短剧（uuuka）片源已彻底下架：清掉本地残留的自定义源、勾选、已见标记与健康状态
+          const isUuuka = (x: { key?: string; url?: string; name?: string } | null | undefined): boolean =>
+            Boolean(x && (x.key === 'uuuka' || /uuuka\.com/i.test(x.url || '') || /即刻短剧/.test(x.name || '')));
+          if (Array.isArray(state.customAPIs)) {
+            state.customAPIs = state.customAPIs.filter((x) => !isUuuka(x));
+          }
+          if (Array.isArray(state.selectedKeys)) {
+            state.selectedKeys = state.selectedKeys.filter((k) => k !== 'uuuka');
+          }
+          if (Array.isArray(state.envKeysSeen)) {
+            state.envKeysSeen = state.envKeysSeen.filter((k) => k !== 'uuuka');
+          }
+          try {
+            const sh = state.sourceHealth as Record<string, unknown> | undefined;
+            if (sh && typeof sh === 'object') delete sh.uuuka;
+          } catch {
+            /* ignore */
+          }
+          try {
+            const qm = state.qualityMap as Record<string, unknown> | undefined;
+            if (qm && typeof qm === 'object') delete qm.uuuka;
+          } catch {
+            /* ignore */
+          }
         }
         return state as AppState;
       },
