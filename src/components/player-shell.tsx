@@ -465,6 +465,15 @@ export function PlayerShell({
    * 自动改走同源 cookie 鉴权的 /api/proxy 重试一次。
    * 注意：不销毁 ArtPlayer，只重建播放链路，从而保留网页全屏等播放器状态。
    */
+  // Safari（iPhone/iPad/Mac）原生支持 HLS：直接用原生管线播放，AirPlay 投屏才可用（hls.js 走 MSE 时视频无法 AirPlay）
+  const supportsNativeHls = (video: HTMLVideoElement): boolean => {
+    try {
+      return video.canPlayType('application/vnd.apple.mpegurl') !== '';
+    } catch {
+      return false;
+    }
+  };
+
   const setupHls = (video: HTMLVideoElement, mediaUrl: string, allowProxyFallback: boolean) => {
     restoreCleanupRef.current?.();
     restoreCleanupRef.current = null;
@@ -473,7 +482,7 @@ export function PlayerShell({
     currentMediaUrlRef.current = mediaUrl;
     const triggerRestore = attachRestoreListeners(video, mediaUrl);
 
-    if (isNativeMediaUrl(mediaUrl)) {
+    if (isNativeMediaUrl(mediaUrl) || supportsNativeHls(video)) {
       video.src = mediaUrl;
       video.load();
       video.play().catch(() => {});

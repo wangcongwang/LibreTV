@@ -22,6 +22,19 @@ interface CastDevice {
   host: string;
 }
 
+/** Safari（iOS/macOS）的 AirPlay 与 Remote Playback（Chrome Cast）相关字段 */
+interface SystemCastVideo extends HTMLVideoElement {
+  webkitShowPlaybackTargetPicker?: () => void;
+  webkitCurrentPlaybackTargetIsWireless?: boolean;
+}
+
+function isAppleDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod|Macintosh|Mac OS X/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator as unknown as { maxTouchPoints?: number }).maxTouchPoints! > 1);
+}
+
 interface CastPanelProps {
   open: boolean;
   onClose: () => void;
@@ -108,6 +121,108 @@ export function CastPanel({
   const [message, setMessage] = useState('');
   const getVideoRef = useRef(getVideo);
   getVideoRef.current = getVideo;
+  // 系统投屏能力：AirPlay（iPhone/iPad/Mac Safari）与 Remote Playback（Chrome/Edge Cast）
+  const [airplayAvailable, setAirplayAvailable] = useState(false);
+  const [remoteCastAvailable, setRemoteCastAvailable] = useState(false);
+  const [systemCasting, setSystemCasting] = useState(false);
+  const [appleDevice, setAppleDevice] = useState(false);
+
+  useEffect(() => {
+    setAppleDevice(isAppleDevice());
+  }, []);
+
+  // 面板打开时：给 video 打上 x-webkit-airplay 允许 AirPlay，并探测/监听系统投屏能力
+  useEffect(() => {
+    if (!open) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cleanup: (() => void) | null = null;
+    let tries = 0;
+    const bind = () => {
+      const raw = getVideoRef.current?.();
+      if (!raw) {
+        if (tries++ < 25) timer = setTimeout(bind, 150);
+        return;
+      }
+      const v = raw as SystemCastVideo;
+      // 关键：Safari 只有允许 AirPlay 后才能弹系统设备列表
+      try { v.setAttribute('x-webkit-airplay', 'allow'); } catch { /* ignore */ }
+      try { v.setAttribute('playsinline', 'true'); } catch { /* ignore */ }
+      try { v.disableRemotePlayback = false; } catch { /* ignore */ }
+
+      const canAirPlay = typeof v.webkitShowPlaybackTargetPicker === 'function';
+      const remote = v.remote;
+      const canRemote = !!remote && typeof remote.prompt === 'function' && v.disableRemotePlayback === false;
+      setAirplayAvailable(canAirPlay);
+      setRemoteCastAvailable(canRemote);
+      setSystemCasting(Boolean(v.webkitCurrentPlaybackTargetIsWireless) || remote?.state === 'connected');
+
+      const onAvailability = (e: Event) => {
+        const av = (e as Event & { availability?: string }).availability;
+        setAirplayAvailable(av !== 'not-available' && canAirPlay);
+      };
+      const onWireless = () => {
+        setSystemCasting(Boolean(v.webkitCurrentPlaybackTargetIsWireless) || remote?.state === 'connected');
+      };
+      const onRemoteConnect = () => setSystemCasting(true);
+      const onRemoteDisconnect = () => setSystemCasting(false);
+      v.addEventListener('webkitplaybacktargetavailabilitychanged', onAvailability);
+      v.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', onWireless);
+      remote?.addEventListener('connect', onRemoteConnect);
+      remote?.addEventListener('disconnect', onRemoteDisconnect);
+      cleanup = () => {
+        v.removeEventListener('webkitplaybacktargetavailabilitychanged', onAvailability);
+        v.removeEventListener('webkitcurrentplaybacktargetiswirelesschanged', onWireless);
+        remote?.removeEventListener('connect', onRemoteConnect);
+        remote?.removeEventListener('disconnect', onRemoteDisconnect);
+      };
+    };
+    bind();
+    return () => {
+      if (timer) clearTimeout(timer);
+      cleanup?.();
+    };
+  }, [open]);
+
+  /** AirPlay：iPhone / iPad / Mac Safari 系统设备列表（Apple TV、支持 AirPlay 的电视/盒子） */
+  const startAirPlay = () => {
+    setError('');
+    setMessage('');
+    const raw = getVideoRef.current?.();
+    if (!raw) { setError('播放器还没准备好，请稍后再试'); return; }
+    const v = raw as SystemCastVideo;
+    try { v.setAttribute('x-webkit-airplay', 'allow'); } catch { /* ignore */ }
+    try { v.disableRemotePlayback = false; } catch { /* ignore */ }
+    if (typeof v.webkitShowPlaybackTargetPicker !== 'function') {
+      setError('当前浏览器不支持 AirPlay 设备选择，请使用 iPhone/iPad/Mac 上的 Safari 打开本页');
+      return;
+    }
+    try {
+      v.webkitShowPlaybackTargetPicker();
+      setMessage('已打开 AirPlay 设备列表，选择电视 / Apple TV 即可');
+    } catch {
+      setError('打开 AirPlay 设备列表失败，请确认与电视在同一 Wi-Fi');
+    }
+  };
+
+  /** Chrome/Edge 的 Remote Playback（Cast 设备列表） */
+  const startRemoteCast = async () => {
+    setError('');
+    setMessage('');
+    const raw = getVideoRef.current?.();
+    const remote = (raw as SystemCastVideo | undefined)?.remote;
+    if (!raw || !remote || typeof remote.prompt !== 'function') {
+      setError('当前浏览器不支持系统投屏设备列表（Chrome 需 HTTPS 访问且电视支持 Cast）');
+      return;
+    }
+    try {
+      try { (raw as SystemCastVideo).disableRemotePlayback = false; } catch { /* ignore */ }
+      await remote.prompt();
+      setMessage('已打开浏览器投屏设备列表，选择设备即可');
+    } catch (err) {
+      const name = (err as { name?: string } | undefined)?.name;
+      if (name !== 'AbortError') setError('打开设备列表失败：' + (err instanceof Error ? err.message : '未知错误'));
+    }
+  };
 
 
   useEffect(() => {
@@ -141,7 +256,11 @@ export function CastPanel({
       cachedDevices = list;
       setDevices(list);
       if (!list.length) {
-        setError('未发现设备。请确认电视/智慧屏/盒子的 DLNA 已开启，且和当前设备在同一 Wi-Fi。');
+        setError(
+          isAppleDevice()
+            ? '未发现 DLNA 设备。iPhone / Mac 请优先用上方「AirPlay 投屏」；也可确认电视已开启 DLNA 且与当前设备在同一 Wi-Fi。'
+            : '未发现设备。请确认电视/智慧屏/盒子的 DLNA 已开启，且和当前设备在同一 Wi-Fi；也可用上方「系统投屏（Cast）」。'
+        );
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '扫描失败');
@@ -396,6 +515,46 @@ export function CastPanel({
 
         {message && <p className="mb-3 text-xs text-success">{message}</p>}
         {error && <p className="mb-3 text-xs text-danger">{error}</p>}
+
+        {/* 系统投屏：苹果设备 AirPlay / Chrome Cast（不依赖服务器局域网扫描） */}
+        {(appleDevice || airplayAvailable || remoteCastAvailable || systemCasting) && (
+          <div className="mb-3 rounded-xl border border-line bg-chip/60 p-3">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[12px] font-semibold text-content">
+                {appleDevice ? 'AirPlay 投屏（iPhone / iPad / Mac 推荐）' : '系统投屏（Cast）'}
+              </span>
+              {systemCasting && <span className="text-[10.5px] font-medium text-success">投屏中</span>}
+            </div>
+            <div className="flex flex-col gap-1.5">
+              {airplayAvailable ? (
+                <button
+                  type="button"
+                  onClick={startAirPlay}
+                  className="w-full rounded-[10px] bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-3 py-2.5 text-[12.5px] font-semibold text-white active:scale-[0.98]"
+                >
+                  AirPlay 选择设备（Apple TV / 支持 AirPlay 的电视）
+                </button>
+              ) : appleDevice ? (
+                <p className="rounded-[10px] border border-dashed border-line px-2.5 py-2 text-[11px] text-muted">
+                  当前浏览器未提供 AirPlay 设备选择，请用 Safari 打开本页并保持与电视在同一 Wi-Fi；
+                  或在电视端打开 AirPlay 接收（部分电视需在设置里开启「AirPlay / 隔空播放」）。
+                </p>
+              ) : null}
+              {remoteCastAvailable && (
+                <button
+                  type="button"
+                  onClick={() => void startRemoteCast()}
+                  className="w-full rounded-[10px] border border-line bg-surface px-3 py-2 text-[12px] font-medium text-content active:scale-[0.98]"
+                >
+                  浏览器设备投屏（Chrome Cast）
+                </button>
+              )}
+            </div>
+            <p className="mt-2 text-[10.5px] leading-relaxed text-faint">
+              手机和电视连同一个 Wi-Fi。苹果手机/电脑用 AirPlay 最稳；若电视不支持 AirPlay，可在电视安装支持 DLNA / AirPlay 的接收端，再使用下方 DLNA 列表。
+            </p>
+          </div>
+        )}
 
         {renderDeviceList()}
 
