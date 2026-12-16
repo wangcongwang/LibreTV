@@ -6,6 +6,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -71,6 +72,12 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* 拒绝也不影响播放，只是没有通知栏 */ }
 
     private val openMusicSignal = mutableIntStateOf(0)
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
+        val handled = TvPlaybackKeys.handler?.invoke(keyCode) == true
+        if (handled) return true
+        return super.onKeyDown(keyCode, event)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

@@ -22,8 +22,8 @@ android {
         applicationId = "com.yingxiaoji.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 191
-        versionName = "2.25.191"
+        versionCode = 192
+        versionName = "2.25.192"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
