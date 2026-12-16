@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -1475,6 +1476,7 @@ fun WatchScreen(
                 onOpenEpisodes = if (TvSupport.isTvFlavor) null else ({ episodeSheetOpen = true }),
                 onOpenSwitchSource = if (TvSupport.isTvFlavor) null else ({ switchOpen = true }),
                 onShowControls = { playerControlsVisible = true; hideControlsTick++ },
+                keysEnabled = !episodeSheetOpen && !switchOpen && !castOpen,
                 onPrevEpisode = if (episodes.size > 1) ({ if (currentIndex > 0) currentIndex-- }) else null,
                 onNextEpisode = if (episodes.size > 1) ({ if (currentIndex < episodes.size - 1) currentIndex++ }) else null,
                 canPrevEpisode = currentIndex > 0,
@@ -2024,6 +2026,7 @@ private fun SleekVideoPlayer(
     canNextEpisode: Boolean = false,
     onSelectSpeed: (Float) -> Unit = {},
     onShowControls: () -> Unit = {},
+    keysEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val isTv = TvSupport.isTvFlavor
@@ -2045,48 +2048,73 @@ private fun SleekVideoPlayer(
         onSeekToMs((posMs + deltaMs).coerceIn(0L, dur))
     }
 
-    // TV：控制栏收起时遥控器直接控制播放（左右快进退 10 秒 / 确认暂停播放 / 上键唤出控制栏）；
-    // 控制栏显示时方向键交给 Compose 焦点导航，去选 上一集/下一集/清晰度/倍速/退出全屏 这些按钮。
+    // TV 遥控器：
+    // · 默认（焦点不在控制栏按钮上）：左右键始终快退/快进 10 秒（控制栏显示时同样有效），确认键暂停/播放，上键唤出控制栏；
+    // · 按上键后焦点进入控制栏按钮：左右键在 上一集/下一集/清晰度/倍速/退出全屏 之间移动焦点，确认键触发按钮；
+    //   按一下键把焦点退出控制栏，回到“左右快进快退”模式。
+    val focusManager = LocalFocusManager.current
+    var tvControlsFocused by remember { mutableStateOf(false) }
+    var tvFocusTick by remember { mutableIntStateOf(0) }
     val showControlsState = rememberUpdatedState(onShowControls)
     val togglePlayState = rememberUpdatedState(onTogglePlayPause)
     val isPlayingState = rememberUpdatedState(isPlaying)
     val uiShownState = rememberUpdatedState(uiShown)
+    val controlsFocusedState = rememberUpdatedState(tvControlsFocused)
     val seekByState = rememberUpdatedState<(Long) -> Unit> { delta -> seekToRelative(delta) }
-    DisposableEffect(isTv, isFullscreen) {
-        if (isTv && isFullscreen) {
+    val tvQualityFocus = remember { FocusRequester() }
+    DisposableEffect(isTv, isFullscreen, keysEnabled, qualityMenuOpen, speedMenuOpen) {
+        val active = isTv && isFullscreen && keysEnabled && !qualityMenuOpen && !speedMenuOpen
+        if (active) {
             TvPlaybackKeys.handler = handler@{ keyCode ->
+                val controlsInteractive = controlsFocusedState.value && uiShownState.value
                 when (keyCode) {
                     KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayState.value(); showControlsState.value(); true }
                     KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!isPlayingState.value) togglePlayState.value(); showControlsState.value(); true }
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (isPlayingState.value) togglePlayState.value(); showControlsState.value(); true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekByState.value(10_000L); true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { seekByState.value(-10_000L); true }
-                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekByState.value(10_000L); showControlsState.value(); true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { seekByState.value(-10_000L); showControlsState.value(); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (controlsInteractive) false
+                        else { seekByState.value(-10_000L); showControlsState.value(); true }
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (controlsInteractive) false
+                        else { seekByState.value(10_000L); showControlsState.value(); true }
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP -> {
+                        showControlsState.value()
+                        tvFocusTick++
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        if (controlsInteractive) {
+                            focusManager.clearFocus()
+                            tvControlsFocused = false
+                            true
+                        } else false
+                    }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        if (uiShownState.value) {
-                            false // 控制栏可见：交给 Compose 焦点导航操作按钮
-                        } else when (keyCode) {
-                            KeyEvent.KEYCODE_DPAD_LEFT -> { seekByState.value(-10_000L); true }
-                            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekByState.value(10_000L); true }
-                            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showControlsState.value(); true }
-                            else -> { togglePlayState.value(); true }
-                        }
+                        if (controlsInteractive) false
+                        else { togglePlayState.value(); showControlsState.value(); true }
                     }
                     else -> false
                 }
             }
         }
         onDispose {
-            if (isTv && isFullscreen) TvPlaybackKeys.handler = null
+            if (active) TvPlaybackKeys.handler = null
         }
     }
 
-    // TV：控制栏一出现就把遥控器焦点放到“清晰度”按钮，方便直接操作；焦点切换时重置自动隐藏计时
-    val tvQualityFocus = remember { FocusRequester() }
-    LaunchedEffect(isTv, isFullscreen, controlsVisible, isPlaying) {
-        if (isTv && isFullscreen && (controlsVisible || !isPlaying)) {
-            delay(150)
+    // 控制栏隐藏后清理焦点状态，保证左右键立刻回到快进快退模式
+    LaunchedEffect(uiShown) {
+        if (!uiShown) tvControlsFocused = false
+    }
+
+    // TV：按上键唤出控制栏后把焦点放到“清晰度”按钮，方便左右键切换按钮
+    LaunchedEffect(isTv, isFullscreen, tvFocusTick) {
+        if (isTv && isFullscreen && tvFocusTick > 0) {
+            delay(200)
             runCatching { tvQualityFocus.requestFocus() }
         }
     }
@@ -2126,7 +2154,10 @@ private fun SleekVideoPlayer(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(modifier = Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onShowControls() }) {
+            Box(modifier = Modifier.fillMaxSize().onFocusChanged {
+                    tvControlsFocused = it.hasFocus
+                    if (it.hasFocus) onShowControls()
+                }) {
                 // 顶部栏（全屏显示完整标题/返回/投屏；竖屏仅显示简洁集数角标与旋转）
                 if (isFullscreen) {
                     Row(

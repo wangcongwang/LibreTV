@@ -88,10 +88,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
-        val handled = TvPlaybackKeys.handler?.invoke(keyCode) == true
-        if (handled) return true
-        return super.onKeyDown(keyCode, event)
+    // 正在播放时被 TV 播放页消费的按键（用于吞掉长按产生的重复事件）
+    private var tvConsumedKeyCode: Int = 0
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val handler = TvPlaybackKeys.handler
+        if (handler != null) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    if (handler.invoke(event.keyCode)) {
+                        tvConsumedKeyCode = event.keyCode
+                        return true
+                    }
+                    tvConsumedKeyCode = 0
+                } else if (event.keyCode == tvConsumedKeyCode) {
+                    // 长按重复事件直接吞掉（每次按下快进/快退 10 秒，长按不会疯狂跳进度）
+                    return true
+                }
+            } else if (event.action == KeyEvent.ACTION_UP && event.keyCode == tvConsumedKeyCode) {
+                tvConsumedKeyCode = 0
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onNewIntent(intent: Intent) {
