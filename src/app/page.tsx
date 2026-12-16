@@ -460,7 +460,7 @@ function HomeContent() {
       </main>
 
       {resumeBanner && !urlQuery && (
-        <div className="fixed bottom-[76px] sm:bottom-5 left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:max-w-md z-30 flex items-center gap-2.5 rounded-2xl border border-accent/40 bg-surface-raised/95 backdrop-blur px-3.5 py-2.5 shadow-2xl animate-fade-in">
+        <div className="fixed bottom-[calc(env(safe-area-inset-bottom)+88px)] left-3 right-3 sm:left-1/2 sm:-translate-x-1/2 sm:max-w-md z-50 flex items-center gap-2.5 rounded-2xl border border-accent/40 bg-surface-raised/95 backdrop-blur px-3.5 py-2.5 shadow-2xl animate-fade-in">
           <button
             type="button"
             className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
