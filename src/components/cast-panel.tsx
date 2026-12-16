@@ -8,14 +8,12 @@ import { getVideoPrefetcher, getNextEpisodePrefetcher } from '@/lib/video-prefet
 import { cn } from '@/lib/utils';
 
 /**
- * 投屏面板：支持 DLNA 电视、苹果 AirPlay。
+ * 投屏面板：与安卓同款（投屏方式四档 + 局域网 DLNA 设备列表）。
  * 通过 portal 挂进 ArtPlayer 的播放器根节点，因此网页全屏/系统全屏下同样可见。
  */
 
 export const CAST_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.42 0 8 3.58 8 8h2c0-5.52-4.48-10-10-10zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z"/></svg>';
-
-type CastMode = 'dlna' | 'airplay';
 
 interface CastDevice {
   id: string;
@@ -62,14 +60,6 @@ function parseBridgeResult(raw: string): { ok: boolean; error?: string; devices?
   }
 }
 
-function detectInitialMode(): CastMode {
-  if (typeof navigator === 'undefined') return 'dlna';
-  const ua = navigator.userAgent;
-  if (/iPhone|iPad|iPod|Macintosh/i.test(ua) && /Safari/i.test(ua) && !/Chrome|CriOS|Edg/i.test(ua)) {
-    return 'airplay';
-  }
-  return 'dlna';
-}
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 async function postJson<T>(url: string, body: unknown): Promise<T> {
@@ -107,7 +97,6 @@ export function CastPanel({
   getVideo,
   live = false,
 }: CastPanelProps) {
-  const [mode, setMode] = useState<CastMode>('dlna');
   const [castStrategy, setCastStrategy] = useState<'auto' | 'direct' | 'direct_cloud' | 'relay'>('auto');
   const [devices, setDevices] = useState<CastDevice[]>(cachedDevices);
   const [scanning, setScanning] = useState(false);
@@ -120,9 +109,6 @@ export function CastPanel({
   const getVideoRef = useRef(getVideo);
   getVideoRef.current = getVideo;
 
-  const videoEl = open ? getVideoRef.current?.() ?? null : null;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const canAirPlay = Boolean(videoEl && typeof (videoEl as any).webkitShowPlaybackTargetPicker === 'function');
 
   useEffect(() => {
     const saved = window.localStorage.getItem('yxj-cast-mode');
@@ -166,7 +152,6 @@ export function CastPanel({
 
   useEffect(() => {
     if (!open) return;
-    setMode(detectInitialMode());
     setError('');
     setMessage('');
     const timer = setTimeout(() => {
@@ -288,23 +273,6 @@ export function CastPanel({
     }
   };
 
-  const triggerAirPlay = () => {
-    setError('');
-    setMessage('');
-    const video = getVideoRef.current?.();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const picker = (video as any)?.webkitShowPlaybackTargetPicker;
-    if (typeof picker === 'function') {
-      try {
-        picker.call(video);
-        setMessage('已唤起苹果 AirPlay 设备选择器');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : '唤起 AirPlay 失败');
-      }
-    } else {
-      setError('当前浏览器不支持直接唤起 AirPlay，请使用 iPhone/iPad 的 Safari 浏览器或系统「屏幕镜像」。');
-    }
-  };
 
 
 
@@ -380,7 +348,7 @@ export function CastPanel({
         <div className="mb-3 flex items-center justify-between">
           <div className="min-w-0">
             <h2 className="text-[17px] font-bold text-content">投屏到电视</h2>
-            <p className="text-[11.5px] text-muted">需连接同一 Wi-Fi · DLNA 电视 / AirPlay</p>
+            <p className="text-[11.5px] text-muted">需连接同一 Wi-Fi · 与电视处于同一局域网</p>
           </div>
           <button
             className="flex h-8 w-8 items-center justify-center rounded-full text-neutral-400 active:scale-95"
@@ -426,66 +394,10 @@ export function CastPanel({
           )}
         </div>
 
-        {/* 投屏方式切换：DLNA / 苹果 AirPlay */}
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-chip p-1 mb-3">
-          {(
-            [
-              { id: 'dlna', label: 'DLNA 电视' },
-              { id: 'airplay', label: '苹果 AirPlay' },
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                setMode(tab.id);
-                setError('');
-                setMessage('');
-              }}
-              className={cn(
-                'rounded-md py-1.5 text-xs font-medium transition-colors',
-                mode === tab.id ? 'bg-accent text-on-accent shadow-sm' : 'text-muted hover:text-content'
-              )}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
         {message && <p className="mb-3 text-xs text-success">{message}</p>}
         {error && <p className="mb-3 text-xs text-danger">{error}</p>}
 
-        {mode === 'dlna' && (
-          <>
-            <p className="mb-3 text-xs text-muted">
-              电视/盒子需开启 DLNA（UPnP），并与当前手机处于同一 Wi-Fi。
-            </p>
-            {renderDeviceList()}
-          </>
-        )}
-
-        {mode === 'airplay' && (
-          <div className="space-y-3">
-            <p className="text-xs text-muted leading-relaxed">
-              适用于 iPhone、iPad、Mac 及支持 AirPlay 2 的智能电视（海信、TCL、索尼、Apple TV 等）。
-            </p>
-            <button
-              type="button"
-              className="btn-primary w-full justify-center"
-              onClick={triggerAirPlay}
-            >
-              {canAirPlay ? '打开 AirPlay 设备列表' : '尝试唤起 AirPlay'}
-            </button>
-            {!canAirPlay && (
-              <div className="rounded-lg border border-line bg-chip p-3 text-xs text-muted space-y-1.5">
-                <p className="font-medium text-content">iPhone / iPad 使用方式：</p>
-                <p>1. 使用手机自带 <b>Safari 浏览器</b> 打开本页，点击上方按钮即可直接 AirPlay 投屏（支持息屏后台）。</p>
-                <p>2. 或从屏幕右上角下滑打开「控制中心 → 屏幕镜像」，选择电视镜像投屏。</p>
-                <p>3. 也可切换到「DLNA 电视」直接搜索局域网电视投屏。</p>
-              </div>
-            )}
-          </div>
-        )}
+        {renderDeviceList()}
 
 
 
