@@ -247,6 +247,8 @@ data class DownloadTaskEntry(
     val totalEpisodes: Int? = null,
     /** 片源类型（综艺/动漫/电视剧…），用来决定“集/期”文案。 */
     val typeName: String = "",
+    /** 本地文件总时长（秒），HLS 下载时按 EXTINF 累计；播放器元数据偏短时作为兜底 */
+    val totalDuration: Long = 0L,
     val localPath: String? = null,
     val status: String = "waiting", // waiting, downloading, paused, completed, error
     val finished: Long = 0L,

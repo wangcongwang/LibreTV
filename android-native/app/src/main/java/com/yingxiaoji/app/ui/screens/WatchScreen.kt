@@ -288,13 +288,16 @@ fun WatchScreen(
         }
     }
     // HH影视返回的是 hh://vodId/nid 占位地址，真正播放前再换签名地址。
-    val localVideoUri = remember(rawUrl, videoTitle, currentIndex, episodes.size, downloads, currentSourceKey, currentVodId) {
+    val localPath = remember(rawUrl, videoTitle, currentIndex, episodes.size, downloads, currentSourceKey, currentVodId) {
         findLocalVideoPath(
             downloads, rawUrl, videoTitle, currentIndex, episodes.size,
             sourceKey = currentSourceKey,
             vodId = currentVodId
-        )?.let { filePath -> Uri.fromFile(java.io.File(filePath)).toString() }
+        )
     }
+    val localVideoUri = localPath?.let { Uri.fromFile(java.io.File(it)).toString() }
+    // 本地下载任务：HLS 分片累计的整片时长，播放器元数据偏短时作为兜底
+    val localEntry = downloads.firstOrNull { it.localPath == localPath }
     var playableUrl by remember(rawUrl, localVideoUri) {
         mutableStateOf(
             localVideoUri ?: when {
@@ -585,6 +588,11 @@ fun WatchScreen(
     var isPlayerBuffering by remember { mutableStateOf(true) }
     var playerPosMs by remember { mutableLongStateOf(0L) }
     var playerDurMs by remember { mutableLongStateOf(0L) }
+    val effectiveDurMs = if (localVideoUri != null && (localEntry?.totalDuration ?: 0L) > 0L) {
+        maxOf(playerDurMs, (localEntry?.totalDuration ?: 0L) * 1000L)
+    } else {
+        playerDurMs
+    }
     var isBookmarked by remember { mutableStateOf(false) }
     var hideControlsTick by remember { mutableIntStateOf(0) }
 
@@ -975,7 +983,7 @@ fun WatchScreen(
 
                         SleekProgressBar(
                             positionMs = playerPosMs,
-                            durationMs = playerDurMs,
+                            durationMs = effectiveDurMs,
                             onSeekToMs = { target ->
                                 player.seekTo(target)
                                 playerPosMs = target
@@ -1209,7 +1217,7 @@ fun WatchScreen(
                 isPlaying = isPlayerPlaying,
                 isBuffering = isPlayerBuffering,
                 posMs = playerPosMs,
-                durMs = playerDurMs,
+                durMs = effectiveDurMs,
                 controlsVisible = playerControlsVisible,
                 isFullscreen = true,
                 speed = speed,
@@ -1341,7 +1349,7 @@ fun WatchScreen(
                 isPlaying = isPlayerPlaying,
                 isBuffering = isPlayerBuffering,
                 posMs = playerPosMs,
-                durMs = playerDurMs,
+                durMs = effectiveDurMs,
                 controlsVisible = playerControlsVisible,
                 isFullscreen = false,
                 speed = speed,

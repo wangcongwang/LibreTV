@@ -22,6 +22,25 @@ const SOURCES = new Set(['netease', 'joox', 'bilibili', 'tencent', 'kuwo', 'qobu
 const QUALITIES = new Set(['128', '192', '320', '740', '999']);
 
 /** 网易云官方外链兜底：GD 音乐台抽风时，带网易云 ID 的曲目仍能直连取流 */
+/** 试听片段体积下限：小于该体积的 mp3 视为 VIP 试听，拒绝使用并继续换源 */
+const MIN_FULL_AUDIO_BYTES = 320_000;
+
+async function audioHeadBytes(url: string): Promise<number> {
+  try {
+    const res = await fetch(url, {
+      method: 'HEAD',
+      headers: { 'user-agent': UA, accept: '*/*' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(6_000),
+      cache: 'no-store',
+    });
+    const len = Number(res.headers.get('content-length') ?? 0);
+    return Number.isFinite(len) ? len : 0;
+  } catch {
+    return 0;
+  }
+}
+
 async function neteaseOuterUrl(id: string): Promise<string> {
   if (!/^\d+$/.test(id)) return '';
   try {
@@ -34,6 +53,9 @@ async function neteaseOuterUrl(id: string): Promise<string> {
     const loc = res.headers.get('location') || '';
     // 无版权/会员曲目会被重定向到 music.163.com/404，这种链接不能算取流成功
     if (!loc.startsWith('http') || loc.includes('music.163.com/404') || !loc.includes('.mp3')) return '';
+    // VIP 曲目外链只给一小段试听：HEAD 体积过小就拒绝，继续换酷我/其他源
+    const headSize = await audioHeadBytes(loc);
+    if (headSize > 0 && headSize < MIN_FULL_AUDIO_BYTES) return '';
     return loc;
   } catch {
     return '';
@@ -458,6 +480,11 @@ export async function GET(req: Request) {
         const outer = await neteaseOuterUrl(id);
         if (outer) raw = { url: outer, br: 128 };
       }
+      // 主音源返回的若是 VIP 试听片段（体积过小），同样视为不可用，继续走换源兜底
+      if (raw?.url && !raw.url.startsWith('/')) {
+        const rawSize = await audioHeadBytes(raw.url);
+        if (rawSize > 0 && rawSize < MIN_FULL_AUDIO_BYTES) raw = {};
+      }
       const data = { url: raw?.url || '', br: raw?.br ?? Number(br), size: raw?.size };
       writeCache(key, data);
       if (!data.url) {
@@ -468,7 +495,13 @@ export async function GET(req: Request) {
           const alt = await kuwoSearch(`${qName} ${qArtist}`.trim(), 5);
           for (const item of alt.slice(0, 3)) {
             const direct = await kuwoUrl(item.id.slice('kuwo:'.length));
-            if (direct) return NextResponse.json({ ok: true, url: direct, br: 320, via: 'kuwo' });
+            if (direct) {
+              // 酷我 antiserver 对 VIP 曲目也只给十几秒试听，体积过小同样拒绝
+              const directSize = await audioHeadBytes(direct);
+              if (directSize === 0 || directSize >= MIN_FULL_AUDIO_BYTES) {
+                return NextResponse.json({ ok: true, url: direct, br: 320, via: 'kuwo' });
+              }
+            }
           }
         }
         return NextResponse.json({ ok: false, error: '该曲目暂无可用音源' });

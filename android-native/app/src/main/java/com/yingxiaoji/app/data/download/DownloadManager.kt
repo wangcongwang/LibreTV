@@ -903,6 +903,11 @@ class NativeDownloadManager(
         }
 
         val segmentUrls = lines.filter { !it.startsWith("#") }.map { resolveUrl(baseUrl, it) }
+        // 按分片 EXTINF 累计整片时长：合并后的本地文件元数据偏短时，播放器用它兜底
+        val totalDurationSec = lines
+            .filter { it.startsWith("#EXTINF:") }
+            .map { Regex("#EXTINF:([0-9.]+)").find(it)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0 }
+            .sum()
         if (segmentUrls.isEmpty()) {
             store.upsertDownload(entry.copy(status = "error"))
             return@withContext
@@ -1038,6 +1043,7 @@ class NativeDownloadManager(
                 finished = totalBytes,
                 total = totalBytes,
                 unit = "byte",
+                totalDuration = totalDurationSec.toLong(),
                 speed = 0L
             )
         )
