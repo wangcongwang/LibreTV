@@ -54,7 +54,7 @@ data class AppSettingsState(
     val castMode: String = "auto", // "auto", "direct", "direct_cloud", "relay"
     val cacheEnabled: Boolean = true,
     val downloadNetwork: String = "wifi_only", // "wifi_only", "wifi_mobile"
-    val hideSelfDrawnPill: Boolean = false, // 测试系统播控胶囊时隐藏自绘胶囊
+    val hideSelfDrawnPill: Boolean = true, // 使用系统自带媒体胶囊，不再显示自绘胶囊
     val pillOffsetX: Int = 0, // 胶囊水平微调，单位 dp
     val pillOffsetY: Int = 0 // 胶囊垂直微调，单位 dp
 )
@@ -211,7 +211,7 @@ class AppStore(private val context: Context) {
             castMode = prefs.getString("cast_mode", "auto") ?: "auto",
             cacheEnabled = prefs.getBoolean("cache_enabled", true),
             downloadNetwork = prefs.getString("download_network", "wifi_only") ?: "wifi_only",
-            hideSelfDrawnPill = prefs.getBoolean("hide_self_drawn_pill", false),
+            hideSelfDrawnPill = true, // 固定使用系统媒体胶囊，忽略旧版本保存的自绘胶囊开关
             pillOffsetX = prefs.getInt("pill_offset_x_dp", 0),
             pillOffsetY = prefs.getInt("pill_offset_y_dp", 0)
         )

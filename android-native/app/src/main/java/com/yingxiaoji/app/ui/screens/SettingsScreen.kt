@@ -198,29 +198,6 @@ fun SettingsScreen(
                 }
             }
 
-            // 桌面胶囊：压在挖孔/屏幕顶边，点按展开，闲置时停在顶边不挡内容
-            item {
-                SettingsGroup("桌面胶囊", Icons.Filled.MusicNote) {
-                    SettingSwitch(
-                        "显示桌面胶囊",
-                        "在挖孔屏顶部显示音乐胶囊；点按展开播放器，放在顶边不遮挡内容",
-                        !settings.hideSelfDrawnPill
-                    ) { v ->
-                        store.updateSettings { it.copy(hideSelfDrawnPill = !v) }
-                    }
-                    SettingsDivider()
-                    SettingAction(
-                        title = "重置胶囊位置",
-                        subtitle = "恢复水平/垂直微调为 0",
-                        actionLabel = "重置"
-                    ) {
-                        (context.applicationContext as? com.yingxiaoji.app.YingxiaojiApp)
-                            ?.notchIslandManager
-                            ?.resetBubblePosition()
-                    }
-                }
-            }
-
             item {
                 SettingsGroup("播放体验", Icons.Filled.PlayCircleOutline) {
                     SettingAction(
@@ -299,7 +276,7 @@ fun SettingsScreen(
                     SettingsDivider()
                     SettingStatusRow(
                         title = "控制中心媒体卡",
-                        subtitle = "开启通知后，锁屏和下拉控制中心会显示歌曲、封面与播放按钮",
+                        subtitle = "开启通知后，系统媒体胶囊会显示在通知栏、锁屏和下拉控制中心（歌曲、封面与播放按钮）",
                         granted = notificationOk,
                         grantedText = "已开启",
                         actionText = if (notificationOk) "已开启" else "去开启",
@@ -316,7 +293,7 @@ fun SettingsScreen(
                     SettingsDivider()
                     SettingStatusRow(
                         title = "悬浮窗权限",
-                        subtitle = "后台听歌时显示桌面胶囊，并避免后台播放被系统冻结",
+                        subtitle = "投屏悬浮窗需要；后台听歌由系统媒体胶囊控制",
                         granted = overlayOk,
                         grantedText = "已授权",
                         actionText = if (overlayOk) "已授权" else "去授权",

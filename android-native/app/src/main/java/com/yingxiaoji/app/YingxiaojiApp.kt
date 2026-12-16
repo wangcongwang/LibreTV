@@ -1,8 +1,6 @@
 package com.yingxiaoji.app
 
-import android.app.Activity
 import android.app.Application
-import android.os.Bundle
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import com.yingxiaoji.app.data.cache.CoverWarmer
@@ -27,36 +25,18 @@ class YingxiaojiApp : Application(), ImageLoaderFactory {
     lateinit var downloadManager: NativeDownloadManager
         private set
 
-    private var startedActivityCount = 0
-
     override fun onCreate() {
         super.onCreate()
         store = AppStore(this)
         api = ApiClient(store)
+        // 音乐播放统一使用系统自带媒体胶囊（MediaSession + MediaStyle 通知，通知栏/锁屏/控制中心），
+        // 不再挂自绘挖孔悬浮窗；NotchIslandManager 仅保留供 MainActivity 记录挖孔信息，不接入播放回调。
         notchIslandManager = NotchIslandManager(this, api)
         musicFreeEngine = MusicFreePluginEngine(this, api, store)
-        audioManager = AudioPlayerManager(this, api, store, notchIslandManager, musicFreeEngine)
+        audioManager = AudioPlayerManager(this, api, store, null, musicFreeEngine)
         downloadManager = NativeDownloadManager(this, api, store)
         // 启动后预热自建歌单/收藏/下载/历史里的封面，取一次就持久缓存，避免封面反复丢失
         CoverWarmer.warm(this, api, store)
-
-        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
-            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-            override fun onActivityStarted(activity: Activity) {
-                startedActivityCount++
-                if (!TvSupport.isTvFlavor) notchIslandManager.onForegroundChanged(false)
-            }
-            override fun onActivityResumed(activity: Activity) {}
-            override fun onActivityPaused(activity: Activity) {}
-            override fun onActivityStopped(activity: Activity) {
-                startedActivityCount = (startedActivityCount - 1).coerceAtLeast(0)
-                if (startedActivityCount == 0 && !activity.isChangingConfigurations && !TvSupport.isTvFlavor) {
-                    notchIslandManager.onForegroundChanged(true)
-                }
-            }
-            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
-        })
     }
 
     override fun newImageLoader(): ImageLoader {
