@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -59,6 +60,7 @@ import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import java.net.URLEncoder
 import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.yingxiaoji.app.ui.components.MyPlaylistsSheet
 
@@ -144,6 +146,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val baseDensity = LocalDensity.current
+            // TV 版 10-foot UI：字号整体放大 12%，3 米外更易读
+            val tvDensity = remember(baseDensity) {
+                if (TvSupport.isTvFlavor) Density(baseDensity.density, fontScale = baseDensity.fontScale * 1.12f) else baseDensity
+            }
+            CompositionLocalProvider(LocalDensity provides tvDensity) {
             YingxiaojiTheme(themeChoice = settings.theme) {
                 val navController = rememberNavController()
                 var splashVisible by remember { mutableStateOf(true) }
@@ -629,6 +637,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
             }
         }
     }

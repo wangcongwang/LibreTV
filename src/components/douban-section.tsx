@@ -406,15 +406,17 @@ function DoubanView({
         </div>
       )}
 
-      {/* 2. 当前分类热播剧轮播图 */}
-      <CategoryCarousel
-        items={carouselItems}
-        loading={carouselQuery.isLoading}
-        categoryLabel={TYPE_LABELS[type]}
-        isTv={isTv}
-        onPick={onPick}
-        onActiveCoverChange={onActiveCoverChange}
-      />
+      {/* 2. 当前分类热播剧轮播图：TV 版隐藏轮播，直接展示下方海报列表 */}
+      {!isTv && (
+        <CategoryCarousel
+          items={carouselItems}
+          loading={carouselQuery.isLoading}
+          categoryLabel={TYPE_LABELS[type]}
+          isTv={isTv}
+          onPick={onPick}
+          onActiveCoverChange={onActiveCoverChange}
+        />
+      )}
 
       {/* 3. 二级分类：首页、动漫、综艺不展示二级分类；其余分类无背景色，随页面一起滚动 */}
       {(custom || (type !== 'home' && type !== 'anime' && type !== 'variety')) && (
@@ -482,7 +484,9 @@ function DoubanView({
               data-recommendation-grid
               className={cn(
                 'grid',
-                isTv ? 'grid-cols-5 lg:grid-cols-6 gap-4' : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-2.5 gap-y-3.5 sm:gap-3'
+                isTv
+                  ? 'grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-4'
+                  : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-x-2.5 gap-y-3.5 sm:gap-3'
               )}
             >
               {items.map((item) => (
@@ -910,8 +914,9 @@ function HomeFeed({
 
 /** 三列海报网格：与安卓 ThreeColPosterGrid 一致（3 列、列距 10、行距 12） */
 function PosterGrid({ items, onPick }: { items: DoubanItem[]; onPick: (t: string) => void }) {
+  const isTv = useTvMode();
   return (
-    <div className="grid grid-cols-3 gap-x-2.5 gap-y-3 px-0.5">
+    <div className={cn('grid px-0.5', isTv ? 'grid-cols-[repeat(auto-fill,minmax(124px,1fr))] gap-3' : 'grid-cols-3 gap-x-2.5 gap-y-3')}>
       {items.map((item) => (
         <PosterTile key={item.id} item={item} onClick={() => onPick(item.title)} />
       ))}
@@ -934,8 +939,9 @@ function PosterRail({ items, onPick }: { items: DoubanItem[]; onPick: (t: string
 
 /** 两列横版网格：与安卓 TwoColLandscapeGrid 一致 */
 function LandscapeGrid({ items, onPick }: { items: DoubanItem[]; onPick: (t: string) => void }) {
+  const isTv = useTvMode();
   return (
-    <div className="grid grid-cols-2 gap-2.5">
+    <div className={cn('grid', isTv ? 'grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3' : 'grid-cols-2 gap-2.5')}>
       {items.map((item) => (
         <LandscapeTile key={item.id} item={item} onClick={() => onPick(item.title)} />
       ))}

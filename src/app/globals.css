@@ -638,3 +638,12 @@ html.tv-mode ::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
+
+
+/* TV 大屏：内容容器放宽、弹窗适度放大（普通模式仍保持手机外框） */
+html.tv-mode .max-w-3xl { max-width: 1360px !important; }
+html.tv-mode .max-w-6xl { max-width: 1500px !important; }
+html.tv-mode .max-w-7xl { max-width: 1620px !important; }
+html.tv-mode .max-w-2xl { max-width: 960px !important; }
+html.tv-mode .max-w-md { max-width: 600px !important; }
+html.tv-mode .max-w-sm { max-width: 500px !important; }

@@ -12,6 +12,7 @@ import { SmartImage } from './smart-image';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { useToast } from './toast';
 import { addSearchHistory, db, progressKeyOf } from '@/lib/db';
+import { useTvMode } from '@/lib/tv-mode';
 import { copyToClipboard } from '@/lib/clipboard';
 import { enqueueDownload } from './download-manager';
 import { Spinner } from './states';
@@ -23,6 +24,7 @@ import { Icon } from './icon';
  * 顶部深色预览封面（带播放按钮与进度条）+ 下方圆角内容区（标题评分、元信息、立即播放/缓存/复制操作栏、选集网格、可展开简介）。
  */
 export function DetailModal({ item, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
+  const isTv = useTvMode();
   const store = useAppStore();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -237,7 +239,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex animate-fade-in items-end justify-center bg-black/60"
+      className={cn('fixed inset-0 z-[60] flex animate-fade-in justify-center bg-black/60', isTv ? 'items-center' : 'items-end')}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -248,7 +250,10 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         role="dialog"
         aria-modal="true"
         aria-label={`${item.name} 详情`}
-        className="flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]"
+        className={cn(
+          'flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]',
+          isTv && 'max-h-[86dvh] max-w-[780px] rounded-[24px] sm:mb-0 sm:max-w-[780px]'
+        )}
       >
         {/* 拖动条 */}
         <div className="flex shrink-0 justify-center pb-1 pt-2.5">

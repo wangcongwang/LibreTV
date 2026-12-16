@@ -26,7 +26,9 @@ import com.yingxiaoji.app.data.model.DoubanItem
 import com.yingxiaoji.app.data.model.HomeFilters
 import com.yingxiaoji.app.data.network.ApiClient
 import com.yingxiaoji.app.data.store.AppStore
+import com.yingxiaoji.app.TvSupport
 import com.yingxiaoji.app.ui.components.CyberSpinner
+import com.yingxiaoji.app.ui.components.adaptiveColumns
 import com.yingxiaoji.app.ui.components.PosterCard
 import com.yingxiaoji.app.ui.theme.LocalYxjColors
 import kotlinx.coroutines.async
@@ -220,6 +222,7 @@ fun FilterScreen(
         }
         HorizontalDivider(color = colors.line, thickness = 0.5.dp)
 
+        val gridCols = adaptiveColumns(phoneCols = 3, minWidth = 128.dp)
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -279,7 +282,7 @@ fun FilterScreen(
                     }
                 }
             } else {
-                items(results.chunked(3)) { row ->
+                items(results.chunked(gridCols)) { row ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -295,7 +298,7 @@ fun FilterScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(gridCols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
 
@@ -316,6 +319,7 @@ fun FilterScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterRowPills(
     options: List<Pair<String, String>>,
@@ -323,23 +327,46 @@ private fun FilterRowPills(
     onSelect: (String) -> Unit
 ) {
     val colors = LocalYxjColors.current
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        items(options) { (value, title) ->
-            val active = selected == value
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(if (active) colors.accent.copy(alpha = 0.15f) else Color.Transparent)
-                    .clickable { onSelect(value) }
-                    .padding(horizontal = 12.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) colors.accent else colors.content.copy(alpha = 0.8f)
-                )
+    if (TvSupport.isTvFlavor) {
+        // TV 版：筛选项按屏宽自动换行铺满，不再单行横向滚动
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            options.forEach { (value, title) ->
+                FilterPill(value, title, selected == value, colors, onSelect)
             }
         }
+    } else {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(options) { (value, title) ->
+                FilterPill(value, title, selected == value, colors, onSelect)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterPill(
+    value: String,
+    title: String,
+    active: Boolean,
+    colors: com.yingxiaoji.app.ui.theme.YxjColors,
+    onSelect: (String) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (active) colors.accent.copy(alpha = 0.15f) else Color.Transparent)
+            .clickable { onSelect(value) }
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = title,
+            fontSize = 13.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (active) colors.accent else colors.content.copy(alpha = 0.8f)
+        )
     }
 }

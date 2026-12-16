@@ -1,5 +1,8 @@
 package com.yingxiaoji.app.ui.screens
 
+import com.yingxiaoji.app.TvSupport
+import com.yingxiaoji.app.ui.components.adaptiveColumns
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
@@ -422,12 +425,12 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 140.dp)
                     ) {
-                        // 轮播图
-                        if (carouselItems.isNotEmpty()) {
+                        // 轮播图：TV 版隐藏，直接展示下面的海报列表
+                        if (!TvSupport.isTvFlavor && carouselItems.isNotEmpty()) {
                             item {
                                 CarouselBanner(carouselItems, api, onOpenSearch)
                             }
-                        } else if (loading) {
+                        } else if (!TvSupport.isTvFlavor && loading) {
                             item {
                                 Box(
                                     modifier = Modifier
@@ -987,11 +990,12 @@ private fun ThreeColPosterGrid(
     onPick: (String) -> Unit,
     showRemarks: Boolean = false
 ) {
+    val cols = adaptiveColumns(phoneCols = 3, minWidth = 128.dp)
     Column(
         modifier = Modifier.padding(horizontal = 14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        items.chunked(3).forEach { row ->
+        items.chunked(cols).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1005,7 +1009,7 @@ private fun ThreeColPosterGrid(
                         showRemarks = showRemarks
                     )
                 }
-                repeat(3 - row.size) {
+                repeat(cols - row.size) {
                     Spacer(Modifier.weight(1f))
                 }
             }
@@ -1019,11 +1023,12 @@ private fun TwoColLandscapeGrid(
     api: ApiClient,
     onPick: (String) -> Unit
 ) {
+    val cols = adaptiveColumns(phoneCols = 2, minWidth = 220.dp)
     Column(
         modifier = Modifier.padding(horizontal = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        items.chunked(2).forEach { row ->
+        items.chunked(cols).forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1031,7 +1036,7 @@ private fun TwoColLandscapeGrid(
                 row.forEach { item ->
                     LandscapeCard(item, api, onClick = { onPick(item.title) }, modifier = Modifier.weight(1f))
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }

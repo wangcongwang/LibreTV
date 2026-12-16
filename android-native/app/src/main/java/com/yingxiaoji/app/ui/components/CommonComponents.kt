@@ -662,7 +662,7 @@ fun VideoDetailSheet(
                         }
                         Spacer(Modifier.height(10.dp))
                         LazyVerticalGrid(
-                            columns = GridCells.Fixed(4),
+                            columns = if (com.yingxiaoji.app.TvSupport.isTvFlavor) GridCells.Adaptive(56.dp) else GridCells.Fixed(4),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.heightIn(max = 260.dp)

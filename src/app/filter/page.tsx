@@ -6,6 +6,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { api } from '@/lib/client-api';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { cn } from '@/lib/utils';
+import { useTvMode } from '@/lib/tv-mode';
 import type { SourceConfig } from '@/lib/types';
 import { DoubanCard } from '@/components/video-card';
 import { Icon } from '@/components/icon';
@@ -70,6 +71,7 @@ const YEAR_ITEMS = [
 ];
 
 export default function FilterPage() {
+  const isTv = useTvMode();
   const router = useRouter();
   const customAPIs = useAppStore((s) => s.customAPIs);
   const envSources = useAppStore((s) => s.envSources);
@@ -233,7 +235,7 @@ export default function FilterPage() {
             <button className="btn-ghost btn-sm mt-2" onClick={() => void query.refetch()}>重试</button>
           </div>
         ) : query.isLoading ? (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 sm:gap-3">
+          <div className={cn('grid gap-2.5 sm:gap-3', isTv ? 'grid-cols-[repeat(auto-fill,minmax(130px,1fr))]' : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8')}>
             {Array.from({ length: 18 }).map((_, i) => (
               <div key={i}>
                 <div className="aspect-[2/3] rounded-lg bg-chip animate-pulse" />
@@ -244,7 +246,7 @@ export default function FilterPage() {
         ) : items.length === 0 ? (
           <p className="text-center text-sm text-faint py-12">暂无符合条件的影片，请调整筛选条件</p>
         ) : (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2.5 sm:gap-3">
+          <div className={cn('grid gap-2.5 sm:gap-3', isTv ? 'grid-cols-[repeat(auto-fill,minmax(130px,1fr))]' : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8')}>
             {items.map((item) => (
               <DoubanCard
                 key={item.id}
@@ -282,8 +284,9 @@ function FilterRow({
   value: string;
   onChange: (val: string) => void;
 }) {
+  const isTv = useTvMode();
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar sm:flex-wrap">
+    <div className={cn('flex items-center gap-1.5', isTv ? 'flex-wrap' : 'overflow-x-auto no-scrollbar sm:flex-wrap')}>
       {items.map((item) => {
         const active = item.id === value;
         return (

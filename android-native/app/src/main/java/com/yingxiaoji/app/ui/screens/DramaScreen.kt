@@ -46,6 +46,7 @@ import com.yingxiaoji.app.data.model.SearchResultItem
 import com.yingxiaoji.app.data.model.VideoInfo
 import com.yingxiaoji.app.data.network.ApiClient
 import com.yingxiaoji.app.data.store.AppStore
+import com.yingxiaoji.app.ui.components.adaptiveColumns
 import com.yingxiaoji.app.ui.components.GradientPillButton
 import com.yingxiaoji.app.ui.components.ShimmerBox
 import com.yingxiaoji.app.ui.components.SmartImage
@@ -391,6 +392,7 @@ fun DramaScreen(
             val localNames = visibleLocal.map { it.title.trim().lowercase() }.toHashSet()
             val visibleOnline = if (showOnline) remoteResults.filter { it.name.trim().lowercase() !in localNames } else emptyList()
             val total = visibleLocal.size + visibleOnline.size
+            val gridCols = adaptiveColumns(phoneCols = 3, minWidth = 128.dp)
 
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
@@ -399,16 +401,16 @@ fun DramaScreen(
             ) {
                 if (visibleLocal.isNotEmpty()) {
                     item { Text("当前推荐命中", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.content) }
-                    items(visibleLocal.chunked(3)) { row ->
+                    items(visibleLocal.chunked(gridCols)) { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { d -> DramaPosterCard(d, api, Modifier.weight(1f)) { openDoubanItem(d) } }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(gridCols - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
                 if (visibleOnline.isNotEmpty()) {
                     item { Text("在线片源", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.content) }
-                    items(visibleOnline.chunked(3)) { row ->
+                    items(visibleOnline.chunked(gridCols)) { row ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             row.forEach { sr ->
                                 DramaPosterCard(
@@ -420,7 +422,7 @@ fun DramaScreen(
                                     detailItem = sr
                                 }
                             }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                            repeat(gridCols - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -687,13 +689,14 @@ private fun DramaSection(
         }
 
         if (expanded) {
+            val cols = adaptiveColumns(phoneCols = 3, minWidth = 128.dp)
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items.chunked(3).forEach { row ->
+                items.chunked(cols).forEach { row ->
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         row.forEach { item ->
                             DramaPosterCard(item, api, Modifier.weight(1f)) { onOpen(item) }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
             }

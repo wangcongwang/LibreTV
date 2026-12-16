@@ -1113,7 +1113,7 @@ fun WatchScreen(
                     Spacer(Modifier.height(12.dp))
                     val indices = if (reversed) episodes.indices.reversed().toList() else episodes.indices.toList()
                     LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
+                        columns = if (TvSupport.isTvFlavor) GridCells.Adaptive(56.dp) else GridCells.Fixed(4),
                         modifier = Modifier.heightIn(max = 360.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)

@@ -53,6 +53,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import com.yingxiaoji.app.ui.components.SearchTopBar
+import com.yingxiaoji.app.TvSupport
+import com.yingxiaoji.app.ui.components.adaptiveColumns
 
 private data class HotBoard(
     val id: String,
@@ -322,16 +324,33 @@ fun SearchScreen(
                             items(3) { HotBoardSkeletonCard() }
                         }
                     } else if (hotBoards.isNotEmpty()) {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(hotBoards, key = { it.id }) { board ->
-                                HotBoardCard(
-                                    board = board,
-                                    api = api,
-                                    onClickItem = { item -> executeSearch(item.title) }
-                                )
+                        if (TvSupport.isTvFlavor) {
+                            // TV 版：热搜榜按屏宽自动换行铺开，避免遥控器横向滑动
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                hotBoards.forEach { board ->
+                                    HotBoardCard(
+                                        board = board,
+                                        api = api,
+                                        onClickItem = { item -> executeSearch(item.title) }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                items(hotBoards, key = { it.id }) { board ->
+                                    HotBoardCard(
+                                        board = board,
+                                        api = api,
+                                        onClickItem = { item -> executeSearch(item.title) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -383,13 +402,32 @@ fun SearchScreen(
                         Text("没有找到匹配的结果，请尝试其他关键词或更换点播源", color = colors.muted, fontSize = 13.5.sp)
                     }
                 } else {
+                    val resultCols = adaptiveColumns(phoneCols = 1, minWidth = 400.dp)
                     LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 100.dp)
                     ) {
-                        items(groups, key = { it.key }) { group ->
-                            AggregatedVideoCard(group, api) { selectedItem ->
-                                detailItem = selectedItem
+                        if (resultCols > 1) {
+                            items(groups.chunked(resultCols), key = { it.first().key }) { row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    row.forEach { group ->
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            AggregatedVideoCard(group, api) { selectedItem ->
+                                                detailItem = selectedItem
+                                            }
+                                        }
+                                    }
+                                    repeat(resultCols - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        } else {
+                            items(groups, key = { it.key }) { group ->
+                                AggregatedVideoCard(group, api) { selectedItem ->
+                                    detailItem = selectedItem
+                                }
                             }
                         }
                         if (searching) {
