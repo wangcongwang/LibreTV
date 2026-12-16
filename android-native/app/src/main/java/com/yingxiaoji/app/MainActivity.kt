@@ -96,13 +96,14 @@ class MainActivity : ComponentActivity() {
         if (handler != null) {
             if (event.action == KeyEvent.ACTION_DOWN) {
                 if (event.repeatCount == 0) {
-                    if (handler.invoke(event.keyCode)) {
+                    if (handler.invoke(event.keyCode, 0)) {
                         tvConsumedKeyCode = event.keyCode
                         return true
                     }
                     tvConsumedKeyCode = 0
                 } else if (event.keyCode == tvConsumedKeyCode) {
-                    // 长按重复事件直接吞掉（每次按下快进/快退 10 秒，长按不会疯狂跳进度）
+                    // 长按重复事件继续交给播放页处理（按住快进/快退键连续跳进度）
+                    handler.invoke(event.keyCode, event.repeatCount)
                     return true
                 }
             } else if (event.action == KeyEvent.ACTION_UP && event.keyCode == tvConsumedKeyCode) {

@@ -6,6 +6,7 @@ package com.yingxiaoji.app
  * 这样不依赖 Compose 焦点也能稳定收到遥控器按键。
  */
 object TvPlaybackKeys {
+    /** 参数：(keyCode, repeatCount)。repeatCount=0 为首次按下，>0 为长按产生的重复事件。 */
     @Volatile
-    var handler: ((Int) -> Boolean)? = null
+    var handler: ((Int, Int) -> Boolean)? = null
 }

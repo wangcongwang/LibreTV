@@ -1476,6 +1476,13 @@ fun WatchScreen(
                 onOpenEpisodes = if (TvSupport.isTvFlavor) null else ({ episodeSheetOpen = true }),
                 onOpenSwitchSource = if (TvSupport.isTvFlavor) null else ({ switchOpen = true }),
                 onShowControls = { playerControlsVisible = true; hideControlsTick++ },
+                onSeekBy = { delta ->
+                    val dur = player.duration
+                    val target = (player.currentPosition + delta).coerceIn(0L, if (dur > 0L) dur else Long.MAX_VALUE)
+                    player.seekTo(target)
+                    playerPosMs = target
+                    hideControlsTick++
+                },
                 keysEnabled = !episodeSheetOpen && !switchOpen && !castOpen,
                 onPrevEpisode = if (episodes.size > 1) ({ if (currentIndex > 0) currentIndex-- }) else null,
                 onNextEpisode = if (episodes.size > 1) ({ if (currentIndex < episodes.size - 1) currentIndex++ }) else null,
@@ -2027,6 +2034,7 @@ private fun SleekVideoPlayer(
     onSelectSpeed: (Float) -> Unit = {},
     onShowControls: () -> Unit = {},
     keysEnabled: Boolean = true,
+    onSeekBy: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isTv = TvSupport.isTvFlavor
@@ -2044,6 +2052,11 @@ private fun SleekVideoPlayer(
     val uiShown = controlsVisible || !isPlaying
 
     fun seekToRelative(deltaMs: Long) {
+        val by = onSeekBy
+        if (by != null) {
+            by(deltaMs)
+            return
+        }
         val dur = if (durMs > 0L) durMs else Long.MAX_VALUE
         onSeekToMs((posMs + deltaMs).coerceIn(0L, dur))
     }
@@ -2062,40 +2075,73 @@ private fun SleekVideoPlayer(
     val controlsFocusedState = rememberUpdatedState(tvControlsFocused)
     val seekByState = rememberUpdatedState<(Long) -> Unit> { delta -> seekToRelative(delta) }
     val tvQualityFocus = remember { FocusRequester() }
+    var lastHoldSeekAt by remember { mutableLongStateOf(0L) }
+    // 单次按：快进/快退 10 秒；长按：每约 160ms 再跳 10 秒（连续快进/快退）
+    fun holdSeek(deltaMs: Long, repeatCount: Int): Boolean {
+        if (repeatCount == 0) {
+            lastHoldSeekAt = android.os.SystemClock.elapsedRealtime()
+            seekByState.value(deltaMs)
+            showControlsState.value()
+            return true
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastHoldSeekAt >= 160L) {
+            lastHoldSeekAt = now
+            seekByState.value(deltaMs)
+            showControlsState.value()
+        }
+        return true
+    }
     DisposableEffect(isTv, isFullscreen, keysEnabled, qualityMenuOpen, speedMenuOpen) {
         val active = isTv && isFullscreen && keysEnabled && !qualityMenuOpen && !speedMenuOpen
         if (active) {
-            TvPlaybackKeys.handler = handler@{ keyCode ->
+            TvPlaybackKeys.handler = handler@{ keyCode, repeatCount ->
                 val controlsInteractive = controlsFocusedState.value && uiShownState.value
                 when (keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayState.value(); showControlsState.value(); true }
-                    KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!isPlayingState.value) togglePlayState.value(); showControlsState.value(); true }
-                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (isPlayingState.value) togglePlayState.value(); showControlsState.value(); true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekByState.value(10_000L); showControlsState.value(); true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { seekByState.value(-10_000L); showControlsState.value(); true }
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                        if (repeatCount == 0) { togglePlayState.value(); showControlsState.value() }
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
+                        if (repeatCount == 0) { if (!isPlayingState.value) togglePlayState.value(); showControlsState.value() }
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                        if (repeatCount == 0) { if (isPlayingState.value) togglePlayState.value(); showControlsState.value() }
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> holdSeek(10_000L, repeatCount)
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> holdSeek(-10_000L, repeatCount)
                     KeyEvent.KEYCODE_DPAD_LEFT -> {
                         if (controlsInteractive) false
-                        else { seekByState.value(-10_000L); showControlsState.value(); true }
+                        else holdSeek(-10_000L, repeatCount)
                     }
                     KeyEvent.KEYCODE_DPAD_RIGHT -> {
                         if (controlsInteractive) false
-                        else { seekByState.value(10_000L); showControlsState.value(); true }
+                        else holdSeek(10_000L, repeatCount)
                     }
                     KeyEvent.KEYCODE_DPAD_UP -> {
-                        showControlsState.value()
-                        tvFocusTick++
+                        if (repeatCount == 0) {
+                            showControlsState.value()
+                            tvFocusTick++
+                        }
                         true
                     }
                     KeyEvent.KEYCODE_DPAD_DOWN -> {
                         if (controlsInteractive) {
-                            focusManager.clearFocus()
-                            tvControlsFocused = false
+                            if (repeatCount == 0) {
+                                focusManager.clearFocus()
+                                tvControlsFocused = false
+                            }
                             true
                         } else false
                     }
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                         if (controlsInteractive) false
-                        else { togglePlayState.value(); showControlsState.value(); true }
+                        else {
+                            if (repeatCount == 0) { togglePlayState.value(); showControlsState.value() }
+                            true
+                        }
                     }
                     else -> false
                 }
