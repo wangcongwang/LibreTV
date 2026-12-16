@@ -27,7 +27,8 @@ import { formatBytes } from '@/lib/utils';
 /**
  * 全局下载管理器（UI 采用本站 Drawer 模式）：
  * - 入口：header 下载图标 + 播放页「下载本集」（均派发 window 事件）；
- * - 并发：全局最多同时进行 3 个任务，其余排队（waiting）；
+ * - 并发：全局最多同时进行 5 个下载任务，下完一个自动补下一个，其余排队（waiting）；
+ * - 仅 WLAN：设置为仅 WLAN 时，检测到流量会挂起为 waiting_wifi，连上 Wi-Fi 后自动继续；
  * - 断点：已下载分片写入 Cache Storage（网络层断点）；
  *   保存目标（FS Access / 内存）活不过页面刷新，恢复时由用户点击「继续」重新选择。
  * - 「下载完成」不等于「已保存到设备」：内存聚合只能发起浏览器下载、拿不到回执，
@@ -35,12 +36,42 @@ import { formatBytes } from '@/lib/utils';
  *   重入口；页面刷新后 Blob 必然丢失，只能「重新下载」（issue #977）。
  */
 
-const MAX_CONCURRENT_DOWNLOADS = 3;
+const MAX_CONCURRENT_DOWNLOADS = 5;
 /** 进度落库节流间隔：整集动辄上千分片，逐片「写库 + 全量查询 + setState」会把长任务页面拖垮 */
 const PROGRESS_PERSIST_INTERVAL_MS = 1000;
 const ADD_TASK_EVENT = 'libretv:add-download';
 const SHOW_MANAGER_EVENT = 'libretv:show-download-manager';
 export const DOWNLOADS_UPDATED_EVENT = 'libretv:downloads-updated';
+
+const DOWNLOAD_NETWORK_KEY = 'yxj-download-network';
+
+function getDownloadNetworkMode(): 'wifi_only' | 'wifi_mobile' {
+  try {
+    return window.localStorage.getItem(DOWNLOAD_NETWORK_KEY) === 'wifi_mobile' ? 'wifi_mobile' : 'wifi_only';
+  } catch {
+    return 'wifi_only';
+  }
+}
+
+function isWifiConnectedWeb(): boolean {
+  if (typeof navigator === 'undefined') return true;
+  if (navigator.onLine === false) return false;
+  try {
+    const conn = (navigator as Navigator & {
+      connection?: { type?: string };
+    }).connection;
+    const type = conn?.type;
+    if (type === 'cellular') return false;
+    // 部分桌面浏览器/旧浏览器不暴露 type：无法判断时按当前网络可用处理
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+function canDownloadNowWeb(): boolean {
+  return getDownloadNetworkMode() !== 'wifi_only' || isWifiConnectedWeb();
+}
 
 export interface AddDownloadPayload {
   url: string;
@@ -102,13 +133,22 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     await targets.current.discard(taskId, active);
   }, []);
 
-  // —— 无 Cache Storage 时的整集下载：走服务器中转，边读流边报进度 ——
+  const scheduleNextRef = useRef<() => void>(() => {});
+
+  // —— 无 Cache Storage 时的整集下载：走服务器中转，边读流边报进度（同样遵守 5 并发队列） ——
   const startRelayJob = useCallback(
     async (entry: DownloadTaskEntry) => {
-      if (relayJobs.current.has(entry.id)) return;
+      if (relayJobs.current.has(entry.id) || running.current.has(entry.id)) return;
+      if (running.current.size + relayJobs.current.size >= MAX_CONCURRENT_DOWNLOADS) return;
+      if (!canDownloadNowWeb()) {
+        await updateEntry(entry.id, { status: 'waiting_wifi' });
+        return;
+      }
       const job = { abort: new AbortController(), paused: false, resume: () => {} };
       relayJobs.current.set(entry.id, job);
-      await updateEntry(entry.id, { status: 'downloading', finished: 0, total: 0, unit: 'byte' });
+      await updateEntry(entry.id, {
+        status: 'downloading', finished: 0, total: 0, unit: 'byte', finishedBytes: 0, totalBytes: 0,
+      });
       try {
         const link = buildServerDownloadUrl(entry.url, entry.title);
         const res = await fetch(link, { signal: job.abort.signal });
@@ -125,6 +165,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           if (job.abort.signal.aborted) throw new DOMException('已取消', 'AbortError');
           // 暂停：停在这里 await，读取器不再拉流，服务端随之被背压挂住
           if (job.paused) await new Promise<void>((resolve) => { job.resume = resolve; });
+          if (job.abort.signal.aborted) throw new DOMException('已取消', 'AbortError');
           const { done, value } = await reader.read();
           if (done) break;
           if (value) {
@@ -134,8 +175,13 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           const now = Date.now();
           if (now - lastAt >= 500) {
             lastAt = now;
-            setTasks((prev) => prev.map((t) => (t.id === entry.id ? { ...t, status: 'downloading', finished: received, total: totalHeader, unit: 'byte' } : t)));
-            void db.downloads.update(entry.id, { status: 'downloading', finished: received, total: totalHeader, unit: 'byte', updatedAt: now });
+            setTasks((prev) => prev.map((t) => (t.id === entry.id
+              ? { ...t, status: 'downloading', finished: received, total: totalHeader, unit: 'byte', finishedBytes: received, totalBytes: totalHeader }
+              : t)));
+            void db.downloads.update(entry.id, {
+              status: 'downloading', finished: received, total: totalHeader, unit: 'byte',
+              finishedBytes: received, totalBytes: totalHeader, updatedAt: now,
+            });
           }
         }
         if (received === 0) throw new Error('没拿到任何数据');
@@ -153,6 +199,8 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           finished: received,
           total: totalHeader || received,
           unit: 'byte',
+          finishedBytes: received,
+          totalBytes: totalHeader || received,
         });
         toast(`《${entry.title}》下载完成，浏览器正在保存（${formatBytes(received)}）`, 'success');
       } catch (err) {
@@ -164,6 +212,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
         }
       } finally {
         relayJobs.current.delete(entry.id);
+        scheduleNextRef.current();
       }
     },
     [toast, updateEntry]
@@ -172,7 +221,11 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   // —— 任务启动：取回排队时选好的目标 → runDownloadJob ——
   const startTask = useCallback(
     async (entry: DownloadTaskEntry) => {
-      if (running.current.has(entry.id)) return;
+      if (running.current.has(entry.id) || relayJobs.current.has(entry.id)) return;
+      if (!canDownloadNowWeb()) {
+        await updateEntry(entry.id, { status: 'waiting_wifi' });
+        return;
+      }
       // 目标在用户手势内选好并按 taskId 排队。取走即移交所有权：成功时由
       // runDownloadJob close，失败/取消时由本函数或 onCancel abort。
       const target = targets.current.takePending(entry.id) ?? createInvalidSaveTarget();
@@ -198,9 +251,13 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
       const onProgress = (p: DownloadProgress) => {
         const status: DownloadStatus = p.status === 'done' ? 'completed' : p.status === 'error' ? 'error' : 'downloading';
         // 完成的那一刻就把落盘语义写进状态，避免「已完成」闪一下再变「待保存」
+        const bytesPatch = {
+          finishedBytes: p.bytes ?? 0,
+          totalBytes: p.totalBytes ?? 0,
+        };
         const patch: Partial<DownloadTaskEntry> = status === 'completed'
-          ? { finished: p.current, total: p.total, status, savedToDisk }
-          : { finished: p.current, total: p.total, status };
+          ? { finished: p.current, total: p.total, status, savedToDisk, ...bytesPatch }
+          : { finished: p.current, total: p.total, status, ...bytesPatch };
         setTasks((prev) => prev.map((t) => (t.id === entry.id ? { ...t, ...patch } : t)));
         const now = Date.now();
         // 状态切换（完成/失败/处理中）必须立刻持久化，纯进度才节流
@@ -261,16 +318,33 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   // —— 全局并发调度 ——
   const scheduleNext = useCallback(() => {
     void (async () => {
-      const runningCount = running.current.size;
+      const runningCount = running.current.size + relayJobs.current.size;
       if (runningCount >= MAX_CONCURRENT_DOWNLOADS) return;
       const all = await db.downloads.orderBy('createdAt').toArray();
-      const waiting = all.filter((t) => t.status === 'waiting' && !running.current.has(t.id));
-      for (const t of waiting.slice(0, MAX_CONCURRENT_DOWNLOADS - runningCount)) {
-        // 没有登记目标的任务（页面刷新恢复）会走「目标已失效」分支，引导用户点「继续」重选。
-        void startTask({ ...t, format: t.format });
+      const waiting = all.filter(
+        (t) => t.status === 'waiting' && !running.current.has(t.id) && !relayJobs.current.has(t.id)
+      );
+      if (waiting.length === 0) return;
+      if (!canDownloadNowWeb()) {
+        const now = Date.now();
+        for (const t of waiting) {
+          await db.downloads.update(t.id, { status: 'waiting_wifi', updatedAt: now });
+        }
+        refresh();
+        return;
+      }
+      const slots = MAX_CONCURRENT_DOWNLOADS - runningCount;
+      for (const t of waiting.slice(0, slots)) {
+        if (supportsChunkCache()) {
+          // 没有登记目标的任务（页面刷新恢复）会走「目标已失效」分支，引导用户点「继续」重选。
+          void startTask({ ...t, format: t.format });
+        } else {
+          void startRelayJob(t);
+        }
       }
     })();
-  }, [startTask]);
+  }, [refresh, startRelayJob, startTask]);
+  scheduleNextRef.current = scheduleNext;
 
   // —— 事件：新增任务（用户手势内触发，可安全弹文件选择器） ——
   // 监听器必须常驻：播放页「下载本集」在抽屉关闭时也会派发事件，
@@ -292,19 +366,22 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
           format,
           pic: detail.pic,
           watchUrl: detail.watchUrl,
-          // 先落一条「下载中」，真实进度由 startRelayJob 边读流边写，不再一上来就报完成
-          status: 'downloading',
+          status: canDownloadNowWeb() ? 'waiting' : 'waiting_wifi',
           savedToDisk: false,
           finished: 0,
           total: 0,
           unit: 'byte',
+          finishedBytes: 0,
+          totalBytes: 0,
           errorNum: 0,
           createdAt: now,
           updatedAt: now,
         };
-        void db.downloads.put(entry).then(() => refresh());
-        toast(`《${detail.title}》开始下载，进度见下载列表`, 'info');
-        void startRelayJob(entry);
+        void db.downloads.put(entry).then(() => {
+          refresh();
+          scheduleNext();
+        });
+        toast(canDownloadNowWeb() ? `《${detail.title}》已加入下载队列（最多同时 5 个）` : `《${detail.title}》等待 WLAN 后下载`, 'info');
         return;
       }
       void (async () => {
@@ -346,6 +423,77 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
       window.removeEventListener(ADD_TASK_EVENT, onAdd);
     };
   }, [refresh, scheduleNext, startRelayJob, toast]);
+
+  // —— 仅 WLAN 策略：切换为流量时暂停/挂起，回到 Wi-Fi 自动续下；下载数为 5 并发队列 ——
+  useEffect(() => {
+    const syncNetworkPolicy = async () => {
+      const allowed = canDownloadNowWeb();
+      if (!allowed) {
+        for (const [id, handle] of running.current) {
+          handle.pause.pause();
+          void updateEntry(id, { status: 'waiting_wifi' });
+        }
+        for (const [id, job] of relayJobs.current) {
+          job.paused = true;
+          void updateEntry(id, { status: 'waiting_wifi' });
+        }
+        const all = await db.downloads.toArray();
+        const now = Date.now();
+        for (const t of all) {
+          if (t.status === 'waiting') {
+            await db.downloads.update(t.id, { status: 'waiting_wifi', updatedAt: now });
+          }
+        }
+        refresh();
+        return;
+      }
+      // 已恢复 Wi-Fi：先恢复被网络策略挂起、仍占着运行槽位的任务
+      const all = await db.downloads.toArray();
+      const byId = new Map(all.map((t) => [t.id, t]));
+      for (const [id, handle] of running.current) {
+        if (byId.get(id)?.status === 'waiting_wifi') {
+          handle.pause.resume();
+          await updateEntry(id, { status: 'downloading' });
+        }
+      }
+      for (const [id, job] of relayJobs.current) {
+        if (byId.get(id)?.status === 'waiting_wifi') {
+          job.paused = false;
+          job.resume();
+          await updateEntry(id, { status: 'downloading' });
+        }
+      }
+      const now = Date.now();
+      for (const t of all) {
+        if (t.status === 'waiting_wifi' && !running.current.has(t.id) && !relayJobs.current.has(t.id)) {
+          await db.downloads.update(t.id, { status: 'waiting', updatedAt: now });
+        }
+      }
+      refresh();
+      scheduleNext();
+    };
+    const onCustom = () => void syncNetworkPolicy();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === DOWNLOAD_NETWORK_KEY) void syncNetworkPolicy();
+    };
+    const onConn = () => void syncNetworkPolicy();
+    const conn = typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { connection?: { addEventListener?: (type: string, cb: () => void) => void; removeEventListener?: (type: string, cb: () => void) => void } }).connection
+      : undefined;
+    window.addEventListener('yxj-download-network', onCustom);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('online', onConn);
+    window.addEventListener('offline', onConn);
+    conn?.addEventListener?.('change', onConn);
+    void syncNetworkPolicy();
+    return () => {
+      window.removeEventListener('yxj-download-network', onCustom);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('online', onConn);
+      window.removeEventListener('offline', onConn);
+      conn?.removeEventListener?.('change', onConn);
+    };
+  }, [refresh, scheduleNext, updateEntry]);
 
   // 抽屉打开时：刷新保存能力与任务列表，并启动排队中的任务
   useEffect(() => {
@@ -410,9 +558,12 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
   /** Blob 随页面刷新丢失（内存产物不入库）：在手势内重选保存位置后整集重下 */
   const onRedownload = async (entry: DownloadTaskEntry) => {
     if (!supportsChunkCache()) {
-      await updateEntry(entry.id, { status: 'downloading', savedToDisk: false, finished: 0, total: 0, unit: 'byte' });
-      void startRelayJob(entry);
-      toast(`《${entry.title}》重新开始下载`, 'info');
+      await updateEntry(entry.id, {
+        status: canDownloadNowWeb() ? 'waiting' : 'waiting_wifi',
+        savedToDisk: false, finished: 0, total: 0, unit: 'byte', finishedBytes: 0, totalBytes: 0,
+      });
+      scheduleNext();
+      toast(`《${entry.title}》已重新加入下载队列`, 'info');
       return;
     }
     try {
@@ -433,6 +584,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     const relay = relayJobs.current.get(entry.id);
     if (relay) {
       relay.abort.abort();
+      relay.resume();
       relayJobs.current.delete(entry.id);
     }
     const handle = running.current.get(entry.id);
@@ -451,6 +603,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
     await clearDownloadChunks(entry.id);
     await db.downloads.delete(entry.id);
     refresh();
+    scheduleNextRef.current();
     // 终态（已完成/失败）删的是记录而非终止任务；fs 直写的文件在用户选定的位置，不受影响
     toast(
       pending
@@ -478,6 +631,7 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
 
   const statusLabel: Record<DownloadTaskEntry['status'], string> = {
     waiting: '排队中',
+    waiting_wifi: '等待 WLAN',
     downloading: '下载中',
     paused: '已暂停',
     completed: '已完成',
@@ -522,15 +676,13 @@ export function DownloadManager({ isOpen, onClose }: { isOpen: boolean; onClose:
                 <p className="text-sm text-content truncate">{t.title}</p>
                 <p className="text-xs text-faint">
                   {t.format.toUpperCase()} · {entryLabel(t)}
-                  {t.status === 'downloading'
-                    ? t.unit === 'byte'
-                      ? t.total > 0
-                        ? ` · ${formatBytes(t.finished)}/${formatBytes(t.total)}`
-                        : ` · 已获取 ${formatBytes(t.finished)}（总计未知，仍在接收）`
-                      : t.total > 0
-                        ? ` · ${t.finished}/${t.total} 分片`
-                        : ''
-                    : ''}
+                  {(() => {
+                    const original = t.totalBytes && t.totalBytes > 0 ? t.totalBytes : (t.unit === 'byte' ? t.total : 0);
+                    const done = t.finishedBytes && t.finishedBytes > 0 ? t.finishedBytes : (t.unit === 'byte' ? t.finished : 0);
+                    const pct = t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : (t.status === 'completed' ? 100 : 0);
+                    return ` · ${original > 0 ? `原视频 ${formatBytes(original)}` : '原视频大小统计中'} · 进度 ${pct}%`
+                      + (t.status === 'downloading' && done > 0 ? ` · 已下 ${formatBytes(done)}` : '');
+                  })()}
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">

@@ -35,6 +35,16 @@ function formatBuildStamp(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function getBridge(): {
+  getServerUrl?: () => string;
+  setServerUrl?: (url: string) => void;
+} | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as Record<string, unknown>;
+  const bridge = w.LibreTVNative || w.yxjNative || w.__YXJ_BRIDGE__ || w.bridge;
+  return (bridge as { getServerUrl?: () => string; setServerUrl?: (url: string) => void } | undefined) ?? null;
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const store = useAppStore();
@@ -44,7 +54,15 @@ export default function SettingsPage() {
   const [activeSite, setActiveSite] = useState<string>('recommended');
   const [clearMarksOpen, setClearMarksOpen] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [downloadNetwork, setDownloadNetwork] = useState<'wifi_only' | 'wifi_mobile'>('wifi_only');
+  const [downloadNetwork, setDownloadNetwork] = useState<'wifi_only' | 'wifi_mobile'>(() => {
+    if (typeof window === 'undefined') return 'wifi_only';
+    try {
+      const v = window.localStorage.getItem('yxj-download-network');
+      return v === 'wifi_mobile' ? 'wifi_mobile' : 'wifi_only';
+    } catch {
+      return 'wifi_only';
+    }
+  });
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
@@ -54,35 +72,6 @@ export default function SettingsPage() {
   const [cacheEnabled, setCacheEnabled] = useState(() => loadCacheSettings().enabled);
   const [summary, setSummary] = useState<CacheSummary>({ segments: 0, bytes: 0, episodes: 0 });
   const [clearing, setClearing] = useState(false);
-
-  // 手机端后台保活权限状态
-  const [hasOverlay, setHasOverlay] = useState<boolean | null>(null);
-  const [batteryIgnored, setBatteryIgnored] = useState<boolean | null>(null);
-
-  const getBridge = () => {
-    if (typeof window === 'undefined') return null;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return (window as any).LibreCast ?? null;
-  };
-
-  const refreshNativeStatus = useCallback(() => {
-    const bridge = getBridge();
-    if (!bridge) return;
-    if (typeof bridge.hasOverlayPermission === 'function') {
-      try {
-        setHasOverlay(Boolean(bridge.hasOverlayPermission()));
-      } catch {
-        setHasOverlay(null);
-      }
-    }
-    if (typeof bridge.isIgnoringBatteryOptimizations === 'function') {
-      try {
-        setBatteryIgnored(Boolean(bridge.isIgnoringBatteryOptimizations()));
-      } catch {
-        setBatteryIgnored(null);
-      }
-    }
-  }, []);
 
   const refreshCache = useCallback(() => {
     void getCacheSummary().then(setSummary);
@@ -109,25 +98,27 @@ export default function SettingsPage() {
       }
     }
     refreshCache();
-    refreshNativeStatus();
-    window.addEventListener('focus', refreshNativeStatus);
-    document.addEventListener('visibilitychange', refreshNativeStatus);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === 'yxj-download-network') {
+        setDownloadNetwork(e.newValue === 'wifi_mobile' ? 'wifi_mobile' : 'wifi_only');
+      }
+    };
+    window.addEventListener('storage', onStorage);
     const onScroll = () => setScrolled(window.scrollY > 12);
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
-      window.removeEventListener('focus', refreshNativeStatus);
-      document.removeEventListener('visibilitychange', refreshNativeStatus);
+      window.removeEventListener('storage', onStorage);
       window.removeEventListener('scroll', onScroll);
     };
-  }, [refreshCache, refreshNativeStatus]);
+  }, [refreshCache]);
 
   return (
     <div className="relative min-h-screen flex flex-col bg-transparent text-content dark:bg-none dark:bg-[#0b101a]">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav transparentHome scrolled={scrolled} />
 
       {/* 统一吸顶标题栏：与安卓 SettingsScreen 对齐 */}
-      <header className="sticky top-0 z-30 border-b border-line/60 bg-white/70 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:top-14 sm:pt-4">
+      <header className="sticky top-0 z-30 border-b border-line/60 bg-[#EEF2FF]/85 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/85 sm:top-14 sm:pt-4">
         <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
           <button
             type="button"
@@ -140,7 +131,8 @@ export default function SettingsPage() {
             </svg>
           </button>
           <div className="min-w-0">
-            <h1 className="text-[24px] font-bold leading-tight tracking-tight text-content">设置</h1>
+            <h1 className="text-[22px] font-bold leading-tight tracking-tight text-content">设置</h1>
+            <p className="mt-0.5 truncate text-[11px] text-faint">播放、下载与存储</p>
           </div>
         </div>
       </header>
@@ -230,6 +222,7 @@ export default function SettingsPage() {
                     setDownloadNetwork(opt.id as 'wifi_only' | 'wifi_mobile');
                     try {
                       localStorage.setItem('yxj-download-network', opt.id);
+                      window.dispatchEvent(new CustomEvent('yxj-download-network', { detail: opt.id }));
                     } catch {}
                   }}
                   className={cn(
@@ -264,67 +257,6 @@ export default function SettingsPage() {
               refreshCache();
               setClearing(false);
               toast('本地缓存已清理', 'success');
-            }}
-          />
-        </SettingsGroup>
-
-        {/* 分组 3：后台保活与投屏权限（华为 / 鸿蒙重点优化） */}
-        <SettingsGroup title="通知与后台">
-          <SettingActionRow
-            title="控制中心媒体卡"
-            subtitle="开启通知后，锁屏与下拉控制中心会显示歌曲、封面和播放按钮"
-            badge={{ text: '已开启', ok: true }}
-            actionLabel="去开启"
-            onClick={() => toast('请在系统设置中允许影小集发送通知', 'info')}
-          />
-          <SettingActionRow
-            title="电池优化白名单"
-            subtitle="防止省电策略中断后台投屏"
-            badge={
-              batteryIgnored !== null
-                ? { text: batteryIgnored ? '已放行' : '未放行', ok: batteryIgnored }
-                : undefined
-            }
-            actionLabel={batteryIgnored ? '已放行' : '去放行'}
-            onClick={() => {
-              const bridge = getBridge();
-              if (bridge && typeof bridge.requestIgnoreBatteryOptimizations === 'function') {
-                bridge.requestIgnoreBatteryOptimizations();
-              } else {
-                toast('请在手机客户端中使用此功能', 'info');
-              }
-            }}
-          />
-          <SettingActionRow
-            title="应用详情与通知设置"
-            subtitle="开启通知权限；多任务界面下滑卡片加锁防清理"
-            actionLabel="去设置"
-            primary
-            onClick={() => {
-              const bridge = getBridge();
-              if (bridge && typeof bridge.openStartupManager === 'function') {
-                bridge.openStartupManager();
-              } else {
-                toast('请在手机客户端中使用此功能', 'info');
-              }
-            }}
-          />
-          <SettingActionRow
-            title="悬浮窗保活权限"
-            subtitle="投屏时豁免鸿蒙后台墓碑冻结"
-            badge={
-              hasOverlay !== null
-                ? { text: hasOverlay ? '已授权' : '未授权', ok: hasOverlay }
-                : undefined
-            }
-            actionLabel={hasOverlay ? '已授权' : '去授权'}
-            onClick={() => {
-              const bridge = getBridge();
-              if (bridge && typeof bridge.requestOverlayPermission === 'function') {
-                bridge.requestOverlayPermission();
-              } else {
-                toast('请在手机客户端中使用此功能', 'info');
-              }
             }}
           />
         </SettingsGroup>
@@ -543,7 +475,6 @@ const GROUP_ICONS: Record<string, string> = {
   播放设置: 'M8 5.5v13l11-6.5-11-6.5Z',
   下载与存储: 'M12 4v10m0 0 4-4m-4 4-4-4M5 19h14',
   缓存与存储: 'M12 4v10m0 0 4-4m-4 4-4-4M5 19h14',
-  通知与后台: 'M6 16V10a6 6 0 1 1 12 0v6l1.5 2h-15L6 16Zm4 4h4',
   后台保活与权限: 'M6 16V10a6 6 0 1 1 12 0v6l1.5 2h-15L6 16Zm4 4h4',
   外观与关于: 'M12 4a8 8 0 1 0 0 16c1.4 0 2-1 1.4-2-.7-1.2.1-2.4 1.5-2.4H18a3 3 0 0 0 3-3A8.6 8.6 0 0 0 12 4Z',
   站点与外观: 'M12 4a8 8 0 1 0 0 16c1.4 0 2-1 1.4-2-.7-1.2.1-2.4 1.5-2.4H18a3 3 0 0 0 3-3A8.6 8.6 0 0 0 12 4Z',

@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { useTvMode } from '@/lib/tv-mode';
 import { Header } from '@/components/header';
-import { DetailModal } from '@/components/detail-modal';
 import { SmartImage } from '@/components/smart-image';
 import { api } from '@/lib/client-api';
 import { useAppStore, resolveSource } from '@/lib/store';
@@ -68,7 +67,6 @@ export default function DramaPage() {
   const [remoteLoading, setRemoteLoading] = useState(false);
   const [remoteError, setRemoteError] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
-  const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   // 三个列表按设计稿默认横滑一行，点「查看更多」再摊成网格
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ hot: true, rising: true, sweet: true });
 
@@ -245,26 +243,38 @@ export default function DramaPage() {
   }, [localMatches, remoteItems]);
 
   const openItem = (item: DoubanItem, raw?: SearchResultItem) => {
-    if (raw) {
-      setDetailItem(raw);
+    // 全端统一：点击短剧直接进入详情页，在详情页内切换片源和选集
+    let target = raw;
+    if (!target) {
+      const [key, vodId] = item.id.split(':');
+      const src = sources.find((s) => s.key === key);
+      if (src && vodId) {
+        target = {
+          sourceKey: src.key,
+          sourceName: src.name,
+          sourceUrl: src.url,
+          vodId,
+          name: item.title,
+          pic: item.cover,
+          remarks: item.remarks,
+          typeName: '短剧',
+        };
+      }
+    }
+    if (!target) {
+      router.push(`/?s=${encodeURIComponent(item.title)}`);
       return;
     }
-    const [key, vodId] = item.id.split(':');
-    const src = sources.find((s) => s.key === key);
-    if (src && vodId) {
-      setDetailItem({
-        sourceKey: src.key,
-        sourceName: src.name,
-        sourceUrl: src.url,
-        vodId,
-        name: item.title,
-        pic: item.cover,
-        remarks: item.remarks,
-        typeName: '短剧',
-      });
-      return;
-    }
-    router.push(`/?s=${encodeURIComponent(item.title)}`);
+    const q = new URLSearchParams({
+      source: target.sourceKey,
+      sourceName: target.sourceName || '',
+      sourceUrl: target.sourceUrl || '',
+      id: target.vodId,
+      title: target.name,
+      pic: target.pic || '',
+      type: target.typeName || '',
+    });
+    router.push(`/detail?${q.toString()}`);
   };
 
   const toggleExpand = (key: string) =>
@@ -439,8 +449,6 @@ export default function DramaPage() {
           </>
         )}
       </main>
-
-      <DetailModal item={detailItem} onClose={() => setDetailItem(null)} />
     </div>
   );
 }

@@ -496,7 +496,18 @@ function SearchPageContent() {
                       key={group.key}
                       group={group}
                       sources={querySources}
-                      onOpen={(item) => setDetailItem(item)}
+                      onOpen={(item) => {
+                        const q = new URLSearchParams({
+                          source: item.sourceKey,
+                          sourceName: item.sourceName || '',
+                          sourceUrl: item.sourceUrl || '',
+                          id: item.vodId,
+                          title: item.name,
+                          pic: item.pic || '',
+                          type: item.typeName || '',
+                        });
+                        router.push(`/detail?${q.toString()}`);
+                      }}
                     />
                   ))}
                 </div>

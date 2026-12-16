@@ -57,7 +57,7 @@ export interface SegmentMetaEntry {
   lastAccess: number;
 }
 
-export type DownloadStatus = 'waiting' | 'downloading' | 'paused' | 'completed' | 'error';
+export type DownloadStatus = 'waiting' | 'waiting_wifi' | 'downloading' | 'paused' | 'completed' | 'error';
 
 export interface DownloadTaskEntry {
   id: string;
@@ -81,6 +81,10 @@ export interface DownloadTaskEntry {
   total: number;
   /** finished/total 的单位：'byte' 表示按字节统计（服务器中转的整集下载），缺省按分片 */
   unit?: 'byte' | 'segment';
+  /** 已下载字节数（分片下载用于展示与估算原视频大小） */
+  finishedBytes?: number;
+  /** 原视频字节大小（直链为精确值，HLS 按已下分片估算，完成后为精确值） */
+  totalBytes?: number;
   errorNum: number;
   createdAt: number;
   updatedAt: number;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { buildImageCandidates } from '@/lib/utils';
 import { cacheCoverImage, getCachedCoverUrl } from '@/lib/image-cache';
 
@@ -22,7 +22,7 @@ interface SmartImageProps {
  * - 未命中时按 buildImageCandidates 顺序加载，加载成功后异步写入本机缓存；
  * - 全部失败后触发 onExhausted 并停止渲染，由调用方展示占位图。
  */
-export function SmartImage({
+function SmartImageInner({
   url,
   mode,
   customProxy = '',
@@ -80,3 +80,5 @@ export function SmartImage({
     />
   );
 }
+
+export const SmartImage = memo(SmartImageInner);

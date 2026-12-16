@@ -45,6 +45,7 @@ ssh -p "$SSH_PORT" $SSH_OPTS "$SERVER" "mkdir -p '$DEPLOY_DIR'" \
 RSYNC_OPTS=(
   -az --delete --human-readable
   --exclude 'node_modules/'
+  --exclude 'node_modules.*/'
   --exclude 'public/downloads/'
   --exclude '.next/'
   --exclude '.git/'

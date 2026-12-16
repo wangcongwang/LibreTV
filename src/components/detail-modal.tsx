@@ -23,7 +23,7 @@ import { Icon } from './icon';
  * 影视详情页弹窗：
  * 顶部深色预览封面（带播放按钮与进度条）+ 下方圆角内容区（标题评分、元信息、立即播放/缓存/复制操作栏、选集网格、可展开简介）。
  */
-export function DetailModal({ item: initialItem, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
+export function DetailModal({ item: initialItem, onClose, pageMode = false }: { item: SearchResultItem | null; onClose: () => void; pageMode?: boolean }) {
   const [item, setItem] = useState<SearchResultItem | null>(initialItem);
   useEffect(() => {
     setItem(initialItem);
@@ -55,7 +55,7 @@ export function DetailModal({ item: initialItem, onClose }: { item: SearchResult
     void import('@/components/player-shell');
   }, [item, router]);
 
-  useFocusTrap(Boolean(item), panelRef);
+  useFocusTrap(Boolean(item) && !pageMode, panelRef);
 
   useEffect(() => {
     setPosterFailed(false);
@@ -64,13 +64,13 @@ export function DetailModal({ item: initialItem, onClose }: { item: SearchResult
 
   // 弹窗打开期间锁定背景滚动
   useEffect(() => {
-    if (!item) return;
+    if (!item || pageMode) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [item]);
+  }, [item, pageMode]);
 
   useEffect(() => {
     if (!item) {
@@ -140,6 +140,54 @@ export function DetailModal({ item: initialItem, onClose }: { item: SearchResult
     return () => window.removeEventListener('keydown', handler);
   }, [item, onClose]);
 
+
+  useEffect(() => {
+    if (!pageMode || !item) return;
+    const controller = new AbortController();
+    switchAbortRef.current = controller;
+    setSwitchOpen(true);
+    setSwitchLoading(true);
+    setSwitchError('');
+    setSwitchList([]);
+    void (async () => {
+      try {
+        const st = useAppStore.getState();
+        const sources = st.selectedKeys
+          .map((key) => resolveSource(st, key))
+          .filter((x): x is NonNullable<typeof x> => Boolean(x && x.url));
+        if (sources.length === 0) {
+          setSwitchList([]);
+          setSwitchLoading(false);
+          return;
+        }
+        const res = await api.search(item.name, sources, st.yellowFilter, { signal: controller.signal });
+        const title = item.name.trim().toLowerCase();
+        const seen = new Set<string>();
+        const list: SearchResultItem[] = [];
+        for (const it of res.list || []) {
+          const nm = (it.name || '').trim().toLowerCase();
+          const match = nm === title || nm.includes(title) || title.includes(nm);
+          if (!match) continue;
+          if (it.sourceKey === item.sourceKey && it.vodId === item.vodId) continue;
+          const key = `${it.sourceKey}|${it.vodId}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          list.push(it);
+          if (list.length >= 20) break;
+        }
+        setSwitchList(list);
+      } catch (err) {
+        if (!(err instanceof DOMException && err.name === 'AbortError')) {
+          setSwitchError(err instanceof Error ? err.message : '获取其他片源失败');
+        }
+      } finally {
+        setSwitchLoading(false);
+      }
+    })();
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageMode, item?.sourceKey, item?.vodId, item?.name]);
+
   if (!item) return null;
 
   const episodes = detail ? (reversed ? [...detail.episodes].reverse() : detail.episodes) : [];
@@ -195,6 +243,14 @@ export function DetailModal({ item: initialItem, onClose }: { item: SearchResult
     } finally {
       setSwitchLoading(false);
     }
+  };
+
+  const applySwitch = (cand: SearchResultItem) => {
+    setSwitchOpen(false);
+    setResumeInfo(null);
+    setDetail(null);
+    setItem(cand);
+    toast(`已切换到 ${cand.sourceName}`, 'success');
   };
 
   const play = async (index: number, overridePosition?: number) => {
@@ -291,30 +347,91 @@ export function DetailModal({ item: initialItem, onClose }: { item: SearchResult
 
   if (!item) return null;
 
+  const sourcePills = pageMode && (switchLoading || switchList.length > 0) ? (
+    <div className="mt-4">
+      <div className="flex items-center justify-between">
+        <p className="text-[13px] font-semibold text-muted">
+          播放源（{switchLoading ? '加载中...' : switchList.length + 1}）
+        </p>
+        <span className="text-[11px] text-faint">点击切换片源</span>
+      </div>
+      <div className="mt-2 flex gap-2 overflow-x-auto pb-1 scrollbar-thin">
+        <button
+          type="button"
+          className="flex h-9 shrink-0 items-center rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-3.5 text-[12.5px] font-bold text-white shadow-sm"
+        >
+          {(item.sourceName || item.sourceKey)} · 当前
+        </button>
+        {switchList.map((cand) => (
+          <button
+            key={`${cand.sourceKey}|${cand.vodId}`}
+            type="button"
+            onClick={() => applySwitch(cand)}
+            className="flex h-9 shrink-0 items-center rounded-full border border-line bg-chip px-3.5 text-[12.5px] font-medium text-content active:scale-95"
+          >
+            {cand.sourceName || cand.sourceKey}
+          </button>
+        ))}
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div
-      className={cn('fixed inset-0 z-[60] flex animate-fade-in justify-center bg-black/60', isTv ? 'items-center' : 'items-end')}
+      className={cn(
+        pageMode
+          ? 'relative min-h-screen w-full overflow-x-hidden bg-transparent text-content'
+          : 'fixed inset-0 z-[60] flex animate-fade-in justify-center bg-black/60',
+        !pageMode && (isTv ? 'items-center' : 'items-end')
+      )}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!pageMode && e.target === e.currentTarget) onClose();
       }}
     >
+      {pageMode && (
+        <header className="sticky top-0 z-30 border-b border-line/60 bg-[#EEF2FF]/85 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/85">
+          <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="返回"
+              className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-content active:scale-95"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-[22px] font-bold leading-tight tracking-tight text-content">{info?.title || item.name}</h1>
+              {metaText && <p className="mt-0.5 truncate text-[11px] text-faint">{metaText}</p>}
+            </div>
+          </div>
+        </header>
+      )}
       <div
         ref={panelRef}
         tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
+        role={pageMode ? undefined : 'dialog'}
+        aria-modal={pageMode ? undefined : 'true'}
         aria-label={`${item.name} 详情`}
         className={cn(
-          'relative flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]',
-          isTv && 'max-h-[86dvh] max-w-[780px] rounded-[24px] sm:mb-0 sm:max-w-[780px]'
+          pageMode
+            ? 'relative mx-auto flex min-h-[calc(100vh-64px)] w-full max-w-[720px] flex-col bg-transparent text-content outline-none'
+            : 'relative flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]',
+          !pageMode && isTv && 'max-h-[86dvh] max-w-[780px] rounded-[24px] sm:mb-0 sm:max-w-[780px]'
         )}
       >
         {/* 拖动条 */}
-        <div className="flex shrink-0 justify-center pb-1 pt-2.5">
-          <span className="h-1 w-9 rounded-full bg-black/15 dark:bg-white/25" />
-        </div>
+        {!pageMode && (
+          <div className="flex shrink-0 justify-center pb-1 pt-2.5">
+            <span className="h-1 w-9 rounded-full bg-black/15 dark:bg-white/25" />
+          </div>
+        )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(24px+env(safe-area-inset-bottom))] pt-2 scrollbar-thin">
+        <div className={cn(
+          'min-h-0 flex-1 overflow-y-auto px-4 pb-[calc(24px+env(safe-area-inset-bottom))] scrollbar-thin',
+          pageMode ? 'pt-4' : 'pt-2'
+        )}>
           {/* 海报 + 标题 / 来源 / 元信息 / 简介 */}
           <div className="flex gap-3">
             <div className="h-[112px] w-[84px] shrink-0 overflow-hidden rounded-[10px] bg-chip">
@@ -362,6 +479,8 @@ export function DetailModal({ item: initialItem, onClose }: { item: SearchResult
               )}
             </div>
           </div>
+
+          {sourcePills}
 
           <div className="mt-4">
             {loading && (
@@ -495,13 +614,7 @@ export function DetailModal({ item: initialItem, onClose }: { item: SearchResult
                     <li key={`${cand.sourceKey}|${cand.vodId}`}>
                       <button
                         type="button"
-                        onClick={() => {
-                          setSwitchOpen(false);
-                          setResumeInfo(null);
-                          setDetail(null);
-                          setItem(cand);
-                          toast(`已切换到 ${cand.sourceName}`, 'success');
-                        }}
+                        onClick={() => applySwitch(cand)}
                         className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-chip px-3 py-2.5 text-left active:scale-[0.99]"
                       >
                         <div className="min-w-0">

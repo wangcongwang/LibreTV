@@ -174,9 +174,13 @@ export default function DownloadsPage() {
 
   const renderTaskRow = (t: DownloadTaskEntry) => {
             const cat = classifyTask(t);
-            const pct = t.total > 0 ? Math.min(100, Math.round((t.finished / t.total) * 100)) : 0;
+            const pct = t.total > 0
+              ? Math.min(100, Math.round((t.finished / t.total) * 100))
+              : (t.status === 'completed' ? 100 : 0);
             const byBytes = t.unit === 'byte';
             const sizeKnown = t.total > 0;
+            const originalBytes = t.totalBytes && t.totalBytes > 0 ? t.totalBytes : (byBytes ? t.total : 0);
+            const doneBytes = t.finishedBytes && t.finishedBytes > 0 ? t.finishedBytes : (byBytes ? t.finished : 0);
             const track = cat === 'music' ? resolveTrackForTask(t) : null;
             const matchedHistory =
               cat !== 'music'
@@ -282,29 +286,24 @@ export default function DownloadsPage() {
                     {track ? track.name : displayTitle}
                   </p>
                   <p className="mt-0.5 truncate text-[11.5px] text-neutral-400">
-                    {track
-                      ? `${track.artist} · ${t.format.toUpperCase()}`
-                      : `${t.format.toUpperCase()} · ${
-                          t.total > 0
-                            ? t.unit === 'byte'
-                              ? formatBytes(t.total)
-                              : `${t.total} 分片`
-                            : '离线缓存'
-                        }`}
+                    {track ? `${track.artist} · ${t.format.toUpperCase()}` : t.format.toUpperCase()}
+                    {` · ${originalBytes > 0 ? `原视频 ${formatBytes(originalBytes)}` : '原视频大小统计中'}`}
                   </p>
                   <div className="mt-1 flex items-center gap-1.5">
                     {t.status === 'completed' ? (
                       <span className="rounded bg-black/[0.05] px-1.5 py-[1px] text-[10px] text-neutral-500 dark:bg-white/10 dark:text-muted">
-                        {t.savedToDisk === false ? '待保存' : '已下载'}
+                        {t.savedToDisk === false ? '待保存' : '已下载'} · 进度 100%
                       </span>
                     ) : t.status === 'error' ? (
-                      <span className="text-[11px] font-medium text-rose-500">下载失败</span>
+                      <span className="text-[11px] font-medium text-rose-500">下载失败 · 进度 {pct}%</span>
+                    ) : t.status === 'waiting_wifi' ? (
+                      <span className="text-[11px] font-medium text-amber-500">等待 WLAN · 连上 Wi-Fi 后自动继续 · 进度 {pct}%</span>
                     ) : (
                       <span className="text-[11px] font-medium text-[#6366f1] dark:text-[#a5b4fc]">
-                        {t.status === 'paused' ? '已暂停' : t.status === 'waiting' ? '排队中' : '正在下载'}
-                        {byBytes
-                          ? ` ${formatBytes(t.finished)}${sizeKnown ? ` / ${formatBytes(t.total)}（${pct}%）` : ''}`
-                          : ` ${pct}%${sizeKnown ? ` · ${t.finished}/${t.total}` : ''}`}
+                        {t.status === 'paused' ? '已暂停' : t.status === 'waiting' ? '排队中' : '正在下载'} · 进度 {pct}%
+                        {t.status === 'downloading' && doneBytes > 0
+                          ? ` · 已下 ${formatBytes(doneBytes)}${originalBytes > 0 ? ` / ${formatBytes(originalBytes)}` : ''}`
+                          : ''}
                       </span>
                     )}
                   </div>
