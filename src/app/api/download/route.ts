@@ -261,7 +261,14 @@ export async function GET(req: Request) {
       type.includes('mpegurl') || type.includes('m3u8') || target.toLowerCase().split(/[?#]/, 1)[0].endsWith('.m3u8');
 
     if (!isPlaylist) {
-      const ext = /\.(mp4|m4v|ts|flv|mkv|webm)$/i.exec(target.split(/[?#]/, 1)[0])?.[1]?.toLowerCase() ?? 'mp4';
+      const knownExt = /\.(mp3|m4a|aac|flac|wav|ogg|mp4|m4v|ts|flv|mkv|webm)$/i.exec(title)?.[1]?.toLowerCase();
+      const urlExt = /\.(mp3|m4a|aac|flac|wav|ogg|mp4|m4v|ts|flv|mkv|webm)$/i.exec(target.split(/[?#]/, 1)[0])?.[1]?.toLowerCase();
+      const lowerType = type.toLowerCase();
+      const isAudio = lowerType.startsWith('audio/') || knownExt !== undefined && /^(mp3|m4a|aac|flac|wav|ogg)$/.test(knownExt);
+      const ext = urlExt || knownExt || (isAudio
+        ? (lowerType.includes('mp4') || lowerType.includes('m4a') ? 'm4a' : 'mp3')
+        : 'mp4');
+      const baseTitle = title.replace(/\.(mp3|m4a|aac|flac|wav|ogg|mp4|m4v|ts|flv|mkv|webm)$/i, '');
       const body = head.body;
       if (!body) return NextResponse.json({ error: '源站无响应体' }, { status: 502 });
       // 源站给了长度就透传：前端据此显示百分比，否则只能报已下载体积
@@ -269,7 +276,7 @@ export async function GET(req: Request) {
       return new Response(body, {
         headers: {
           'content-type': type || 'application/octet-stream',
-          'content-disposition': contentDisposition(`${title}.${ext}`),
+          'content-disposition': contentDisposition(`${baseTitle}.${ext}`),
           'cache-control': 'no-store',
           'x-accel-buffering': 'no',
           ...(length ? { 'content-length': length } : {}),

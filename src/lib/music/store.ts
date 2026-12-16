@@ -324,44 +324,74 @@ function isSameTrack(a: Track, b: Track | null): boolean {
 }
 
 /** 通过服务端代理把「歌名 + 歌手」解析成可播放直链 */
-export async function resolvePlayable(track: Track): Promise<{ track: Track; url: string; trial: boolean }> {
-  if (track.previewUrl) return { track, url: track.previewUrl, trial: true };
+export async function resolvePlayable(
+  track: Track,
+  opts: { allowPreview?: boolean } = {}
+): Promise<{ track: Track; url: string; trial: boolean }> {
+  const allowPreview = opts.allowPreview !== false;
 
-  if (track.id) {
-    const res = await fetch(
-      `/api/music?type=url&source=${encodeURIComponent(track.source)}&id=${encodeURIComponent(track.id)}&br=320&name=${encodeURIComponent(track.name)}&artist=${encodeURIComponent(track.artist)}`
-    );
-    const data = (await res.json()) as { ok?: boolean; url?: string; trial?: boolean; error?: string };
-    if (data?.url) return { track, url: data.url, trial: Boolean(data.trial) };
-  }
+  const fetchResolvedUrl = async (target: Track): Promise<{ track: Track; url: string; trial: boolean } | null> => {
+    if (!target.id || !target.source) return null;
+    try {
+      const res = await fetch(
+        `/api/music?type=url&source=${encodeURIComponent(target.source)}&id=${encodeURIComponent(target.id)}&br=320&name=${encodeURIComponent(target.name)}&artist=${encodeURIComponent(target.artist)}`
+      );
+      if (!res.ok) return null;
+      const data = (await res.json()) as { ok?: boolean; url?: string; trial?: boolean; error?: string };
+      if (!data?.url) return null;
+      if (!allowPreview && data.trial) return null;
+      return { track: target, url: data.url, trial: Boolean(data.trial) };
+    } catch {
+      return null;
+    }
+  };
+
+  // 播放允许使用试听直链；下载（allowPreview=false）跳过试听，继续找完整音源
+  if (track.previewUrl && allowPreview) return { track, url: track.previewUrl, trial: true };
+
+  const direct = await fetchResolvedUrl(track);
+  if (direct) return direct;
 
   const query = `${track.name} ${track.artist}`.trim();
-  const res = await fetch(`/api/music?type=search&source=netease&name=${encodeURIComponent(query)}&count=8`);
-  const data = (await res.json()) as {
-    ok?: boolean;
-    list?: Track[];
-    trial?: boolean;
-    error?: string;
-    source?: string;
-  };
-  const list = data?.list ?? [];
-  if (!list.length) throw new Error(data?.error || '音源暂不可用');
-
+  if (!query) throw new Error('音源暂不可用');
   const normalized = (s: string) => s.replace(/[\s（(].*?[)）]/g, '').trim();
-  const hit =
-    list.find((t) => normalized(t.name) === normalized(track.name)) ??
-    list.find((t) => normalized(t.name).includes(normalized(track.name))) ??
-    list[0];
+  const targetName = normalized(track.name);
+  let previewFallback: { track: Track; url: string; trial: boolean } | null = null;
+  let lastError: string | undefined;
 
-  const merged: Track = { ...track, ...hit, duration: hit.duration || track.duration };
-  if (merged.previewUrl) return { track: merged, url: merged.previewUrl, trial: true };
+  // 逐个兜底源搜索：先网易，再酷我（服务端内部还会兜底 iTunes）
+  for (const source of ['netease', 'kuwo']) {
+    let data: { ok?: boolean; list?: Track[]; error?: string };
+    try {
+      const res = await fetch(`/api/music?type=search&source=${source}&name=${encodeURIComponent(query)}&count=8`);
+      data = (await res.json()) as { ok?: boolean; list?: Track[]; error?: string };
+    } catch {
+      continue;
+    }
+    const list = data?.list ?? [];
+    if (!list.length) {
+      lastError = lastError || data?.error;
+      continue;
+    }
+    const exact = list.filter((t) => normalized(t.name) === targetName);
+    const partial = list.filter((t) => normalized(t.name) !== targetName && normalized(t.name).includes(targetName));
+    const rest = list.filter((t) => !exact.includes(t) && !partial.includes(t));
+    const candidates = [...exact, ...partial, ...rest].slice(0, 5);
 
-  const urlRes = await fetch(
-    `/api/music?type=url&source=${encodeURIComponent(merged.source)}&id=${encodeURIComponent(merged.id)}&br=320&name=${encodeURIComponent(merged.name)}&artist=${encodeURIComponent(merged.artist)}`
-  );
-  const urlData = (await urlRes.json()) as { ok?: boolean; url?: string; trial?: boolean; error?: string };
-  if (!urlData?.url) throw new Error(urlData?.error || '该曲目暂无可用音源');
-  return { track: merged, url: urlData.url, trial: Boolean(urlData.trial) };
+    for (const hit of candidates) {
+      if (!hit.id) continue;
+      const merged: Track = { ...track, ...hit, duration: hit.duration || track.duration };
+      if (merged.previewUrl) {
+        if (allowPreview && !previewFallback) previewFallback = { track: merged, url: merged.previewUrl, trial: true };
+        continue;
+      }
+      const resolved = await fetchResolvedUrl(merged);
+      if (resolved) return resolved;
+    }
+  }
+
+  if (previewFallback) return previewFallback;
+  throw new Error(lastError || '该曲目暂无可用音源');
 }
 
 function prefetchNextTrack() {

@@ -10,6 +10,7 @@ import com.yingxiaoji.app.data.model.DownloadTaskEntry
 import com.yingxiaoji.app.data.model.Track
 import com.yingxiaoji.app.data.network.ApiClient
 import com.yingxiaoji.app.data.store.AppStore
+import com.yingxiaoji.app.musicfree.MusicFreePluginEngine
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -25,7 +26,8 @@ import java.util.concurrent.TimeUnit
 class NativeDownloadManager(
     private val context: Context,
     private val api: ApiClient,
-    private val store: AppStore
+    private val store: AppStore,
+    private val musicFreeEngine: MusicFreePluginEngine? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
@@ -115,13 +117,13 @@ class NativeDownloadManager(
     private fun isEpisodeTask(entry: DownloadTaskEntry): Boolean = entry.format != "MP3"
 
     private fun episodeIndexOf(entry: DownloadTaskEntry): Int =
-        entry.episodeIndex
-            ?: Regex("""第\s*0*(\d+)\s*[集话期]""").find(entry.title)?.groupValues?.get(1)?.toIntOrNull()
+        Regex("""第\s*0*(\d+)\s*[集话期]""").find(entry.title)?.groupValues?.get(1)?.toIntOrNull()
+            ?: entry.episodeIndex?.let { it + 1 }
             ?: Int.MAX_VALUE
 
-    /** 去掉标题里的“第 N 集”后缀，作为剧集文件夹名 / 老数据的分组依据。 */
+    /** 去掉标题里的“第 N 集/期”后缀，作为剧集文件夹名 / 老数据的分组依据。 */
     private fun seriesTitleOf(title: String): String =
-        title.replace(Regex("""\s*[·\-–—]?\s*第\s*0*\d+\s*[集话期]\s*$"""), "").trim().ifBlank { title }
+        title.replace(Regex("""\s*[·\-–—]?\s*第\s*0*\d+\s*[集话期](?:[·\-][^\s·\-]+)?\s*$"""), "").trim().ifBlank { title }
 
     private fun videoGroupKey(entry: DownloadTaskEntry): String {
         val source = entry.sourceKey?.takeIf { it.isNotBlank() }
@@ -622,6 +624,74 @@ class NativeDownloadManager(
         return runCatching { URI(base).resolve(ref).toString() }.getOrDefault(ref)
     }
 
+    /**
+     * 下载音乐与在线播放共用同一套取流链路：
+     * 先走 MusicFree 插件音源，再走自带曲目 ID / 跨源匹配 / 插件聚合兜底。
+     * 旧逻辑只调 api.fetchMusicUrl，导致插件音源（如自定义音频源）能播却下载不了。
+     */
+    private suspend fun resolveMusicDownloadUrl(track: Track): String {
+        val source = track.source
+        val query = "${track.name} ${track.artist}".trim()
+        val engine = musicFreeEngine
+
+        // 0. MusicFree 插件音源：直接向插件要播放地址（和在线播放一致）
+        if (source.startsWith("mf:", ignoreCase = true) && engine != null) {
+            val u = runCatching { engine.getMediaSource(track) }.getOrNull()
+            if (!u.isNullOrBlank()) return u
+        }
+
+        // 1. 曲目自带 ID 的标准音源
+        var resolvedTrack = track
+        if (resolvedTrack.id.isBlank() && query.isNotBlank()) {
+            val searchSource = if (source.startsWith("mf:", ignoreCase = true) || source.isBlank()) "netease" else source
+            resolvedTrack = runCatching { api.searchMusic(query, searchSource, 3) }
+                .getOrDefault(emptyList())
+                .firstOrNull() ?: track
+        }
+        if (resolvedTrack.id.isNotBlank() && !resolvedTrack.source.equals("itunes", ignoreCase = true)) {
+            val u = runCatching { api.fetchMusicUrl(resolvedTrack, "320", allowPreview = false) }.getOrNull()
+                ?: runCatching { api.fetchMusicUrl(resolvedTrack, "128", allowPreview = false) }.getOrNull()
+            if (!u.isNullOrBlank()) return u
+        }
+
+        // 2. 按歌名 + 歌手跨源匹配完整音源
+        if (query.isNotBlank()) {
+            val sourcesToTry = listOf(
+                track.source.takeIf { it.isNotBlank() && !it.startsWith("mf:", ignoreCase = true) } ?: "netease",
+                "netease", "joox", "bilibili"
+            ).distinct()
+            for (src in sourcesToTry) {
+                val candidates = runCatching { api.searchMusic(query, src, 5) }.getOrDefault(emptyList())
+                for (cand in candidates) {
+                    val merged = track.copy(
+                        id = cand.id,
+                        source = cand.source,
+                        picId = cand.picId.ifBlank { track.picId },
+                        lyricId = cand.lyricId.ifBlank { track.lyricId },
+                        cover = track.cover ?: cand.cover,
+                        previewUrl = cand.previewUrl
+                    )
+                    val u = runCatching { api.fetchMusicUrl(merged, "320", allowPreview = false) }.getOrNull()
+                        ?: runCatching { api.fetchMusicUrl(merged, "128", allowPreview = false) }.getOrNull()
+                    if (!u.isNullOrBlank()) return u
+                }
+            }
+        }
+
+        // 3. MusicFree 插件聚合兜底：用歌名歌手搜所有已启用插件
+        if (engine != null && query.isNotBlank()) {
+            val candidates = runCatching { engine.search(query, 1, 5) }.getOrDefault(emptyList())
+            for (cand in candidates) {
+                val u = runCatching { engine.getMediaSource(cand) }.getOrNull()
+                if (!u.isNullOrBlank()) return u
+            }
+        }
+
+        // 4. 最后才退回到曲目自带直链（例如搜索接口直接返回的音频地址）
+        if (!track.previewUrl.isNullOrBlank() && track.previewUrl.startsWith("http")) return track.previewUrl
+        return ""
+    }
+
     private fun startDownload(entry: DownloadTaskEntry, track: Track?) {
         // 仅 WLAN 模式：不在 Wi-Fi 上就先挂起，等网络恢复自动续，不偷偷跑流量
         if (!canDownloadNow()) {
@@ -636,13 +706,7 @@ class NativeDownloadManager(
                 store.upsertDownload(entry.copy(status = "downloading"))
                 var targetUrl = entry.url
                 if (targetUrl.isBlank() && track != null) {
-                    val resolvedTrack = if (track.id.isBlank()) {
-                        api.searchMusic("${track.name} ${track.artist}", track.source, 3).firstOrNull() ?: track
-                    } else track
-                    targetUrl = api.fetchMusicUrl(
-                        resolvedTrack,
-                        allowPreview = !(track.preview || track.source == "itunes")
-                    ) ?: ""
+                    targetUrl = resolveMusicDownloadUrl(track)
                 }
                 if (targetUrl.isBlank()) {
                     store.upsertDownload(entry.copy(status = "error"))

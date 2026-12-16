@@ -70,9 +70,11 @@ export async function downloadMusicTrack(track: Track): Promise<{ ok: boolean; e
   await notifyDownloadsUpdated();
 
   try {
-    const resolved = await resolvePlayable(track);
+    // 下载强制拿完整音源，避免 30 秒试听直链被当成完整歌曲保存
+    const resolved = await resolvePlayable(track, { allowPreview: false });
     const audioUrl = resolved.url;
-    const filename = `${sanitizeFilename(title)}.mp3`;
+    const audioExt = /\.(mp3|m4a|aac|flac|wav|ogg)(?:$|[?#])/i.exec(audioUrl)?.[1]?.toLowerCase() ?? 'mp3';
+    const filename = `${sanitizeFilename(title)}.${audioExt}`;
 
     // 走服务端中转后再读流：同源 fetch 不会跨域被挡，也能拿到 content-length 算真实进度
     const relayUrl = buildServerDownloadUrl(audioUrl, filename);

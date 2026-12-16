@@ -471,7 +471,7 @@ private fun DownloadEpisodeRow(
                 .background(colors.chip),
             contentAlignment = Alignment.Center
         ) {
-            Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = colors.muted)
+            Text(compactEpisodeLabel(label), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = colors.muted)
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
@@ -717,10 +717,17 @@ private fun folderKeyOf(task: DownloadTaskEntry): String {
     return "t:${seriesTitleOf(task.title)}:${task.category}"
 }
 
+/**
+ * 集/期序号统一为 1 起始：
+ * 下载任务里 episodeIndex 是 0 起始的播放列表下标，旧数据或标题解析出来的“第 N 集”是 1 起始，
+ * 直接混用会出现角标“第 0 集”而标题写“第 1 集”的错位。
+ */
+private fun episodeNumber(task: DownloadTaskEntry): Int? =
+    Regex("""第\s*0*(\d+)\s*[集话期]""").find(task.title)?.groupValues?.get(1)?.toIntOrNull()
+        ?: task.episodeIndex?.let { it + 1 }
+
 private fun episodeIndexOf(task: DownloadTaskEntry): Int =
-    task.episodeIndex
-        ?: Regex("""第\s*0*(\d+)\s*[集话期]""").find(task.title)?.groupValues?.get(1)?.toIntOrNull()
-        ?: Int.MAX_VALUE
+    episodeNumber(task) ?: Int.MAX_VALUE
 
 private fun episodeLabel(task: DownloadTaskEntry): String {
     val unit = episodeUnitOf(task.typeName, task.title, false, task.totalEpisodes ?: 0)
@@ -728,16 +735,16 @@ private fun episodeLabel(task: DownloadTaskEntry): String {
         val m = Regex("""第\s*(\d{6,8})\s*期(?:[·\-]([^\s·\-]+))?""").find(task.title)
         if (m != null) {
             val tail = m.groupValues.getOrNull(2).orEmpty()
-            return compactEpisodeLabel(if (tail.isBlank()) "第${m.groupValues[1]}期" else "第${m.groupValues[1]}期·$tail")
+            return if (tail.isBlank()) "第${m.groupValues[1]}期" else "第${m.groupValues[1]}期·$tail"
         }
     }
-    val idx = episodeIndexOf(task)
-    if (idx == Int.MAX_VALUE) return "整片"
+    val idx = episodeNumber(task)
+    if (idx == null) return "整片"
     return "第${idx}$unit"
 }
 
 private fun seriesTitleOf(title: String): String =
-    title.replace(Regex("""\s*[·\-–—]?\s*第\s*0*\d+\s*[集话期]\s*$"""), "").trim().ifBlank { title }
+    title.replace(Regex("""\s*[·\-–—]?\s*第\s*0*\d+\s*[集话期](?:[·\-][^\s·\-]+)?\s*$"""), "").trim().ifBlank { title }
 
 /** 下载任务转成可播放的本地曲目；没有落盘文件时返回 null。 */
 private fun musicTrackFromTask(task: DownloadTaskEntry, history: List<HistoryEntry>): Track? {
