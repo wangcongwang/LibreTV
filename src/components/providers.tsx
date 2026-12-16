@@ -13,9 +13,10 @@ import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
 import { canAutoFailover, findFirstAliveSite, markAutoFailover } from '@/lib/site-failover';
 import { useTvMode } from '@/lib/tv-mode';
+import { TvRemote } from './tv-remote';
 
 export function Providers({ children }: { children: ReactNode }) {
-  useTvMode();
+  const isTv = useTvMode();
   const [queryClient] = useState(
     () =>
       new QueryClient({
@@ -114,8 +115,10 @@ export function Providers({ children }: { children: ReactNode }) {
               挂在 Header 里会让 /watch 等不渲染 Header 的页面派发的事件凭空丢失 */}
           <GlobalDownloadManager />
           <GlobalCastBanner />
-          {/* 音乐播放器常驻：音频是单例，切页面不中断；迷你条/播放页按需出现 */}
-          <MusicLayer />
+          {/* 音乐播放器常驻：音频是单例，切页面不中断；迷你条/播放页按需出现（TV 版弱化音乐，不挂载） */}
+          {!isTv && <MusicLayer />}
+          {/* 电视遥控器：方向键空间导航 + 确认/返回键 */}
+          <TvRemote active={isTv} />
           <AuthProvider>{children}</AuthProvider>
         </ToastProvider>
       </ThemeProvider>

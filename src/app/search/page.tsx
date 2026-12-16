@@ -15,6 +15,7 @@ import { SearchHistoryDropdown, useSearchHistory } from '@/components/search-his
 import { EmptyState } from '@/components/states';
 import { useToast } from '@/components/toast';
 import { cn, validateSourceUrl } from '@/lib/utils';
+import { useTvMode } from '@/lib/tv-mode';
 
 const RESULT_PAGE_SIZE = 60;
 
@@ -57,6 +58,7 @@ function SearchPageContent() {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
 
+  const isTv = useTvMode();
   const [input, setInput] = useState(urlQuery);
   const [detailItem, setDetailItem] = useState<SearchResultItem | null>(null);
   const [streamedOutcomes, setStreamedOutcomes] = useState<SourceSearchOutcome[]>([]);
@@ -174,7 +176,7 @@ function SearchPageContent() {
     <div className="min-h-screen bg-transparent text-content flex flex-col">
       {/* 顶部搜索栏：输入框 + 取消按钮 */}
       <header className="sticky top-0 z-30 bg-white/75 backdrop-blur-xl dark:bg-[#0b101a]/85">
-        <div className="mx-auto flex h-[52px] w-full max-w-3xl items-center gap-2 px-3.5">
+        <div className={cn('mx-auto flex w-full items-center gap-2', isTv ? 'h-16 max-w-5xl px-8' : 'h-[52px] max-w-3xl px-3.5')}>
           <button
             type="button"
             aria-label="返回"
@@ -210,7 +212,10 @@ function SearchPageContent() {
                   type="search"
                   autoFocus={!urlQuery}
                   enterKeyHint="search"
-                  className="flex-1 min-w-0 py-1 bg-transparent text-sm text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+                  className={cn(
+                    'flex-1 min-w-0 py-1 bg-transparent text-content placeholder:text-faint focus:outline-none [&::-webkit-search-cancel-button]:appearance-none',
+                    isTv ? 'text-lg' : 'text-sm'
+                  )}
                   placeholder="搜索电影、剧集、短剧、动漫、综艺..."
                   value={input}
                   maxLength={100}
@@ -263,7 +268,10 @@ function SearchPageContent() {
           <button
             type="button"
             disabled={!input.trim()}
-            className="shrink-0 rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] px-[13px] py-1.5 text-[13px] font-semibold text-white disabled:opacity-45"
+            className={cn(
+              'shrink-0 rounded-full bg-[linear-gradient(135deg,#8b6bff_0%,#ff6ba8_100%)] font-semibold text-white disabled:opacity-45',
+              isTv ? 'px-6 py-2.5 text-[15px]' : 'px-[13px] py-1.5 text-[13px]'
+            )}
             onClick={() => {
               if (input.trim()) runSearch(input);
             }}
@@ -273,7 +281,32 @@ function SearchPageContent() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-4 py-4">
+      <main className={cn('flex-1 w-full mx-auto', isTv ? 'max-w-[1500px] px-8 py-6' : 'max-w-6xl px-3 sm:px-4 py-4')}>
+        {/* 电视端：遥控器直接点选热搜词，免去用遥控器逐字输入 */}
+        {isTv && !urlQuery && (
+          <div className="mb-5">
+            <h2 className="mb-2.5 text-[15px] font-bold text-content">大家都在搜</h2>
+            <div className="flex flex-wrap gap-2.5">
+              {(hotBoardsQuery.data ?? [])
+                .flatMap((b) => b.items.map((it) => it.title))
+                .filter((t, i, arr) => Boolean(t) && arr.indexOf(t) === i)
+                .slice(0, 14)
+                .map((title) => (
+                  <button
+                    key={title}
+                    type="button"
+                    onClick={() => {
+                      setInput(title);
+                      runSearch(title);
+                    }}
+                    className="rounded-full border border-line bg-surface px-4 py-2 text-[14px] font-medium text-content transition-colors hover:border-accent hover:text-accent"
+                  >
+                    {title}
+                  </button>
+                ))}
+            </div>
+          </div>
+        )}
         {!urlQuery ? (
           /* 热搜榜单：综合热搜 / 电影 / 电视剧 / 综艺 / 动漫 横向滑动卡片 */
           hotBoardsQuery.isLoading ? (
@@ -297,12 +330,21 @@ function SearchPageContent() {
               ))}
             </div>
           ) : (
-            <div className="flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-4">
+            <div
+              className={cn(
+                isTv
+                  ? 'grid grid-cols-3 gap-4 pb-4 xl:grid-cols-5'
+                  : 'flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-4'
+              )}
+            >
               {(hotBoardsQuery.data ?? []).map((board) => (
                 <section
                   key={board.id}
                   aria-label={board.title}
-                  className="w-[296px] shrink-0 snap-start rounded-2xl border border-line bg-surface p-3.5"
+                  className={cn(
+                    'rounded-2xl border border-line bg-surface p-3.5',
+                    isTv ? 'min-w-0' : 'w-[296px] shrink-0 snap-start'
+                  )}
                 >
                   <div className="flex items-baseline gap-1.5 mb-3">
                     <h2 className={cn('text-base font-bold', board.accent)}>{board.title}</h2>
@@ -415,7 +457,7 @@ function SearchPageContent() {
               />
             ) : list.length > 0 ? (
               <>
-                <div className="flex flex-col gap-2.5">
+                <div className={cn(isTv ? 'grid grid-cols-2 gap-4 xl:grid-cols-3' : 'flex flex-col gap-2.5')}>
                   {visibleGroups.map((group) => (
                     <AggregatedCard
                       key={group.key}

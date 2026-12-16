@@ -15,6 +15,8 @@ function readAppVersion(): string {
 }
 
 const nextConfig: NextConfig = {
+  // TV 专用包用独立输出目录（.next-tv），不与普通网页版构建产物互相覆盖
+  distDir: process.env.NEXT_DIST_DIR || '.next',
   // standalone 输出仅供 Docker 镜像构建使用（DOCKER_BUILD=1）；
   // 本地 next start 在 standalone 模式下不受支持，故按环境切换
   output: process.env.DOCKER_BUILD === '1' ? 'standalone' : undefined,

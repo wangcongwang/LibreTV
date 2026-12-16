@@ -24,3 +24,7 @@ android-native/keystore/
 # Android build outputs
 android-native/app/build/
 android-native/build/
+
+# TV 专用构建产物与打包
+.next-tv/
+dist-tv/

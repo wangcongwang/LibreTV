@@ -369,16 +369,6 @@ export function Header({
                   <Icon name="drama" className="w-4 h-4" />
                   短剧
                 </Link>
-                <Link
-                  href="/music"
-                  className={cn(
-                    'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-colors',
-                    pathname === '/music' ? 'bg-accent text-on-accent' : 'bg-chip text-content hover:bg-hover'
-                  )}
-                >
-                  <Icon name="music" className="w-4 h-4" />
-                  听歌
-                </Link>
                 <button
                   type="button"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-chip text-sm font-medium text-content hover:bg-hover transition-colors"
@@ -386,14 +376,6 @@ export function Header({
                 >
                   <Icon name="clock" className="w-4 h-4" />
                   历史
-                </button>
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-chip text-sm font-medium text-content hover:bg-hover transition-colors"
-                  onClick={requestShowDownloadManager}
-                >
-                  <Icon name="download" className="w-4 h-4" />
-                  下载
                 </button>
                 <button
                   type="button"

@@ -606,3 +606,35 @@ body {
 .art-video-player .art-progress-loaded {
   background: rgba(255, 255, 255, 0.28) !important;
 }
+
+/* ───────── TV 大屏模式（html.tv-mode）───────── */
+/* 取消手机端的 392px 外框限宽，让 1080p/4K 电视铺满整屏 */
+@media (min-width: 640px) {
+  html.tv-mode,
+  html.tv-mode body {
+    max-width: none !important;
+    margin-inline: 0 !important;
+    box-shadow: none !important;
+  }
+  html.tv-mode main {
+    padding-bottom: 28px !important;
+  }
+}
+
+/* 遥控器焦点：醒目的紫色焦点环 + 外发光，与安卓焦点色一致 */
+html.tv-mode a:focus,
+html.tv-mode button:focus,
+html.tv-mode input:focus,
+html.tv-mode [role='button']:focus,
+html.tv-mode [tabindex]:focus {
+  outline: 3px solid #8b5cf6 !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 7px rgba(139, 107, 255, 0.3) !important;
+  z-index: 5;
+}
+
+/* 电视浏览器滚动条隐藏，避免在画面右侧出现白条 */
+html.tv-mode ::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}

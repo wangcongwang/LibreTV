@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
+import { useTvMode } from '@/lib/tv-mode';
 import { Header } from '@/components/header';
 import { DetailModal } from '@/components/detail-modal';
 import { SmartImage } from '@/components/smart-image';
@@ -45,6 +46,7 @@ interface DramaSearchItem {
  * 短剧独立页：标题 + 常驻搜索框（页内实时搜索 + 历史/热搜）+ 淡紫胶囊筛选 + 爆款短剧 / 今日热门 / 全网热播爽剧。
  */
 export default function DramaPage() {
+  const isTv = useTvMode();
   const router = useRouter();
   const [tag, setTag] = useState('全部');
   const [query, setQuery] = useState('');
@@ -273,7 +275,7 @@ export default function DramaPage() {
       <Header desktopOnly showSearch={false} showFilter={false} />
 
       <header className="sticky top-0 z-30 bg-white/70 sm:top-14 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/80 sm:pt-5">
-        <div className="mx-auto w-full max-w-3xl space-y-2.5">
+        <div className={cn('mx-auto w-full space-y-2.5', isTv ? 'max-w-[1500px]' : 'max-w-3xl')}>
           <div className="flex items-center gap-2.5">
             {searching || focused ? (
               <button
@@ -372,7 +374,7 @@ export default function DramaPage() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-3xl space-y-6 px-4 pt-2.5">
+      <main className={cn('mx-auto w-full space-y-6 pt-2.5', isTv ? 'max-w-[1500px] px-8' : 'max-w-3xl px-4')}>
         {focused && !searching ? (
           <SuggestPanel
             history={history}
