@@ -404,6 +404,11 @@ fun WatchScreen(
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         ExoPlayer.Builder(context, DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)).build()
     }
+    // 播放时保持 CPU/网络唤醒（配合 KEEP_SCREEN_ON，避免 TV 待机时断流）
+    DisposableEffect(player) {
+        runCatching { player.setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK) }
+        onDispose { }
+    }
 
     // Volume boost via LoudnessEnhancer
     DisposableEffect(settings.volumeBoost) {
@@ -601,6 +606,49 @@ fun WatchScreen(
 
     var isPlayerPlaying by remember { mutableStateOf(false) }
     var isPlayerBuffering by remember { mutableStateOf(true) }
+
+    // 播放时保持屏幕常亮（FLAG_KEEP_SCREEN_ON 同时阻止系统屏保/休眠）；暂停/退出页面恢复系统策略
+    DisposableEffect(isPlayerPlaying, activity) {
+        val win = activity?.window
+        if (isPlayerPlaying) {
+            win?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else if (!TvSupport.isTvFlavor) {
+            win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        onDispose {
+            if (!TvSupport.isTvFlavor) {
+                win?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
+
+    // TV 待机/切后台再回来：之前正在播放则自动续播，并恢复屏幕常亮
+    val watchLifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(watchLifecycleOwner, player, activity) {
+        var resumeOnForeground = false
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> {
+                    resumeOnForeground = player.isPlaying || player.playWhenReady
+                    if (!TvSupport.isTvFlavor) {
+                        activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
+                    if (resumeOnForeground && !player.isPlaying) {
+                        runCatching { player.play() }
+                    }
+                    resumeOnForeground = false
+                    if (TvSupport.isTvFlavor || player.isPlaying || player.playWhenReady) {
+                        activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+                else -> {}
+            }
+        }
+        watchLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { watchLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var playerPosMs by remember { mutableLongStateOf(0L) }
     var playerDurMs by remember { mutableLongStateOf(0L) }
     val effectiveDurMs = if (localVideoUri != null && (localEntry?.totalDuration ?: 0L) > 0L) {

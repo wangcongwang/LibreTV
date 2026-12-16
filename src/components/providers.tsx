@@ -1,13 +1,14 @@
 'use client';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useEffect, useState, type ReactNode } from 'react';
 import { ToastProvider } from './toast';
 import { AuthProvider } from './auth';
 import { ThemeProvider } from './theme';
 import { GlobalDownloadManager } from './download-manager';
 import { GlobalCastBanner } from './cast-panel';
 import { MusicLayer } from './music/music-layer';
+import { BottomNav } from './bottom-nav';
 import { useAppStore, hydrateLiveProbeResults } from '@/lib/store';
 import { api, STATUS_QUERY_KEY } from '@/lib/client-api';
 import { applyEnvPresets } from '@/lib/subscription-sync';
@@ -118,6 +119,10 @@ export function Providers({ children }: { children: ReactNode }) {
           <GlobalCastBanner />
           {/* 音乐播放器常驻：音频是单例，切页面不中断；迷你条/播放页按需出现（TV 版弱化音乐，不挂载） */}
           {!isTv && <MusicLayer />}
+          {/* 全站常驻底部导航：切 Tab 不随页面卸载，避免底栏闪动 */}
+          <Suspense fallback={null}>
+            <BottomNav />
+          </Suspense>
           {/* 发现新版本弹窗（网页版 / TV 模式通用） */}
           <UpdateNotice />
           {/* 电视遥控器：方向键空间导航 + 确认/返回键 */}

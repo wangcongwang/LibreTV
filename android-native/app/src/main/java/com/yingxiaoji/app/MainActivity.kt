@@ -73,6 +73,21 @@ class MainActivity : ComponentActivity() {
 
     private val openMusicSignal = mutableIntStateOf(0)
 
+    override fun onResume() {
+        super.onResume()
+        // TV：应用在前台期间始终保持屏幕点亮，避免系统屏保/自动待机打断
+        if (TvSupport.isTvFlavor) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (TvSupport.isTvFlavor) {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         val handled = TvPlaybackKeys.handler?.invoke(keyCode) == true
         if (handled) return true
