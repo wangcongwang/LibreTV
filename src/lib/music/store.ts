@@ -72,6 +72,8 @@ let audio: HTMLAudioElement | null = null;
 let resolveSeq = 0;
 let lastPositionSync = 0;
 let consecutiveErrors = 0;
+let switchingSource = false;
+let nowPlayingSyncTimer: ReturnType<typeof setTimeout> | null = null;
 
 interface CachedPlayable {
   track: Track;
@@ -176,6 +178,26 @@ function clearMusicMediaHandlers() {
   }
 }
 
+/**
+ * iOS 自动连播切换 audio.src 会短暂重置系统媒体会话，
+ * 出声后再补推一次元数据/播放状态，避免控制中心卡片停留在空态或上一首。
+ */
+function republishNowPlaying(delay = 250) {
+  if (typeof window === 'undefined') return;
+  if (nowPlayingSyncTimer) clearTimeout(nowPlayingSyncTimer);
+  nowPlayingSyncTimer = setTimeout(() => {
+    nowPlayingSyncTimer = null;
+    const state = useMusicPlayer.getState();
+    if (!state.current || !audio || audio.paused || audio.ended) return;
+    registerMusicMediaHandlers();
+    syncMusicMetadata(state.current);
+    setPlaybackState('playing');
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      setPositionState(audio.duration, audio.currentTime, audio.playbackRate || 1);
+    }
+  }, delay);
+}
+
 let visibilityBound = false;
 
 function ensureAudio(): HTMLAudioElement | null {
@@ -239,6 +261,7 @@ function ensureAudio(): HTMLAudioElement | null {
   });
   el.addEventListener('playing', () => {
     consecutiveErrors = 0;
+    switchingSource = false;
     useMusicPlayer.setState({ playing: true, loading: false, error: null });
     registerMusicMediaHandlers();
     syncMusicMetadata(useMusicPlayer.getState().current);
@@ -247,11 +270,12 @@ function ensureAudio(): HTMLAudioElement | null {
     if (Number.isFinite(el.duration) && el.duration > 0) {
       setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
     }
+    republishNowPlaying();
     prefetchNextTrack();
   });
   el.addEventListener('pause', () => {
-    // 切歌瞬间浏览器会先触发 pause 再触发 ended，避免此时把系统媒体会话置为 paused 导致后台音频会话被挂起
-    if (el.ended) return;
+    // 切歌/换 src 瞬间浏览器会触发 pause，不能把系统媒体会话置为 paused
+    if (el.ended || switchingSource) return;
     useMusicPlayer.setState({ playing: false });
     if (useMusicPlayer.getState().current) {
       setPlaybackState('paused');
@@ -373,6 +397,7 @@ async function playResolved(el: HTMLAudioElement, track: Track, resolved: { trac
   registerMusicMediaHandlers();
   syncMusicMetadata(resolved.track);
 
+  switchingSource = true;
   el.src = resolved.url;
   el.volume = useMusicPlayer.getState().volume;
   // 同步发起 play()，确保在 ended 事件栈内保留 iOS/移动端后台播放权限
@@ -384,6 +409,9 @@ async function playResolved(el: HTMLAudioElement, track: Track, resolved: { trac
   }, 12_000);
   try {
     await playPromise;
+  } catch (err) {
+    if (seq === resolveSeq) switchingSource = false;
+    throw err;
   } finally {
     clearTimeout(watchdog);
   }
@@ -392,6 +420,7 @@ async function playResolved(el: HTMLAudioElement, track: Track, resolved: { trac
     return;
   }
   consecutiveErrors = 0;
+  switchingSource = false;
   // iOS Safari 只在真正出声播放后才把会话挂到控制中心/锁屏：播放确认后再同步一次元数据与状态
   registerMusicMediaHandlers();
   syncMusicMetadata(useMusicPlayer.getState().current ?? resolved.track);
@@ -400,6 +429,7 @@ async function playResolved(el: HTMLAudioElement, track: Track, resolved: { trac
     setPositionState(el.duration, el.currentTime, el.playbackRate || 1);
   }
   useMusicPlayer.setState({ playing: true, loading: false });
+  republishNowPlaying();
 }
 
 async function loadAndPlay(track: Track, auto = false) {
@@ -540,6 +570,9 @@ export const useMusicPlayer = create<MusicStore>()(
           recent: [track, ...state.recent.filter((t) => !isSameTrack(t, track))].slice(0, 30),
           playCounts: { ...state.playCounts, [key]: (state.playCounts[key] ?? 0) + 1 },
         }));
+        // 自动连播/手动切歌都先把新曲目写进系统媒体会话，避免解析音源期间卡片停留在旧歌或空态
+        registerMusicMediaHandlers();
+        syncMusicMetadata(track);
         void loadAndPlay(track, auto);
       },
 
@@ -555,6 +588,8 @@ export const useMusicPlayer = create<MusicStore>()(
         const prevIndex = index <= 0 ? queue.length - 1 : index - 1;
         const track = queue[prevIndex];
         set({ index: prevIndex, current: track });
+        registerMusicMediaHandlers();
+        syncMusicMetadata(track);
         void loadAndPlay(track, false);
       },
 
@@ -649,7 +684,11 @@ export const useMusicPlayer = create<MusicStore>()(
         if (repeat === 'one') {
           get().seek(0);
           const el = ensureAudio();
+          registerMusicMediaHandlers();
+          syncMusicMetadata(get().current);
+          setPlaybackState('playing');
           void el?.play();
+          republishNowPlaying();
           return;
         }
         get().next(true);
