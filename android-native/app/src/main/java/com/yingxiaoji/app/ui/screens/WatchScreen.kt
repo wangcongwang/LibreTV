@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -98,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.yingxiaoji.app.ui.components.GradientPillButton
 import com.yingxiaoji.app.ui.components.SmartImage
+import com.yingxiaoji.app.ui.components.tvFocusHighlight
 
 /**
  * 视频/短剧下载完成后，从详情、收藏、历史或短剧页再次播放时优先使用本地文件。
@@ -491,18 +493,25 @@ fun WatchScreen(
     }
 
     fun selectQuality(height: Int) {
-        selectedQualityHeight = height
         val builder = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
-        if (height <= 0) {
+        // 向下兼容：所选清晰度精确轨道不存在时，自动退到不高于它的最高档；都没有就选最低档
+        val target = if (height <= 0) 0 else when {
+            qualityHeights.contains(height) -> height
+            else -> qualityHeights.filter { it <= height }.maxOrNull() ?: qualityHeights.minOrNull() ?: 0
+        }
+        selectedQualityHeight = target
+        if (target <= 0) {
             builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
         } else {
+            // 限制最高分辨率 ≤ 目标档：即使切档也只会向下选，避免高码率卡顿
+            builder.setMaxVideoSize(Int.MAX_VALUE, target)
             var matched = false
             player.currentTracks.groups.forEach { group ->
                 if (group.type != C.TRACK_TYPE_VIDEO) return@forEach
                 for (index in 0 until group.length) {
-                    if (group.getTrackFormat(index).height == height) {
+                    if (group.getTrackFormat(index).height == target) {
                         builder.addOverride(
                             TrackSelectionOverride(group.mediaTrackGroup, index)
                         )
@@ -511,7 +520,7 @@ fun WatchScreen(
                     }
                 }
             }
-            if (!matched) builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            if (!matched) builder.setMaxVideoSize(Int.MAX_VALUE, target)
         }
         player.trackSelectionParameters = builder.build()
     }
@@ -659,6 +668,8 @@ fun WatchScreen(
     var isBookmarked by remember { mutableStateOf(false) }
     var hideControlsTick by remember { mutableIntStateOf(0) }
 
+    var stallCount by remember { mutableIntStateOf(0) }
+    var stallWindowStart by remember { mutableLongStateOf(0L) }
     DisposableEffect(player) {
         val uiListener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -669,6 +680,28 @@ fun WatchScreen(
                 isPlayerBuffering = playbackState == Player.STATE_BUFFERING
                 if (playbackState == Player.STATE_READY) {
                     playerDurMs = player.duration.coerceAtLeast(0L)
+                }
+                if (playbackState == Player.STATE_BUFFERING) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - stallWindowStart > 20_000L) {
+                        stallWindowStart = now
+                        stallCount = 0
+                    }
+                    stallCount++
+                    // 固定清晰度下短时间内连续缓冲（网络/解码跟不上）：自动向下兼容降一档
+                    if (selectedQualityHeight > 0 && stallCount >= 2) {
+                        stallCount = 0
+                        val lower = qualityHeights.filter { it < selectedQualityHeight }.maxOrNull() ?: 0
+                        if (lower != selectedQualityHeight) {
+                            selectQuality(lower)
+                            android.widget.Toast.makeText(
+                                context,
+                                if (lower == 0) "当前清晰度加载较慢，已自动切到“自动”"
+                                else "当前清晰度加载较慢，已自动降到 ${lower}P",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 }
             }
         }
@@ -686,7 +719,7 @@ fun WatchScreen(
 
     LaunchedEffect(playerControlsVisible, isPlayerPlaying, hideControlsTick) {
         if (playerControlsVisible && isPlayerPlaying && !forcePortrait) {
-            delay(3600L)
+            delay(if (TvSupport.isTvFlavor) 8_000L else 3600L)
             playerControlsVisible = false
         }
     }
@@ -1442,6 +1475,11 @@ fun WatchScreen(
                 onOpenEpisodes = if (TvSupport.isTvFlavor) null else ({ episodeSheetOpen = true }),
                 onOpenSwitchSource = if (TvSupport.isTvFlavor) null else ({ switchOpen = true }),
                 onShowControls = { playerControlsVisible = true; hideControlsTick++ },
+                onPrevEpisode = if (episodes.size > 1) ({ if (currentIndex > 0) currentIndex-- }) else null,
+                onNextEpisode = if (episodes.size > 1) ({ if (currentIndex < episodes.size - 1) currentIndex++ }) else null,
+                canPrevEpisode = currentIndex > 0,
+                canNextEpisode = currentIndex < episodes.size - 1,
+                onSelectSpeed = { newSpeed -> speed = newSpeed },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1577,6 +1615,11 @@ fun WatchScreen(
                 onOpenEpisodes = if (episodes.size > 1) ({ episodeSheetOpen = true }) else null,
                 onOpenSwitchSource = { switchOpen = true },
                 onShowControls = { playerControlsVisible = true; hideControlsTick++ },
+                onPrevEpisode = if (episodes.size > 1) ({ if (currentIndex > 0) currentIndex-- }) else null,
+                onNextEpisode = if (episodes.size > 1) ({ if (currentIndex < episodes.size - 1) currentIndex++ }) else null,
+                canPrevEpisode = currentIndex > 0,
+                canNextEpisode = currentIndex < episodes.size - 1,
+                onSelectSpeed = { newSpeed -> speed = newSpeed },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1975,92 +2018,60 @@ private fun SleekVideoPlayer(
     onOpenCast: () -> Unit,
     onOpenEpisodes: (() -> Unit)? = null,
     onOpenSwitchSource: (() -> Unit)? = null,
+    onPrevEpisode: (() -> Unit)? = null,
+    onNextEpisode: (() -> Unit)? = null,
+    canPrevEpisode: Boolean = false,
+    canNextEpisode: Boolean = false,
+    onSelectSpeed: (Float) -> Unit = {},
     onShowControls: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isTv = TvSupport.isTvFlavor
-    // TV 遥控器选中项：-1 = 直接控制播放（左右快进退 / 确认暂停播放）；>=0 = 选中下方功能按钮
-    var tvSelected by remember { mutableStateOf(-1) }
-    LaunchedEffect(controlsVisible) { if (!controlsVisible) tvSelected = -1 }
     val posSec = posMs / 1000L
     val durSec = durMs / 1000L
     var qualityMenuOpen by remember { mutableStateOf(false) }
+    var speedMenuOpen by remember { mutableStateOf(false) }
     val qualityLabel = when {
         selectedQualityHeight > 0 -> "${selectedQualityHeight}P"
         qualityHeights.size > 1 -> "自动"
         qualityHeights.size == 1 -> "${qualityHeights.first()}P"
         else -> "清晰度"
     }
+    val speedOptions = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+    val uiShown = controlsVisible || !isPlaying
 
     fun seekToRelative(deltaMs: Long) {
         val dur = if (durMs > 0L) durMs else Long.MAX_VALUE
         onSeekToMs((posMs + deltaMs).coerceIn(0L, dur))
     }
-    // TV 播放器功能按钮（遥控器 tvSelected 对应下标）
-    val tvActions: List<Pair<String, () -> Unit>> = buildList {
-        add("快退10秒" to { seekToRelative(-10_000L) })
-        add((if (isPlaying) "暂停" else "播放") to { onTogglePlayPause() })
-        add("快进10秒" to { seekToRelative(10_000L) })
-        if (onOpenEpisodes != null) add("选集" to onOpenEpisodes)
-        if (onOpenSwitchSource != null) add("换源" to onOpenSwitchSource)
-        add("退出全屏" to onToggleFullscreen)
-    }
 
-    // TV：把遥控器按键处理注册到 Activity（不依赖 Compose 焦点）；离开全屏/退出页面时注销
-    val tvActionsState = rememberUpdatedState(tvActions)
+    // TV：控制栏收起时遥控器直接控制播放（左右快进退 10 秒 / 确认暂停播放 / 上键唤出控制栏）；
+    // 控制栏显示时方向键交给 Compose 焦点导航，去选 上一集/下一集/清晰度/倍速/退出全屏 这些按钮。
     val showControlsState = rememberUpdatedState(onShowControls)
     val togglePlayState = rememberUpdatedState(onTogglePlayPause)
     val isPlayingState = rememberUpdatedState(isPlaying)
-    val controlsVisibleState = rememberUpdatedState(controlsVisible)
+    val uiShownState = rememberUpdatedState(uiShown)
     val seekByState = rememberUpdatedState<(Long) -> Unit> { delta -> seekToRelative(delta) }
     DisposableEffect(isTv, isFullscreen) {
         if (isTv && isFullscreen) {
             TvPlaybackKeys.handler = handler@{ keyCode ->
-                val actions = tvActionsState.value
                 when (keyCode) {
-                    KeyEvent.KEYCODE_DPAD_LEFT -> {
-                        showControlsState.value()
-                        if (tvSelected >= 0) tvSelected = (tvSelected - 1 + actions.size) % actions.size
-                        else seekByState.value(-10_000L)
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                        showControlsState.value()
-                        if (tvSelected >= 0) tvSelected = (tvSelected + 1) % actions.size
-                        else seekByState.value(10_000L)
-                        true
-                    }
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayState.value(); showControlsState.value(); true }
+                    KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!isPlayingState.value) togglePlayState.value(); showControlsState.value(); true }
+                    KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (isPlayingState.value) togglePlayState.value(); showControlsState.value(); true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seekByState.value(10_000L); true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { seekByState.value(-10_000L); true }
+                    KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-                        showControlsState.value()
-                        if (tvSelected >= 0) actions.getOrNull(tvSelected)?.second?.invoke()
-                        else togglePlayState.value()
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_UP -> {
-                        showControlsState.value()
-                        // 一次“上”即唤出控制栏并高亮底部功能按钮条（默认停在 播放/暂停），左右可切换
-                        if (tvSelected < 0) tvSelected = 1.coerceAtMost(actions.lastIndex)
-                        true
-                    }
-                    KeyEvent.KEYCODE_DPAD_DOWN -> {
-                        showControlsState.value()
-                        if (tvSelected >= 0) tvSelected = -1
-                        true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                        togglePlayState.value(); showControlsState.value(); true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                        if (!isPlayingState.value) togglePlayState.value(); showControlsState.value(); true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                        if (isPlayingState.value) togglePlayState.value(); showControlsState.value(); true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                        seekByState.value(10_000L); showControlsState.value(); true
-                    }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                        seekByState.value(-10_000L); showControlsState.value(); true
+                        if (uiShownState.value) {
+                            false // 控制栏可见：交给 Compose 焦点导航操作按钮
+                        } else when (keyCode) {
+                            KeyEvent.KEYCODE_DPAD_LEFT -> { seekByState.value(-10_000L); true }
+                            KeyEvent.KEYCODE_DPAD_RIGHT -> { seekByState.value(10_000L); true }
+                            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> { showControlsState.value(); true }
+                            else -> { togglePlayState.value(); true }
+                        }
                     }
                     else -> false
                 }
@@ -2068,6 +2079,15 @@ private fun SleekVideoPlayer(
         }
         onDispose {
             if (isTv && isFullscreen) TvPlaybackKeys.handler = null
+        }
+    }
+
+    // TV：控制栏一出现就把遥控器焦点放到“清晰度”按钮，方便直接操作；焦点切换时重置自动隐藏计时
+    val tvQualityFocus = remember { FocusRequester() }
+    LaunchedEffect(isTv, isFullscreen, controlsVisible, isPlaying) {
+        if (isTv && isFullscreen && (controlsVisible || !isPlaying)) {
+            delay(150)
+            runCatching { tvQualityFocus.requestFocus() }
         }
     }
 
@@ -2106,7 +2126,7 @@ private fun SleekVideoPlayer(
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize()
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().onFocusChanged { if (it.hasFocus) onShowControls() }) {
                 // 顶部栏（全屏显示完整标题/返回/投屏；竖屏仅显示简洁集数角标与旋转）
                 if (isFullscreen) {
                     Row(
@@ -2240,56 +2260,6 @@ private fun SleekVideoPlayer(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (isTv && isFullscreen) {
-                        // TV：遥控器上/下选择功能按钮（高亮），左右切换，确认执行
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                tvActions.forEachIndexed { index, pair ->
-                                    val selected = index == tvSelected
-                                    Box(
-                                        modifier = Modifier
-                                            .then(if (selected) Modifier.scale(1.14f) else Modifier)
-                                            .shadow(
-                                                elevation = if (selected) 10.dp else 0.dp,
-                                                shape = RoundedCornerShape(50),
-                                                ambientColor = Color(0xFF8B5CF6),
-                                                spotColor = Color(0xFFEC4899)
-                                            )
-                                            .clip(RoundedCornerShape(50))
-                                            .background(
-                                                if (selected) Brush.horizontalGradient(
-                                                    listOf(Color(0xFF8B5CF6), Color(0xFFEC4899))
-                                                ) else Brush.horizontalGradient(
-                                                    listOf(Color.White.copy(alpha = 0.14f), Color.White.copy(alpha = 0.14f))
-                                                )
-                                            )
-                                            .border(
-                                                width = if (selected) 2.5.dp else 0.dp,
-                                                color = if (selected) Color.White else Color.Transparent,
-                                                shape = RoundedCornerShape(50)
-                                            )
-                                            .clickable {
-                                                tvSelected = -1
-                                                pair.second()
-                                            }
-                                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            pair.first,
-                                            color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
-                                            fontSize = if (selected) 15.sp else 13.5.sp,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                     SleekProgressBar(
                         positionMs = posMs,
                         durationMs = durMs,
@@ -2313,6 +2283,49 @@ private fun SleekVideoPlayer(
                                 fontSize = 11.5.sp,
                                 color = Color.White.copy(alpha = 0.65f)
                             )
+                            // 播放时间后面：快速上一集 / 下一集
+                            if (onPrevEpisode != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .size(30.dp)
+                                        .then(
+                                            if (isTv) Modifier.tvFocusHighlight(CircleShape, focusedScale = 1.16f, focusBorderWidth = 2.dp)
+                                            else Modifier
+                                        )
+                                        .clip(CircleShape)
+                                        .clickable(enabled = canPrevEpisode, onClick = onPrevEpisode),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.SkipPrevious,
+                                        contentDescription = "上一集",
+                                        tint = Color.White.copy(alpha = if (canPrevEpisode) 0.95f else 0.3f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
+                            if (onNextEpisode != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 2.dp)
+                                        .size(30.dp)
+                                        .then(
+                                            if (isTv) Modifier.tvFocusHighlight(CircleShape, focusedScale = 1.16f, focusBorderWidth = 2.dp)
+                                            else Modifier
+                                        )
+                                        .clip(CircleShape)
+                                        .clickable(enabled = canNextEpisode, onClick = onNextEpisode),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Filled.SkipNext,
+                                        contentDescription = "下一集",
+                                        tint = Color.White.copy(alpha = if (canNextEpisode) 0.95f else 0.3f),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2321,6 +2334,11 @@ private fun SleekVideoPlayer(
                             Box {
                                 Box(
                                     modifier = Modifier
+                                        .then(if (isTv) Modifier.focusRequester(tvQualityFocus) else Modifier)
+                                        .then(
+                                            if (isTv) Modifier.tvFocusHighlight(RoundedCornerShape(6.dp), focusedScale = 1.16f, focusBorderWidth = 2.dp)
+                                            else Modifier
+                                        )
                                         .clip(RoundedCornerShape(4.dp))
                                         .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
                                         .clickable { qualityMenuOpen = true }
@@ -2334,59 +2352,122 @@ private fun SleekVideoPlayer(
                                         color = Color.White
                                     )
                                 }
-                                DropdownMenu(
-                                    expanded = qualityMenuOpen,
-                                    onDismissRequest = { qualityMenuOpen = false },
-                                    modifier = Modifier.background(Color(0xF21A1A1E))
-                                ) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                "自动",
-                                                fontSize = 12.sp,
-                                                color = if (selectedQualityHeight == 0) Color(0xFFA855F7) else Color.White
-                                            )
-                                        },
-                                        onClick = {
-                                            qualityMenuOpen = false
-                                            onSelectQuality(0)
-                                        }
-                                    )
-                                    qualityHeights.forEach { height ->
+                                if (isTv) {
+                                    if (qualityMenuOpen) {
+                                        TvPickerDialog(
+                                            title = "选择清晰度",
+                                            options = listOf("自动（按网络自适应）") + qualityHeights.map { "${it}P" },
+                                            selectedIndex = if (selectedQualityHeight == 0) 0 else (qualityHeights.indexOf(selectedQualityHeight) + 1).coerceAtLeast(0),
+                                            onSelect = { idx ->
+                                                qualityMenuOpen = false
+                                                val h = if (idx <= 0) 0 else qualityHeights.getOrNull(idx - 1) ?: 0
+                                                onSelectQuality(h)
+                                            },
+                                            onDismiss = { qualityMenuOpen = false }
+                                        )
+                                    }
+                                } else {
+                                    DropdownMenu(
+                                        expanded = qualityMenuOpen,
+                                        onDismissRequest = { qualityMenuOpen = false },
+                                        modifier = Modifier.background(Color(0xF21A1A1E))
+                                    ) {
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
-                                                    "${height}P",
+                                                    "自动",
                                                     fontSize = 12.sp,
-                                                    color = if (selectedQualityHeight == height) Color(0xFFA855F7) else Color.White
+                                                    color = if (selectedQualityHeight == 0) Color(0xFFA855F7) else Color.White
                                                 )
                                             },
                                             onClick = {
                                                 qualityMenuOpen = false
-                                                onSelectQuality(height)
+                                                onSelectQuality(0)
                                             }
                                         )
+                                        qualityHeights.forEach { height ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "${height}P",
+                                                        fontSize = 12.sp,
+                                                        color = if (selectedQualityHeight == height) Color(0xFFA855F7) else Color.White
+                                                    )
+                                                },
+                                                onClick = {
+                                                    qualityMenuOpen = false
+                                                    onSelectQuality(height)
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            Box {
+                                Box(
+                                    modifier = Modifier
+                                        .then(
+                                            if (isTv) Modifier.tvFocusHighlight(RoundedCornerShape(6.dp), focusedScale = 1.16f, focusBorderWidth = 2.dp)
+                                            else Modifier
+                                        )
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                                        .clickable { speedMenuOpen = true }
+                                        .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${speed}x",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (speed != 1.0f) Color(0xFFA855F7) else Color.White
+                                    )
+                                }
+                                val curSpeedIdx = speedOptions.indexOfFirst { kotlin.math.abs(it - speed) < 0.05f }.let { if (it < 0) 2 else it }
+                                if (isTv) {
+                                    if (speedMenuOpen) {
+                                        TvPickerDialog(
+                                            title = "选择倍速",
+                                            options = speedOptions.map { "${it}x" },
+                                            selectedIndex = curSpeedIdx,
+                                            onSelect = { idx ->
+                                                speedMenuOpen = false
+                                                speedOptions.getOrNull(idx)?.let(onSelectSpeed)
+                                            },
+                                            onDismiss = { speedMenuOpen = false }
+                                        )
+                                    }
+                                } else {
+                                    DropdownMenu(
+                                        expanded = speedMenuOpen,
+                                        onDismissRequest = { speedMenuOpen = false },
+                                        modifier = Modifier.background(Color(0xF21A1A1E))
+                                    ) {
+                                        speedOptions.forEachIndexed { idx, sp ->
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        "${sp}x",
+                                                        fontSize = 12.sp,
+                                                        color = if (idx == curSpeedIdx) Color(0xFFA855F7) else Color.White
+                                                    )
+                                                },
+                                                onClick = {
+                                                    speedMenuOpen = false
+                                                    onSelectSpeed(sp)
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                                    .clickable { onCycleSpeed() }
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "${speed}x",
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (speed != 1.0f) Color(0xFFA855F7) else Color.White
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
                                     .size(26.dp)
+                                    .then(
+                                        if (isTv) Modifier.tvFocusHighlight(CircleShape, focusedScale = 1.18f, focusBorderWidth = 2.dp)
+                                        else Modifier
+                                    )
                                     .clip(CircleShape)
                                     .clickable { onToggleFullscreen() },
                                 contentAlignment = Alignment.Center
@@ -2400,6 +2481,68 @@ private fun SleekVideoPlayer(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * TV 遥控器选择弹窗：清晰度 / 倍速 列表。
+ * 自动聚焦当前选中项，遥控器上下移动、确认选择、返回关闭。
+ */
+@Composable
+private fun TvPickerDialog(
+    title: String,
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (options.isEmpty()) return
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        val focusRequester = remember { FocusRequester() }
+        val firstIdx = selectedIndex.coerceIn(0, options.lastIndex)
+        LaunchedEffect(options.size, selectedIndex) {
+            delay(180)
+            runCatching { focusRequester.requestFocus() }
+        }
+        Column(
+            modifier = Modifier
+                .width(380.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xF21A1A22))
+                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            options.forEachIndexed { idx, label ->
+                val selected = idx == firstIdx
+                Box(
+                    modifier = Modifier
+                        .then(if (idx == firstIdx) Modifier.focusRequester(focusRequester) else Modifier)
+                        .tvFocusHighlight(RoundedCornerShape(10.dp), focusedScale = 1.04f, focusBorderWidth = 2.dp)
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (selected) Brush.horizontalGradient(listOf(Color(0xFF8B5CF6), Color(0xFFEC4899)))
+                            else Brush.horizontalGradient(
+                                listOf(Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.08f))
+                            )
+                        )
+                        .clickable { onSelect(idx) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
