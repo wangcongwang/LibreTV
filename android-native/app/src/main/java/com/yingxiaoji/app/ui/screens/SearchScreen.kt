@@ -478,6 +478,7 @@ fun SearchScreen(
         VideoDetailSheet(
             item = item,
             api = api,
+            store = store,
             onDismiss = { detailItem = null },
             onPlayEpisode = { chosen, idx, eps, info ->
                 detailItem = null

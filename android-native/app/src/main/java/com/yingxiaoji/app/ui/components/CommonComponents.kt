@@ -57,9 +57,12 @@ import com.yingxiaoji.app.data.cache.CoverCache
 import com.yingxiaoji.app.data.catalog.MusicCatalog
 import com.yingxiaoji.app.data.model.*
 import com.yingxiaoji.app.data.network.ApiClient
+import com.yingxiaoji.app.data.store.AppStore
 import com.yingxiaoji.app.player.MusicPlayerUiState
 import com.yingxiaoji.app.ui.theme.LocalYxjColors
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
@@ -509,22 +512,65 @@ fun AggregatedVideoCard(
 fun VideoDetailSheet(
     item: SearchResultItem,
     api: ApiClient,
+    store: AppStore? = null,
     onDismiss: () -> Unit,
     onPlayEpisode: (SearchResultItem, Int, List<String>, VideoInfo) -> Unit
 ) {
     val colors = LocalYxjColors.current
     val context = LocalContext.current
+    // 当前生效的片源条目（换源后在这里切换，详情自动重新加载）
+    var activeItem by remember(item) { mutableStateOf(item) }
+    val scope = rememberCoroutineScope()
+    var switchOpen by remember { mutableStateOf(false) }
+    var switchLoading by remember { mutableStateOf(false) }
+    var switchList by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
+    var switchError by remember { mutableStateOf<String?>(null) }
+    var switchJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    fun openSwitch() {
+        switchOpen = true
+        switchLoading = true
+        switchError = null
+        switchList = emptyList()
+        switchJob?.cancel()
+        val st = store
+        if (st == null) {
+            switchError = "无法读取片源配置"
+            switchLoading = false
+            return
+        }
+        switchJob = scope.launch {
+            try {
+                val title = activeItem.name
+                val found = mutableListOf<SearchResultItem>()
+                api.searchStream(title, st.getActiveSources(), st.settings.value.yellowFilter) { outcome ->
+                    val hit = outcome.list.firstOrNull {
+                        it.name.contains(title, ignoreCase = true) || title.contains(it.name, ignoreCase = true)
+                    }
+                    if (hit != null && (hit.sourceKey != activeItem.sourceKey || hit.vodId != activeItem.vodId)) {
+                        if (found.none { it.sourceKey == hit.sourceKey && it.vodId == hit.vodId }) found.add(hit)
+                    }
+                }
+                switchList = found
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                switchError = e.message ?: "获取其他片源失败"
+            }
+            switchLoading = false
+        }
+    }
     var loading by remember { mutableStateOf(true) }
     var detail by remember { mutableStateOf<VideoDetail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     // 综艺按“期”，其余按“集”
-    val epUnit = episodeUnitOf(detail?.videoInfo?.typeName ?: item.typeName, item.name, false, detail?.episodes?.size ?: 0)
+    val epUnit = episodeUnitOf(detail?.videoInfo?.typeName ?: activeItem.typeName, activeItem.name, false, detail?.episodes?.size ?: 0)
 
-    LaunchedEffect(item) {
+    LaunchedEffect(activeItem) {
         loading = true
         error = null
-        val src = SourceConfig(item.sourceKey, item.sourceName, item.sourceUrl ?: "", isAdult = item.isAdult)
-        runCatching { api.fetchDetail(item.vodId, src) }
+        val src = SourceConfig(activeItem.sourceKey, activeItem.sourceName, activeItem.sourceUrl ?: "", isAdult = activeItem.isAdult)
+        runCatching { api.fetchDetail(activeItem.vodId, src) }
             .onSuccess { detail = it }
             .onFailure { error = it.message ?: "获取详情失败" }
         loading = false
@@ -550,16 +596,16 @@ fun VideoDetailSheet(
                         .background(colors.chip)
                 ) {
                     SmartImage(
-                        url = detail?.videoInfo?.cover ?: item.pic,
+                        url = detail?.videoInfo?.cover ?: activeItem.pic,
                         api = api,
-                        contentDescription = item.name,
+                        contentDescription = activeItem.name,
                         modifier = Modifier.fillMaxSize(),
-                        fallbackText = item.name
+                        fallbackText = activeItem.name
                     )
                 }
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = detail?.videoInfo?.title ?: item.name,
+                        text = detail?.videoInfo?.title ?: activeItem.name,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.content,
@@ -572,20 +618,20 @@ fun VideoDetailSheet(
                             epCount - 1,
                             detail?.videoInfo?.episodeNames?.getOrNull(epCount - 1)
                         )
-                        !item.remarks.isNullOrBlank() -> item.remarks!!
+                        !activeItem.remarks.isNullOrBlank() -> activeItem.remarks!!
                         !detail?.videoInfo?.remarks.isNullOrBlank() -> detail?.videoInfo?.remarks!!
                         else -> ""
                     }
                     Text(
-                        text = listOf(item.sourceName, updateText).filter { it.isNotBlank() }.joinToString(" · "),
+                        text = listOf(activeItem.sourceName, updateText).filter { it.isNotBlank() }.joinToString(" · "),
                         fontSize = 12.sp,
                         fontWeight = if (epCount > 0) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (epCount > 0) Color(0xFFF59E0B) else colors.accent
                     )
                     val meta = listOfNotNull(
-                        detail?.videoInfo?.year ?: item.year,
-                        detail?.videoInfo?.area ?: item.area,
-                        detail?.videoInfo?.typeName ?: item.typeName
+                        detail?.videoInfo?.year ?: activeItem.year,
+                        detail?.videoInfo?.area ?: activeItem.area,
+                        detail?.videoInfo?.typeName ?: activeItem.typeName
                     ).filter { it.isNotBlank() }.joinToString(" / ")
                     if (meta.isNotEmpty()) {
                         Text(meta, fontSize = 12.sp, color = colors.muted)
@@ -606,13 +652,28 @@ fun VideoDetailSheet(
                     }
                 }
                 error != null -> {
-                    Text("加载失败：$error", color = Color(0xFFEF4444), fontSize = 13.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("加载失败：$error", color = Color(0xFFEF4444), fontSize = 13.sp)
+                        if (store != null) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.chip)
+                                    .border(1.dp, colors.line, CircleShape)
+                                    .clickable { openSwitch() }
+                                    .padding(horizontal = 14.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("换源", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.content)
+                            }
+                        }
+                    }
                 }
                 detail != null -> {
                     val video = detail!!
                     val eps = video.episodes
                     val isUuuka = video.videoInfo.sourceKey == "uuuka" ||
-                        item.sourceUrl?.contains("uuuka.com", ignoreCase = true) == true
+                        activeItem.sourceUrl?.contains("uuuka.com", ignoreCase = true) == true
                     val external = video.videoInfo.sourceUrl
                         ?.takeIf { isUuuka && it.startsWith("http") }
                     if (external != null) {
@@ -652,15 +713,33 @@ fun VideoDetailSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text("选集播放（共 ${eps.size}$epUnit）", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                            if (eps.isNotEmpty()) {
-                                GradientPillButton(
-                                    text = "立即播放",
-                                    onClick = { onPlayEpisode(item, 0, eps, video.videoInfo) },
-                                    fontSize = 13.sp,
-                                    leadingIcon = {
-                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (store != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(colors.chip)
+                                            .border(1.dp, colors.line, CircleShape)
+                                            .clickable { openSwitch() }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("换源", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.content)
                                     }
-                                )
+                                }
+                                if (eps.isNotEmpty()) {
+                                    GradientPillButton(
+                                        text = "立即播放",
+                                        onClick = { onPlayEpisode(activeItem, 0, eps, video.videoInfo) },
+                                        fontSize = 13.sp,
+                                        leadingIcon = {
+                                            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                        }
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.height(10.dp))
@@ -676,7 +755,7 @@ fun VideoDetailSheet(
                                         .height(38.dp)
                                         .clip(RoundedCornerShape(8.dp))
                                         .background(colors.chip)
-                                        .clickable { onPlayEpisode(item, idx, eps, video.videoInfo) },
+                                        .clickable { onPlayEpisode(activeItem, idx, eps, video.videoInfo) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     run {
@@ -695,6 +774,97 @@ fun VideoDetailSheet(
                                             textAlign = TextAlign.Center
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (switchOpen) {
+        ModalBottomSheet(
+            onDismissRequest = { switchOpen = false },
+            containerColor = colors.surface,
+            sheetMaxWidth = if (com.yingxiaoji.app.TvSupport.isTvFlavor) 920.dp else 640.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "换源 · ${activeItem.name}",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.content,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "关闭",
+                        fontSize = 12.5.sp,
+                        color = colors.muted,
+                        modifier = Modifier.clickable { switchOpen = false }.padding(6.dp)
+                    )
+                }
+                when {
+                    switchLoading -> {
+                        Box(Modifier.fillMaxWidth().height(120.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = colors.purple)
+                        }
+                    }
+                    switchError != null -> {
+                        Text(switchError ?: "获取其他片源失败", color = Color(0xFFEF4444), fontSize = 13.sp)
+                    }
+                    switchList.isEmpty() -> {
+                        Text("没有找到其他可用片源", color = colors.muted, fontSize = 13.sp)
+                    }
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.heightIn(max = 360.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(switchList, key = { it.sourceKey + "|" + it.vodId }) { cand ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(colors.chip)
+                                        .clickable {
+                                            switchOpen = false
+                                            activeItem = cand
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            cand.sourceName.ifBlank { cand.sourceKey },
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.content,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sub = listOfNotNull(cand.typeName, cand.year, cand.remarks)
+                                            .filter { it.isNotBlank() }.joinToString(" · ")
+                                        if (sub.isNotBlank()) {
+                                            Text(sub, fontSize = 11.5.sp, color = colors.muted, maxLines = 1)
+                                        }
+                                    }
+                                    Text("切换", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.purple)
                                 }
                             }
                         }

@@ -23,7 +23,11 @@ import { Icon } from './icon';
  * 影视详情页弹窗：
  * 顶部深色预览封面（带播放按钮与进度条）+ 下方圆角内容区（标题评分、元信息、立即播放/缓存/复制操作栏、选集网格、可展开简介）。
  */
-export function DetailModal({ item, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
+export function DetailModal({ item: initialItem, onClose }: { item: SearchResultItem | null; onClose: () => void }) {
+  const [item, setItem] = useState<SearchResultItem | null>(initialItem);
+  useEffect(() => {
+    setItem(initialItem);
+  }, [initialItem]);
   const isTv = useTvMode();
   const store = useAppStore();
   const router = useRouter();
@@ -38,6 +42,11 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const [resumeInfo, setResumeInfo] = useState<{ episodeIndex: number; position: number; duration: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [switchLoading, setSwitchLoading] = useState(false);
+  const [switchError, setSwitchError] = useState('');
+  const [switchList, setSwitchList] = useState<SearchResultItem[]>([]);
+  const switchAbortRef = useRef<AbortController | null>(null);
 
   // 打开详情弹窗时提前预加载 /watch 路由与播放器 chunk，消除首次点击播放的等待
   useEffect(() => {
@@ -142,6 +151,51 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
   const targetEpisodeIndex = resumeInfo && detail && resumeInfo.episodeIndex < detail.episodes.length
     ? resumeInfo.episodeIndex
     : 0;
+
+  /** 换源：按片名在所有启用片源里搜索同名条目，列出可切换的其他源 */
+  const openSwitch = async () => {
+    if (!item) return;
+    setSwitchOpen(true);
+    setSwitchLoading(true);
+    setSwitchError('');
+    setSwitchList([]);
+    switchAbortRef.current?.abort();
+    const controller = new AbortController();
+    switchAbortRef.current = controller;
+    try {
+      const st = useAppStore.getState();
+      const sources = st.selectedKeys
+        .map((key) => resolveSource(st, key))
+        .filter((x): x is NonNullable<typeof x> => Boolean(x && x.url));
+      if (sources.length === 0) {
+        setSwitchList([]);
+        setSwitchLoading(false);
+        return;
+      }
+      const res = await api.search(item.name, sources, st.yellowFilter, { signal: controller.signal });
+      const title = item.name.trim().toLowerCase();
+      const seen = new Set<string>();
+      const list: SearchResultItem[] = [];
+      for (const it of res.list || []) {
+        const nm = (it.name || '').trim().toLowerCase();
+        const match = nm === title || nm.includes(title) || title.includes(nm);
+        if (!match) continue;
+        if (it.sourceKey === item.sourceKey && it.vodId === item.vodId) continue;
+        const key = `${it.sourceKey}|${it.vodId}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        list.push(it);
+        if (list.length >= 20) break;
+      }
+      setSwitchList(list);
+    } catch (err) {
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setSwitchError(err instanceof Error ? err.message : '获取其他片源失败');
+      }
+    } finally {
+      setSwitchLoading(false);
+    }
+  };
 
   const play = async (index: number, overridePosition?: number) => {
     if (!detail || !detail.episodes[index]) return;
@@ -251,7 +305,7 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
         aria-modal="true"
         aria-label={`${item.name} 详情`}
         className={cn(
-          'flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]',
+          'relative flex max-h-[88dvh] w-full max-w-[430px] flex-col overflow-hidden rounded-t-[24px] bg-surface text-content shadow-2xl outline-none animate-slide-up sm:mb-6 sm:max-w-[392px] sm:rounded-[24px]',
           isTv && 'max-h-[86dvh] max-w-[780px] rounded-[24px] sm:mb-0 sm:max-w-[780px]'
         )}
       >
@@ -317,7 +371,17 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
             )}
 
             {!loading && error && (
-              <p className="text-[13px] text-[#ef4444]">加载失败：{error}</p>
+              <div className="rounded-2xl bg-chip/60 px-4 py-5 text-center">
+                <p className="text-[13px] text-[#ef4444]">加载失败：{error}</p>
+                <button
+                  type="button"
+                  onClick={() => void openSwitch()}
+                  className="mt-3 inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-4 text-[12.5px] font-medium text-content active:scale-95"
+                >
+                  <Icon name="refresh" className="h-3.5 w-3.5" />
+                  换源
+                </button>
+              </div>
             )}
 
             {!loading && !error && detail && detail.episodes.length > 0 && (
@@ -327,16 +391,26 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
                     选集播放（共 {detail.episodes.length}
                     {epUnit}）
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => void play(targetEpisodeIndex, resumeInfo?.position)}
-                    className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-3.5 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(139,107,255,0.3)] active:scale-95"
-                  >
-                    <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-                      <path d="M8 5.14v14l11-7-11-7z" />
-                    </svg>
-                    {resumeInfo ? '继续播放' : '立即播放'}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void openSwitch()}
+                      className="flex h-8 shrink-0 items-center gap-1 rounded-full border border-line bg-chip px-3 text-[12.5px] font-medium text-content active:scale-95"
+                    >
+                      <Icon name="refresh" className="h-3.5 w-3.5" />
+                      换源
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void play(targetEpisodeIndex, resumeInfo?.position)}
+                      className="flex h-8 shrink-0 items-center gap-1 rounded-full bg-gradient-to-r from-[#8b6bff] to-[#ff6ba8] px-3.5 text-[13px] font-semibold text-white shadow-[0_4px_12px_rgba(139,107,255,0.3)] active:scale-95"
+                    >
+                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+                        <path d="M8 5.14v14l11-7-11-7z" />
+                      </svg>
+                      {resumeInfo ? '继续播放' : '立即播放'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="mt-2.5 grid max-h-[260px] grid-cols-4 gap-2 overflow-y-auto pr-1 scrollbar-thin">
@@ -373,10 +447,78 @@ export function DetailModal({ item, onClose }: { item: SearchResultItem | null; 
               <div className="flex flex-col items-center justify-center rounded-2xl bg-chip/60 py-8">
                 <p className="text-[13px] font-medium text-content">未找到播放资源</p>
                 <p className="mt-1 text-[11.5px] text-faint">该视频可能暂时无法播放，请尝试其他资源</p>
+                <button
+                  type="button"
+                  onClick={() => void openSwitch()}
+                  className="mt-3 inline-flex h-8 items-center gap-1 rounded-full border border-line bg-surface px-4 text-[12.5px] font-medium text-content active:scale-95"
+                >
+                  <Icon name="refresh" className="h-3.5 w-3.5" />
+                  换源
+                </button>
               </div>
             )}
           </div>
         </div>
+
+        {switchOpen && (
+          <div
+            className="absolute inset-0 z-30 flex items-end justify-center bg-black/50 sm:rounded-[24px]"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setSwitchOpen(false);
+            }}
+          >
+            <div className="max-h-[78%] w-full overflow-y-auto rounded-t-[20px] bg-surface p-4 pb-[calc(18px+env(safe-area-inset-bottom))] scrollbar-thin sm:rounded-b-[24px]">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h3 className="min-w-0 truncate text-[15px] font-bold text-content">换源 · {item.name}</h3>
+                <button
+                  type="button"
+                  onClick={() => setSwitchOpen(false)}
+                  className="shrink-0 rounded-full bg-chip px-3 py-1 text-[12px] text-muted active:scale-95"
+                >
+                  关闭
+                </button>
+              </div>
+              <p className="mb-2 text-[11px] text-faint">选择其他片源播放同一部影片（已排除当前源）</p>
+              {switchLoading ? (
+                <div className="flex h-[120px] items-center justify-center">
+                  <Spinner size="lg" />
+                </div>
+              ) : switchError ? (
+                <p className="rounded-xl bg-chip px-3 py-4 text-center text-[12.5px] text-[#ef4444]">{switchError}</p>
+              ) : switchList.length === 0 ? (
+                <div className="rounded-xl bg-chip px-4 py-6 text-center text-[12.5px] text-muted">
+                  没有找到其他可用片源
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {switchList.map((cand) => (
+                    <li key={`${cand.sourceKey}|${cand.vodId}`}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSwitchOpen(false);
+                          setResumeInfo(null);
+                          setDetail(null);
+                          setItem(cand);
+                          toast(`已切换到 ${cand.sourceName}`, 'success');
+                        }}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-line bg-chip px-3 py-2.5 text-left active:scale-[0.99]"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-semibold text-content">{cand.sourceName}</p>
+                          <p className="truncate text-[11px] text-muted">
+                            {[cand.typeName, cand.year, cand.remarks].filter(Boolean).join(' · ') || '点击切换到此源'}
+                          </p>
+                        </div>
+                        <span className="shrink-0 text-[11.5px] font-medium text-[#7c3aed] dark:text-[#c7b5ff]">切换</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
