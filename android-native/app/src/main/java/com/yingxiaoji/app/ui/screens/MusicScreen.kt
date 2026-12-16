@@ -138,6 +138,8 @@ fun MusicScreen(
     var activeTab by remember { mutableStateOf("recommend") }
     var query by remember { mutableStateOf("") }
     var remoteTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    // Apple Music 30 秒试听项单独暂存，排在完整音源结果后面，避免用户点到试听
+    var trialTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var remoteLoading by remember { mutableStateOf(false) }
     var visibleSearchCount by remember { mutableIntStateOf(20) }
     var musicSearchGeneration by remember { mutableIntStateOf(0) }
@@ -213,6 +215,7 @@ fun MusicScreen(
         // 输入后立即进入搜索态；本地命中也会先显示，不被远程请求挡住。
         remoteLoading = true
         remoteTracks = emptyList()
+        trialTracks = emptyList()
         visibleSearchCount = 20
         searchListState.scrollToItem(0)
         delay(220)
@@ -264,13 +267,16 @@ fun MusicScreen(
                         t.name.isNotBlank() && seenRemote.add("${t.name}__${t.artist}".lowercase())
                     }
                     if (fresh.isNotEmpty()) {
-                        remoteTracks = remoteTracks + fresh
+                        val (full, trial) = fresh.partition { it.source != "itunes" && !it.preview }
+                        if (full.isNotEmpty()) remoteTracks = remoteTracks + full
+                        if (trial.isNotEmpty()) trialTracks = trialTracks + trial
                         // 不等所有源：先到的结果立即追加显示，骨架只由 UI 在“无结果”时显示。
                     }
                 }
             }
         }
         if (generation == musicSearchGeneration) {
+            if (trialTracks.isNotEmpty()) remoteTracks = remoteTracks + trialTracks
             remoteLoading = false
         }
     }

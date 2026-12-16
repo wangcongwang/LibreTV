@@ -611,36 +611,9 @@ function CategoryCarousel({
 
   return (
     <div className="relative mb-4 select-none">
-      {items.length > 1 && (
-        <>
-          {/* 左右两侧各露出一截相邻轮播图边缘 */}
-          <div className="pointer-events-none absolute bottom-1 left-0 top-0 z-0 w-[10px] overflow-hidden rounded-l-[8px] bg-slate-900/90 opacity-90">
-            <SmartImage
-              url={toHighResCover(items[(index - 1 + items.length) % items.length].cover)}
-              mode={imageProxyMode}
-              customProxy={customImageProxy}
-              alt=""
-              className="h-full w-full object-cover"
-              loading="eager"
-            />
-            <div className="absolute inset-0 bg-black/25" aria-hidden />
-          </div>
-          <div className="pointer-events-none absolute bottom-1 right-0 top-0 z-0 w-[10px] overflow-hidden rounded-r-[8px] bg-slate-900/90 opacity-90">
-            <SmartImage
-              url={toHighResCover(items[(index + 1) % items.length].cover)}
-              mode={imageProxyMode}
-              customProxy={customImageProxy}
-              alt=""
-              className="h-full w-full object-cover"
-              loading="eager"
-            />
-            <div className="absolute inset-0 bg-black/25" aria-hidden />
-          </div>
-        </>
-      )}
       <div
         ref={railRef}
-        className="relative z-10 flex snap-x snap-mandatory scroll-pl-2.5 scroll-pr-2.5 gap-[10px] overflow-x-auto px-2.5 pb-1 no-scrollbar"
+        className="relative z-10 -mx-3 sm:-mx-4 flex snap-x snap-mandatory scroll-pl-5 scroll-pr-5 gap-[10px] overflow-x-auto px-5 pb-1 no-scrollbar"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
         onTouchStart={(e) => {
@@ -690,7 +663,7 @@ function CategoryCarousel({
                   onPick(item.title);
                 }
               }}
-              className="relative aspect-[1.85/1] w-[calc(100%-20px)] shrink-0 snap-start cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
+              className="relative aspect-[1.85/1] w-full shrink-0 snap-start cursor-pointer overflow-hidden rounded-[18px] bg-slate-900 shadow-[0_12px_28px_rgba(52,32,90,0.18)]"
             >
               {cover && (
                 <SmartImage

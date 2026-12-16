@@ -190,7 +190,8 @@ class AudioPlayerManager(
     }
 
     private suspend fun resolvePlayableUrl(track: Track): Pair<Track, String?> {
-        if (!track.previewUrl.isNullOrBlank()) {
+        // 本地文件 / 已下载直链（非 http）直接用
+        if (!track.previewUrl.isNullOrBlank() && !track.previewUrl.startsWith("http")) {
             return track to track.previewUrl
         }
         // 0. MusicFree 插件音源直连解析
@@ -199,10 +200,11 @@ class AudioPlayerManager(
             if (!mfUrl.isNullOrBlank()) return track to mfUrl
         }
         // 1. If track already has an ID, try 320 -> 128
-        if (track.id.isNotBlank() && !track.source.startsWith("mf:")) {
-            val u320 = runCatching { api.fetchMusicUrl(track, "320") }.getOrNull()
+        // 注意：iTunes 曲目没有可用的完整音源 ID，先跳过，走下面的按歌名匹配完整源
+        if (track.id.isNotBlank() && !track.source.startsWith("mf:") && !track.source.equals("itunes", ignoreCase = true)) {
+            val u320 = runCatching { api.fetchMusicUrl(track, "320", allowPreview = false) }.getOrNull()
             if (!u320.isNullOrBlank()) return track to u320
-            val u128 = runCatching { api.fetchMusicUrl(track, "128") }.getOrNull()
+            val u128 = runCatching { api.fetchMusicUrl(track, "128", allowPreview = false) }.getOrNull()
             if (!u128.isNullOrBlank()) return track to u128
         }
 
@@ -223,9 +225,6 @@ class AudioPlayerManager(
                     cover = track.cover ?: cand.cover ?: com.yingxiaoji.app.data.catalog.MusicCatalog.trackCoverUrl(track),
                     previewUrl = cand.previewUrl
                 )
-                if (!cand.previewUrl.isNullOrBlank()) {
-                    return merged to cand.previewUrl
-                }
                 val u = runCatching { api.fetchMusicUrl(merged, "320") }.getOrNull()
                     ?: runCatching { api.fetchMusicUrl(merged, "128") }.getOrNull()
                 if (!u.isNullOrBlank()) {
@@ -251,6 +250,11 @@ class AudioPlayerManager(
             }
         }
 
+        // 3.5 曲目自带试听直链（例如搜索结果里的 Apple 试听项）作为倒数第二兜底
+        if (!track.previewUrl.isNullOrBlank() && track.previewUrl.startsWith("http")) {
+            return track.copy(preview = true, duration = 30) to track.previewUrl
+        }
+
         // 4. Apple Music 30 秒试听兜底：所有完整音源都拿不到时，至少保证有声音可放。
         val apple = runCatching { api.searchAppleMusic(query, 5) }.getOrDefault(emptyList())
         val appleBest = apple.firstOrNull { cand ->
@@ -264,7 +268,8 @@ class AudioPlayerManager(
                 cover = track.cover ?: appleBest.cover,
                 previewUrl = appleBest.previewUrl,
                 preview = true,
-                duration = appleBest.duration
+                // 试听只有 30 秒，时长按 30 秒显示，和实际播放一致
+                duration = 30
             ) to appleBest.previewUrl
         }
         return track to null

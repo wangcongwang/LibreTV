@@ -370,6 +370,7 @@ class ApiClient(private val store: AppStore) {
 
     // —— Music APIs (直连 GD Studio 音乐台可用音源：netease / joox / bilibili，并保留自建后端兜底) ——
     private val gdMusicBase = "https://music-api.gdstudio.xyz/api.php"
+    private val MIN_FULL_AUDIO_BYTES = 320_000L
     private val neteaseEnhancedHosts = listOf(
         "https://api.2leo.top",
         "https://api.neteasemusic.davidblackcn.online"
@@ -609,16 +610,37 @@ class ApiClient(private val store: AppStore) {
         emptyList()
     }
 
+    /**
+     * 探测音频直链体积：VIP 曲目在部分音源只会给一段 10~30 秒的试听（约 100~200KB）。
+     * 返回 true 表示这个链接明显是试听片段，不能当整曲播放。
+     */
+    fun isShortPreviewUrl(url: String): Boolean {
+        if (!url.startsWith("http")) return false
+        return runCatching {
+            val req = Request.Builder().url(url).head().header("User-Agent", "Mozilla/5.0").build()
+            okHttp.newCall(req).execute().use { res ->
+                val len = res.header("Content-Length")?.toLongOrNull() ?: return@use false
+                len in 1..MIN_FULL_AUDIO_BYTES
+            }
+        }.getOrDefault(false)
+    }
+
     suspend fun fetchMusicUrl(
         track: Track,
         br: String = "320",
         allowPreview: Boolean = true
     ): String? = withContext(Dispatchers.IO) {
-        // 播放可以接受 Apple Music 30 秒试听；下载必须跳过试听，继续找完整音源。
-        if (allowPreview && !track.previewUrl.isNullOrBlank()) return@withContext track.previewUrl
         val src = track.source.ifBlank { "netease" }
         val cacheKey = "$src:${track.id}:$br:${if (allowPreview) "preview_ok" else "full_only"}"
         musicUrlCache[cacheKey]?.let { return@withContext it }
+
+        suspend fun accept(candidate: String?): String? {
+            if (candidate.isNullOrBlank()) return null
+            // 试听片段（十几秒）直接拒绝：继续找完整音源，避免列表写着 3 分钟实际只播 30 秒
+            if (isShortPreviewUrl(candidate)) return null
+            musicUrlCache[cacheKey] = candidate
+            return candidate
+        }
 
         val gdUrl = if (!isDirectMode && src.startsWith("go:") && track.id.isNotBlank()) {
             fetchGoMusicUrl(track.id, src.removePrefix("go:"), br)
@@ -627,41 +649,35 @@ class ApiClient(private val store: AppStore) {
         } else if (src != "itunes" && track.id.isNotBlank()) {
             fetchGdUrlById(src, track.id, br)
         } else null
-        if (!gdUrl.isNullOrBlank()) {
-            musicUrlCache[cacheKey] = gdUrl
-            return@withContext gdUrl
-        }
+        accept(gdUrl)?.let { return@withContext it }
 
         // GD 音乐台被 Cloudflare 限流（error code: 1015）时，网易直连接口通常还能取到流。
         if (src == "netease" && track.id.isNotBlank()) {
-            val enhancedUrl = fetchNeteaseEnhancedUrl(track.id, br)
-            if (!enhancedUrl.isNullOrBlank()) {
-                musicUrlCache[cacheKey] = enhancedUrl
-                return@withContext enhancedUrl
-            }
+            accept(fetchNeteaseEnhancedUrl(track.id, br))?.let { return@withContext it }
         }
 
         // 综合源兜底：按“歌名 + 歌手”跨网易 / 酷我 / QQ / 酷狗 / 咪咕匹配最佳版本再取流
         val matchedUrl = if (track.name.isNotBlank()) fetchGdMatchedUrl(track, br) else null
-        if (!matchedUrl.isNullOrBlank()) {
-            musicUrlCache[cacheKey] = matchedUrl
-            return@withContext matchedUrl
+        accept(matchedUrl)?.let { return@withContext it }
+
+        if (track.id.isNotBlank() && !isDirectMode) {
+            val fallback = runCatching {
+                val url = "${baseUrl()}/api/music?type=url&source=${enc(src)}&id=${enc(track.id)}&br=$br"
+                val req = Request.Builder().url(url).get().build()
+                okHttp.newCall(req).execute().use { res ->
+                    val body = res.body?.string() ?: return@use null
+                    val obj = JsonParser.parseString(body).asJsonObject
+                    if (obj.get("ok")?.asBoolean == true) {
+                        obj.get("url")?.asString?.takeIf { it.isNotBlank() }
+                    } else null
+                }
+            }.getOrNull()
+            accept(fallback)?.let { return@withContext it }
         }
 
-        if (track.id.isBlank() || isDirectMode) return@withContext null
-        val fallback = runCatching {
-            val url = "${baseUrl()}/api/music?type=url&source=${enc(src)}&id=${enc(track.id)}&br=$br"
-            val req = Request.Builder().url(url).get().build()
-            okHttp.newCall(req).execute().use { res ->
-                val body = res.body?.string() ?: return@use null
-                val obj = JsonParser.parseString(body).asJsonObject
-                if (obj.get("ok")?.asBoolean == true) {
-                    obj.get("url")?.asString?.takeIf { it.isNotBlank() }
-                } else null
-            }
-        }.getOrNull()
-        if (!fallback.isNullOrBlank()) musicUrlCache[cacheKey] = fallback
-        fallback
+        // 所有完整音源都失败后，才允许退到 Apple Music 30 秒试听（下载时会传 allowPreview=false）
+        if (allowPreview && !track.previewUrl.isNullOrBlank()) return@withContext track.previewUrl
+        null
     }
 
     /** 直接按音源 + 曲目 ID 取播放地址。 */
