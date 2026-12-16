@@ -431,8 +431,8 @@ export function Header({
       </header>
       )}
 
-      {/* 手机 App 底部导航栏：首页 / 短剧 / 听歌（中央悬浮球）/ 下载 / 我的 */}
-      {!isTv && !hideBottomNav && (
+      {/* 手机 App 底部导航栏：已移到 Providers 里的全局 BottomNav（切页不卸载、不闪动） */}
+      {!bottomNavOnly && false && !isTv && !hideBottomNav && (
         <nav
           aria-label="底部导航"
           className={cn(
@@ -474,7 +474,7 @@ export function Header({
                   }
                 }, 230);
               }}
-              aria-label={musicPlaying && musicCurrent ? `正在播放：${musicCurrent.name}` : '听歌'}
+              aria-label={musicPlaying && musicCurrent?.name ? `正在播放：${musicCurrent.name}` : '听歌'}
               className="absolute bottom-[14px] left-1/2 -translate-x-1/2 transition-transform active:scale-95"
             >
               <span
