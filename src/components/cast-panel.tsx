@@ -46,6 +46,8 @@ interface CastPanelProps {
   title: string;
   getPosition?: () => number;
   getVideo?: () => HTMLVideoElement | null;
+  /** 系统投屏（AirPlay / 系统播放器）前调用：把播放源切到电视能直连拉流的代理地址 */
+  onBeforeSystemCast?: () => void;
   live?: boolean;
 }
 
@@ -109,6 +111,7 @@ export function CastPanel({
   title,
   getPosition,
   getVideo,
+  onBeforeSystemCast,
   live = false,
 }: CastPanelProps) {
   const [castStrategy, setCastStrategy] = useState<'auto' | 'direct' | 'direct_cloud' | 'relay'>('auto');
@@ -198,6 +201,8 @@ export function CastPanel({
     const v = raw as SystemCastVideo;
     try { v.setAttribute('x-webkit-airplay', 'allow'); } catch { /* ignore */ }
     try { v.setAttribute('webkit-playsinline', 'true'); } catch { /* ignore */ }
+    // 先把播放源切成同源代理：iPhone 直连源常带 Referer/UA 防盗链，电视端自己拉流会一直“加载中”
+    try { onBeforeSystemCast?.(); } catch { /* ignore */ }
     if (typeof v.webkitEnterFullscreen === 'function') {
       try {
         v.webkitEnterFullscreen();
@@ -229,6 +234,9 @@ export function CastPanel({
       openNativePlayer();
       return;
     }
+    // 投屏前切到同源 /api/proxy 中转：电视端只需访问本站即可拉流（m3u8 分片也会被重写为代理地址），
+    // 避免电视直连三方源被防盗链/UA 校验拦下而一直显示“加载中”。同步执行，不破坏用户手势。
+    try { onBeforeSystemCast?.(); } catch { /* ignore */ }
     // iOS 26 已知问题：video 处于静音状态时调用 AirPlay 选择器会静默失败，先把静音取消
     try { if (v.muted) v.muted = false; } catch { /* ignore */ }
     if (v.paused) {

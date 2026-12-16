@@ -239,6 +239,8 @@ export function PlayerShell({
   const lastPrefetchEnsureRef = useRef(0);
   // setupHls 可能改走代理形式，video:error 重试要用最近一次的地址
   const currentMediaUrlRef = useRef(url);
+  // 已开启系统投屏（AirPlay）：后续集数/重建链路继续走同源代理，保证电视端能拉到流
+  const airplayProxyRef = useRef(false);
   // 本集的恢复策略实例：跨直连/代理两级重建共享计数
   const recoveryRef = useRef<PlaybackRecovery | null>(null);
   // 自然播完标记，卸载时不回写进度（避免覆盖「已看完」记录）
@@ -474,11 +476,22 @@ export function PlayerShell({
     }
   };
 
-  const setupHls = (video: HTMLVideoElement, mediaUrl: string, allowProxyFallback: boolean) => {
+  const setupHls = (video: HTMLVideoElement, rawMediaUrl: string, allowProxyFallback: boolean) => {
     restoreCleanupRef.current?.();
     restoreCleanupRef.current = null;
     hlsRef.current?.destroy();
     hlsRef.current = null;
+    // AirPlay 投屏中：电视端自己拉流，三方直连源常因防盗链/UA 校验一直“加载中”，
+    // 统一改走同源 /api/proxy（m3u8 分片也会重写为代理地址），电视只需能访问本站。
+    let mediaUrl = rawMediaUrl;
+    if (
+      airplayProxyRef.current &&
+      !mediaUrl.startsWith('/api/proxy') &&
+      !mediaUrl.startsWith('blob:') &&
+      /^https?:/i.test(mediaUrl)
+    ) {
+      mediaUrl = `/api/proxy?url=${encodeURIComponent(mediaUrl)}`;
+    }
     currentMediaUrlRef.current = mediaUrl;
     const triggerRestore = attachRestoreListeners(video, mediaUrl);
 
@@ -561,6 +574,36 @@ export function PlayerShell({
         }
       }
     });
+  };
+
+  /**
+   * AirPlay / 系统播放器投屏前调用：把当前播放源切到同源代理地址并保持当前进度。
+   * 电视端拉流时不带手机浏览器的 Referer/UA，直连三方源常被防盗链拦下卡在“加载中”；
+   * 走同源代理后电视只需要能访问本站即可（分片 URL 也会被代理重写）。
+   * 必须在点击事件的同步调用栈里执行，否则 iOS 的 AirPlay 选择器会丢失用户手势。
+   */
+  const prepareAirPlaySource = () => {
+    const art = artRef.current;
+    const video = art?.video as HTMLVideoElement | undefined;
+    if (!video) return;
+    // 只对支持原生 HLS 的 WebKit（iOS Safari / 系统 WKWebView）生效：hls.js 走 MSE blob 本来就无法 AirPlay
+    if (!supportsNativeHls(video)) return;
+    const cur = currentMediaUrlRef.current;
+    if (!cur || cur.startsWith('/api/proxy') || cur.startsWith('blob:')) {
+      airplayProxyRef.current = true;
+      return;
+    }
+    let abs = cur;
+    try { abs = new URL(cur, window.location.href).href; } catch { /* 保持原值 */ }
+    if (!/^https?:/i.test(abs)) return;
+    airplayProxyRef.current = true;
+    const t = Number(art?.currentTime || video.currentTime || 0);
+    restoredRef.current = false;
+    restoreOverrideRef.current = Number.isFinite(t) && t > 0 ? t : 0;
+    mediaHealthyRef.current = true;
+    videoErrorRetryUsedRef.current = false;
+    showHint('已切换到投屏中转源，正在准备投屏...');
+    setupHls(video, `/api/proxy?url=${encodeURIComponent(abs)}`, false);
   };
 
   /** 换集：重置每集状态并切换到新 HLS 源（不重建 ArtPlayer）。 */
@@ -1362,6 +1405,7 @@ export function PlayerShell({
         title={title}
         getPosition={() => artRef.current?.currentTime ?? 0}
         getVideo={() => (artRef.current?.video as HTMLVideoElement | null) ?? null}
+        onBeforeSystemCast={prepareAirPlaySource}
       />
     </div>
   );
