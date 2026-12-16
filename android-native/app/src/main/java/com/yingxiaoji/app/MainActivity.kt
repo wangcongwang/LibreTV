@@ -214,7 +214,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // 仅 5 个主导航 Tab 显示底部导航栏；所有二级页面不显示底部导航栏
-                val showBottomBar = currentRoute in listOf("home", "drama", "music", "downloads", "mine")
+                // TV 版：首页即筛选页（不再用手机首页），没有底部导航
+                val homeRoute = if (TvSupport.isTvFlavor) "filter" else "home"
+                val showBottomBar = !TvSupport.isTvFlavor && currentRoute in listOf("home", "drama", "music", "downloads", "mine")
                 var musicBarMinimized by rememberSaveable { mutableStateOf(false) }
                 var floatingMusicBubbleHidden by rememberSaveable { mutableStateOf(false) }
                 LaunchedEffect(musicState.current?.uniqueKey()) {
@@ -227,7 +229,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    NavHost(navController = navController, startDestination = "home") {
+                    NavHost(navController = navController, startDestination = homeRoute) {
                         composable("home") {
                             HomeScreen(
                                 api = app.api,
@@ -249,7 +251,9 @@ class MainActivity : ComponentActivity() {
                                     homeFilters = applied
                                     navController.popBackStack()
                                 },
-                                onOpenSearch = { q -> navController.navigate("search?q=${enc(q)}") }
+                                onOpenSearch = { q -> navController.navigate("search?q=${enc(q)}") },
+                                onOpenHistory = { navController.navigate("history") },
+                                onOpenMine = { navController.navigate("mine") }
                             )
                         }
                         composable("drama") {
@@ -365,8 +369,8 @@ class MainActivity : ComponentActivity() {
                                 downloadManager = app.downloadManager,
                                 onBack = { navController.popBackStack() },
                                 onHome = {
-                                    navController.navigate("home") {
-                                        popUpTo("home") { inclusive = true }
+                                    navController.navigate(homeRoute) {
+                                        popUpTo(homeRoute) { inclusive = true }
                                     }
                                 },
                                 onSearch = { q -> navController.navigate("search?q=${enc(q)}") }
@@ -603,7 +607,7 @@ class MainActivity : ComponentActivity() {
                             musicState.playerExpanded -> app.audioManager.setPlayerExpanded(false)
                             musicState.openPlaylistId != null -> app.audioManager.openPlaylist(null)
                             showMyPlaylists -> showMyPlaylists = false
-                            currentRoute != "home" -> navController.popBackStack()
+                            currentRoute != homeRoute -> navController.popBackStack()
                             else -> {
                                 val now = System.currentTimeMillis()
                                 if (now - lastBackAt in 1..2000) {

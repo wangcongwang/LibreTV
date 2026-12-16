@@ -207,8 +207,9 @@ fun WatchScreen(
     var currentSourceUrl by remember { mutableStateOf(sourceUrl) }
 
     var reversed by remember { mutableStateOf(false) }
-    var isFullscreen by remember { mutableStateOf(false) }
-    var isLandscape by remember { mutableStateOf(false) }
+    // TV 版进入播放页直接全屏播放，在播放器上可换源/选集
+    var isFullscreen by remember { mutableStateOf(TvSupport.isTvFlavor) }
+    var isLandscape by remember { mutableStateOf(TvSupport.isTvFlavor) }
     var playerControlsVisible by remember { mutableStateOf(true) }
     var episodeSheetOpen by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1.0f) }
@@ -1087,7 +1088,11 @@ fun WatchScreen(
         }
 
         if (episodeSheetOpen) {
-            ModalBottomSheet(onDismissRequest = { episodeSheetOpen = false }, containerColor = colors.surface) {
+            ModalBottomSheet(
+                onDismissRequest = { episodeSheetOpen = false },
+                containerColor = colors.surface,
+                sheetMaxWidth = if (TvSupport.isTvFlavor) 920.dp else 640.dp
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1113,8 +1118,8 @@ fun WatchScreen(
                     Spacer(Modifier.height(12.dp))
                     val indices = if (reversed) episodes.indices.reversed().toList() else episodes.indices.toList()
                     LazyVerticalGrid(
-                        columns = if (TvSupport.isTvFlavor) GridCells.Adaptive(56.dp) else GridCells.Fixed(4),
-                        modifier = Modifier.heightIn(max = 360.dp),
+                        columns = if (TvSupport.isTvFlavor) GridCells.Adaptive(64.dp) else GridCells.Fixed(4),
+                        modifier = Modifier.heightIn(max = if (TvSupport.isTvFlavor) 420.dp else 360.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -1246,6 +1251,8 @@ fun WatchScreen(
                 onCycleSpeed = { cyclePlaybackSpeed() },
                 onSelectQuality = { selectQuality(it) },
                 onOpenCast = { castOpen = true },
+                onOpenEpisodes = if (episodes.size > 1) ({ episodeSheetOpen = true }) else null,
+                onOpenSwitchSource = { switchOpen = true },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1378,6 +1385,8 @@ fun WatchScreen(
                 onCycleSpeed = { cyclePlaybackSpeed() },
                 onSelectQuality = { selectQuality(it) },
                 onOpenCast = { castOpen = true },
+                onOpenEpisodes = if (episodes.size > 1) ({ episodeSheetOpen = true }) else null,
+                onOpenSwitchSource = { switchOpen = true },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1774,6 +1783,8 @@ private fun SleekVideoPlayer(
     onCycleSpeed: () -> Unit,
     onSelectQuality: (Int) -> Unit,
     onOpenCast: () -> Unit,
+    onOpenEpisodes: (() -> Unit)? = null,
+    onOpenSwitchSource: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val posSec = posMs / 1000L
@@ -1857,6 +1868,12 @@ private fun SleekVideoPlayer(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
+                        if (onOpenSwitchSource != null) {
+                            PlayerTextChip("换源", onClick = onOpenSwitchSource)
+                        }
+                        if (onOpenEpisodes != null) {
+                            PlayerTextChip("选集", onClick = onOpenEpisodes)
+                        }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
@@ -2071,6 +2088,21 @@ private fun SleekVideoPlayer(
     }
 }
 
+/** 播放器控制栏上的文字小按钮（换源 / 选集） */
+@Composable
+private fun PlayerTextChip(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.45f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
 @Composable
 private fun SleekProgressBar(
     positionMs: Long,
@@ -2233,7 +2265,11 @@ private fun SwitchSourceSheet(
         loading = false
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.surface) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        sheetMaxWidth = if (TvSupport.isTvFlavor) 920.dp else 640.dp
+    ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
             Text("切换资源：$title", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.content)
             Spacer(Modifier.height(10.dp))
@@ -2242,7 +2278,7 @@ private fun SwitchSourceSheet(
                     CircularProgressIndicator(color = colors.purple)
                 }
             } else {
-                LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
+                LazyColumn(modifier = Modifier.heightIn(max = if (TvSupport.isTvFlavor) 420.dp else 340.dp)) {
                     items(candidates) { (item, ms) ->
                         val isCur = item.sourceKey == currentSourceKey
                         var fetching by remember { mutableStateOf(false) }

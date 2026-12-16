@@ -12,6 +12,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -97,7 +99,9 @@ fun FilterScreen(
     store: AppStore,
     onBack: () -> Unit,
     onApplyToHome: (HomeFilters) -> Unit,
-    onOpenSearch: (String) -> Unit
+    onOpenSearch: (String) -> Unit,
+    onOpenHistory: (() -> Unit)? = null,
+    onOpenMine: (() -> Unit)? = null
 ) {
     val colors = LocalYxjColors.current
     val scope = rememberCoroutineScope()
@@ -199,25 +203,52 @@ fun FilterScreen(
             .background(colors.homeBgBrush)
             .statusBarsPadding()
     ) {
-        // 顶部栏：返回 + 居中标题「筛选」+ 右侧搜索图标（对齐网页版 /filter）
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .padding(horizontal = 8.dp)
-        ) {
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
+        if (TvSupport.isTvFlavor) {
+            // TV 首页顶栏：无返回按钮，右上角固定「搜索 / 历史记录 / 我的」三个入口
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp)
+                    .padding(horizontal = 16.dp)
+            ) {
+                Text(
+                    "影小集",
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.content,
+                    modifier = Modifier.align(Alignment.CenterStart)
+                )
+                Row(
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    TvTopAction("搜索", Icons.Filled.Search) { onOpenSearch("") }
+                    TvTopAction("历史记录", Icons.Filled.History) { onOpenHistory?.invoke() }
+                    TvTopAction("我的", Icons.Filled.Person) { onOpenMine?.invoke() }
+                }
             }
-            Text(
-                "筛选",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.content,
-                modifier = Modifier.align(Alignment.Center)
-            )
-            IconButton(onClick = { onOpenSearch("") }, modifier = Modifier.align(Alignment.CenterEnd)) {
-                Icon(Icons.Filled.Search, contentDescription = "搜索", tint = colors.content)
+        } else {
+            // 顶部栏：返回 + 居中标题「筛选」+ 右侧搜索图标（对齐网页版 /filter）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .padding(horizontal = 8.dp)
+            ) {
+                IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
+                }
+                Text(
+                    "筛选",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.content,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+                IconButton(onClick = { onOpenSearch("") }, modifier = Modifier.align(Alignment.CenterEnd)) {
+                    Icon(Icons.Filled.Search, contentDescription = "搜索", tint = colors.content)
+                }
             }
         }
         HorizontalDivider(color = colors.line, thickness = 0.5.dp)
@@ -236,7 +267,8 @@ fun FilterScreen(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterRowPills(FILTER_CATEGORIES, draft.category) { draft = draft.copy(category = it) }
+                    val categoryOptions = if (TvSupport.isTvFlavor) FILTER_CATEGORIES.filter { it.first != "short" } else FILTER_CATEGORIES
+                    FilterRowPills(categoryOptions, draft.category) { draft = draft.copy(category = it) }
                     if (!collapsed) {
                         // 短剧走资源站关键词检索，地区/年份/排序不支持，直接藏起来，避免选了不生效
                         val shortMode = draft.category == "short"
@@ -368,5 +400,24 @@ private fun FilterPill(
             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
             color = if (active) colors.accent else colors.content.copy(alpha = 0.8f)
         )
+    }
+}
+
+
+/** TV 顶栏右侧功能按钮（图标 + 文字，方便遥控器定位） */
+@Composable
+private fun TvTopAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    val colors = LocalYxjColors.current
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(colors.chip)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(icon, contentDescription = label, tint = colors.content, modifier = Modifier.size(18.dp))
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.content)
     }
 }
