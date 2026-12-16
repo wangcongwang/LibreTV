@@ -3,6 +3,7 @@ import { Readable } from 'node:stream';
 import crypto from 'node:crypto';
 import { guardRequest } from '@/lib/api-guard';
 import { isBlockedByDNS, isValidProxyUrl } from '@/lib/ssrf';
+import { hhResolvePlayback } from '@/lib/hh-api';
 
 /**
  * 服务器中转下载：/api/download?url=<m3u8|mp4|ts>&title=<文件名>&format=MP4
@@ -236,7 +237,18 @@ export async function GET(req: Request) {
   if (denied) return denied;
 
   const params = new URL(req.url).searchParams;
-  const target = params.get('url') || '';
+  let target = params.get('url') || '';
+  // HH 影视选集是 /api/hh-play?id=&nid= 占位地址，下载前在服务端换成带签名的真实 m3u8
+  if (target.startsWith('/api/hh-play')) {
+    const hop = new URL(target, 'http://localhost');
+    const id = hop.searchParams.get('id') || '';
+    const nid = hop.searchParams.get('nid') || '';
+    const resolved = id && nid ? await hhResolvePlayback(id, nid) : null;
+    if (!resolved) {
+      return NextResponse.json({ error: 'HH 影视暂无可下载线路' }, { status: 502 });
+    }
+    target = resolved;
+  }
   if (!target || !isValidProxyUrl(target)) {
     return NextResponse.json({ error: '无效的下载地址' }, { status: 400 });
   }

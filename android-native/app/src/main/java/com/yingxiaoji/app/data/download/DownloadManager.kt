@@ -708,6 +708,9 @@ class NativeDownloadManager(
                 if (targetUrl.isBlank() && track != null) {
                     targetUrl = resolveMusicDownloadUrl(track)
                 }
+                if (targetUrl.startsWith("hh://")) {
+                    targetUrl = api.resolvePlayUrl(targetUrl).orEmpty()
+                }
                 if (targetUrl.isBlank()) {
                     store.upsertDownload(entry.copy(status = "error"))
                     return@launch

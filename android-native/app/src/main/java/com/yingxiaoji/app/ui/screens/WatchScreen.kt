@@ -348,11 +348,12 @@ fun WatchScreen(
                     val resolved = coroutineScope {
                         chunk.map { (idx, epUrl) ->
                             async {
-                                idx to if (isDirectMediaUrl(epUrl)) epUrl else (api.resolvePlayUrl(epUrl) ?: epUrl)
+                                idx to if (isDirectMediaUrl(epUrl)) epUrl else api.resolvePlayUrl(epUrl)
                             }
                         }.awaitAll()
                     }
-                    resolved.sortedBy { it.first }.forEach { (idx, realUrl) ->
+                    resolved.sortedBy { it.first }.forEach { (idx, resolvedUrl) ->
+                        val realUrl = resolvedUrl ?: return@forEach
                         val label = if (episodes.size > 1) " ${epLabelOf(idx)}" else ""
                         downloadManager.enqueueVideo(
                             "$videoTitle$label",

@@ -1247,8 +1247,9 @@ class DirectApi(
                 HhPlay(url, needLogin, resolution)
             }.getOrNull()
         }
-        // 只取站点允许当前账号播放的线路；登录后接口会把有权限的高清标成免登录。
-        plays.filterNot { it.needLogin }.maxByOrNull { it.resolution }?.url
+        // 与网页端 hhResolvePlayback 一致：优先免登录线路，没有时退回码率最高的一条（部分音乐/MV 只有登录线路标记）
+        val free = plays.filterNot { it.needLogin }
+        (free.ifEmpty { plays }).maxByOrNull { it.resolution }?.url
     }
 
     private suspend fun hhTest(): Boolean {
