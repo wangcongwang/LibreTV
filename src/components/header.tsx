@@ -475,7 +475,7 @@ export function Header({
                 }, 230);
               }}
               aria-label={musicPlaying && musicCurrent ? `正在播放：${musicCurrent.name}` : '听歌'}
-              className="absolute bottom-[calc(env(safe-area-inset-bottom)+14px)] left-1/2 -translate-x-1/2 transition-transform active:scale-95"
+              className="absolute bottom-[14px] left-1/2 -translate-x-1/2 transition-transform active:scale-95"
             >
               <span
                 className={cn(

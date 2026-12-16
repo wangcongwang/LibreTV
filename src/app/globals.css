@@ -69,6 +69,9 @@
 html,
 body {
   @apply bg-page text-content antialiased;
+  /* 禁止 WebView/系统字体大小缩放影响排版，避免文字被放大后异常换行 */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 /* 与安卓版一致：首页暖紫渐变底（亮色）/ 深蓝黑（暗色） */

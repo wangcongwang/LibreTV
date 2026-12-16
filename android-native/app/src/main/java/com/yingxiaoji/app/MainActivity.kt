@@ -348,20 +348,41 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() },
                                 onPlayEpisode = ::openEpisode,
                                 onOpenItem = if (TvSupport.isTvFlavor) ({ item ->
-                                    // TV：点搜索结果直接进播放页，由播放页自己拉取剧集并自动全屏
-                                    navigateToWatch(
-                                        item.sourceKey,
-                                        item.sourceUrl,
-                                        item.vodId,
-                                        item.name,
-                                        0,
-                                        emptyList(),
-                                        item.pic,
-                                        null,
-                                        false,
-                                        item.typeName ?: ""
+                                    // TV：先进“播放前选择页”（换源 + 选集），选定集数后再进播放页
+                                    navController.navigate(
+                                        "tvdetail?source=${enc(item.sourceKey)}&sourceUrl=${enc(item.sourceUrl ?: "")}&sourceName=${enc(item.sourceName)}&id=${enc(item.vodId)}&title=${enc(item.name)}&pic=${enc(item.pic ?: "")}&type=${enc(item.typeName ?: "")}"
                                     )
                                 }) else null
+                            )
+                        }
+                        composable(
+                            route = "tvdetail?source={source}&sourceUrl={sourceUrl}&sourceName={sourceName}&id={id}&title={title}&pic={pic}&type={type}",
+                            arguments = listOf(
+                                navArgument("source") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("sourceUrl") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("sourceName") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("id") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("pic") { type = NavType.StringType; defaultValue = "" },
+                                navArgument("type") { type = NavType.StringType; defaultValue = "" }
+                            )
+                        ) { entry ->
+                            val args = entry.arguments!!
+                            val item = SearchResultItem(
+                                sourceKey = dec(args.getString("source")),
+                                sourceName = dec(args.getString("sourceName")),
+                                vodId = dec(args.getString("id")),
+                                name = dec(args.getString("title")),
+                                pic = dec(args.getString("pic")).ifBlank { null },
+                                typeName = dec(args.getString("type")).ifBlank { null },
+                                sourceUrl = dec(args.getString("sourceUrl")).ifBlank { null }
+                            )
+                            TvDetailScreen(
+                                initialItem = item,
+                                api = app.api,
+                                store = app.store,
+                                onBack = { navController.popBackStack() },
+                                onPlay = { chosen, idx, eps, info -> openEpisode(chosen, idx, eps, info) }
                             )
                         }
                         composable(

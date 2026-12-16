@@ -1390,8 +1390,9 @@ fun WatchScreen(
                 onCycleSpeed = { cyclePlaybackSpeed() },
                 onSelectQuality = { selectQuality(it) },
                 onOpenCast = { castOpen = true },
-                onOpenEpisodes = { episodeSheetOpen = true },
-                onOpenSwitchSource = { switchOpen = true },
+                // TV：选集/换源在上一页（TvDetailScreen）完成，播放器不再放这两个按钮
+                onOpenEpisodes = if (TvSupport.isTvFlavor) null else ({ episodeSheetOpen = true }),
+                onOpenSwitchSource = if (TvSupport.isTvFlavor) null else ({ switchOpen = true }),
                 onShowControls = { playerControlsVisible = true; hideControlsTick++ },
                 modifier = Modifier.fillMaxSize()
             )
