@@ -11,20 +11,20 @@ export default function SourcesPage() {
     <div className="relative min-h-screen flex flex-col bg-transparent text-content dark:bg-none dark:bg-[#0b101a]">
       <Header desktopOnly showSearch={false} showFilter={false} hideBottomNav transparentHome />
 
-      <header className="sticky top-0 z-30 border-b border-line/60 bg-[#EEF2FF]/85 px-4 pb-3 pt-[max(12px,env(safe-area-inset-top))] backdrop-blur-xl dark:bg-[#0b101a]/85 sm:top-14 sm:pt-4">
-        <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
-          <button
-            type="button"
-            onClick={() => router.back()}
-            aria-label="返回"
-            className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-content active:scale-95"
-          >
-            <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-[22px] font-bold leading-tight tracking-tight text-content">数据源管理</h1>
+      <header className="sticky top-0 z-30 bg-white/70 backdrop-blur-xl dark:bg-[#0b101a]/80 px-4 pb-2.5 pt-[max(12px,env(safe-area-inset-top))] sm:top-14 sm:pt-5">
+        <div className="mx-auto w-full max-w-3xl">
+          <div className="grid grid-cols-[40px_1fr_40px] items-center">
+            <button
+              type="button"
+              onClick={() => router.back()}
+              aria-label="返回"
+              className="-ml-1.5 flex h-8 w-8 items-center justify-center rounded-full text-neutral-800 active:scale-95 dark:text-white"
+            >
+              <svg className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+            <h1 className="text-left text-[22px] font-bold tracking-tight text-neutral-900 dark:text-content">数据源管理</h1>
           </div>
         </div>
       </header>

@@ -630,66 +630,6 @@ export function MusicHome() {
           </div>
         ) : tab === 'playlist' ? (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[16px] font-bold tracking-tight">我创建的歌单</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  setNewPlName('');
-                  setNewPlDesc('');
-                  setNewPlError(
-                    myPlaylists.length >= MAX_USER_PLAYLISTS
-                      ? `最多创建 ${MAX_USER_PLAYLISTS} 个歌单，请先删除一个`
-                      : ''
-                  );
-                  setCreateOpen(true);
-                }}
-                className="flex items-center gap-1 rounded-full border border-black/8 bg-white px-3 py-1 text-[11.5px] font-medium text-neutral-700 shadow-sm active:scale-95 dark:border-line dark:bg-surface dark:text-content"
-              >
-                <svg className="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden>
-                  <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-                </svg>
-                新建
-              </button>
-            </div>
-
-            {myPlaylists.length > 0 && (
-              <div className="-mx-4 flex gap-3 overflow-x-auto px-4 pb-1 no-scrollbar sm:mx-0 sm:px-0">
-                {myPlaylists.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => openPlaylist(p.id)}
-                    className="w-[108px] shrink-0 text-left active:scale-[0.98]"
-                  >
-                    <div className="relative h-[108px] w-[108px] overflow-hidden rounded-2xl shadow-[0_8px_20px_rgba(60,40,110,0.14)]">
-                      {playlistCover(p) ? (
-                        <SmartImage
-                          url={playlistCover(p)}
-                          mode="direct"
-                          alt={p.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <CoverArt
-                          seed={p.tracks[0] ? p.tracks[0].album || p.tracks[0].name : p.id}
-                          motif={p.tracks[0] ? undefined : p.motif}
-                          className="h-full w-full"
-                        />
-                      )}
-                      <span className="absolute left-2 top-2 rounded-full bg-black/40 px-2 py-0.5 text-[10px] text-white backdrop-blur">
-                        {p.tracks.length} 首
-                      </span>
-                    </div>
-                    <p className="mt-1.5 truncate text-[12.5px] font-semibold">{p.name}</p>
-                    <p className="mt-0.5 truncate text-[10.5px] text-neutral-400">
-                      {p.desc || `${p.tracks.length} 首 · 我创建`}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="grid grid-cols-2 gap-3">
               {PLAYLISTS.map((p) => (
                 <button key={p.id} type="button" onClick={() => openPlaylist(p.id)} className="text-left active:scale-[0.98]">

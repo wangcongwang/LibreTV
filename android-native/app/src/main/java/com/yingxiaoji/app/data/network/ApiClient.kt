@@ -787,13 +787,125 @@ class ApiClient(private val store: AppStore) {
         gdPic
     }
 
+    private fun isValidLyricId(raw: String): Boolean {
+        val id = raw.trim()
+        if (id.isEmpty()) return false
+        if (id.startsWith("music_") || id.startsWith("local_") || id.startsWith("dl_")) return false
+        return true
+    }
+
+    private fun cleanMatchText(value: String): String =
+        value.lowercase().replace(Regex("[\\s\\-–—_·•，。、【】（）()《》]+"), "").trim()
+
+    private fun pickBestLyricCandidate(name: String, artist: String, candidates: List<Track>): Track? {
+        val targetName = cleanMatchText(name)
+        if (targetName.isEmpty()) return null
+        val targetArtist = cleanMatchText(artist)
+        val hasArtist = targetArtist.isNotEmpty() && targetArtist != cleanMatchText("本地音乐")
+        return candidates
+            .filter { c ->
+                val cn = cleanMatchText(c.name)
+                cn.isNotEmpty() && (cn == targetName || cn.contains(targetName) || targetName.contains(cn))
+            }
+            .map { c ->
+                val cn = cleanMatchText(c.name)
+                val ca = cleanMatchText(c.artist)
+                var score = 0
+                if (cn == targetName) score += 4
+                if (hasArtist && ca.isNotEmpty() && (ca.contains(targetArtist) || targetArtist.contains(ca))) score += 3
+                if (Regex("cover|原唱|翻唱|翻自|女声|男声|伴奏|钢琴|dj|remix|片段").containsMatchIn("$cn$ca")) score -= 2
+                c to score
+            }
+            .sortedByDescending { it.second }
+            .firstOrNull()?.first
+    }
+
+    private fun fetchGdMusicLyricSync(src: String, id: String): String? = runCatching {
+        val url = "$gdMusicBase?types=lyric&source=${enc(src)}&id=${enc(id)}"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Referer", "https://music.gdstudio.xyz/")
+            .get()
+            .build()
+        okHttp.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) return@use null
+            val body = res.body?.string().orEmpty()
+            val obj = JsonParser.parseString(body).asJsonObject
+            obj.get("lyric")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+        }
+    }.getOrNull()
+
+    private fun fetchNeteaseHostLyricSync(id: String): String? {
+        for (host in neteaseEnhancedHosts) {
+            val lyric = runCatching {
+                val req = Request.Builder().url("$host/lyric?id=${enc(id)}").header("User-Agent", "Mozilla/5.0").get().build()
+                okHttp.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    JsonParser.parseString(res.body?.string().orEmpty()).asJsonObject
+                        .getAsJsonObject("lrc")?.get("lyric")?.asString?.takeIf { it.isNotBlank() }
+                }
+            }.getOrNull()
+            if (!lyric.isNullOrBlank()) return lyric
+        }
+        return null
+    }
+
+    private fun fetchLrclibLyricSync(name: String, artist: String): String? {
+        if (name.isBlank()) return null
+        fun clean(value: String): String = value
+            .replace(Regex("[（(【\\[].*?[)）】\\]]"), " ")
+            .replace(Regex("\\s*-\\s*(Single|EP|Live|Remaster(ed)?)\\s*$", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val trackName = clean(name)
+        val cleanArtist = clean(artist)
+        val hasArtist = cleanArtist.isNotEmpty() && cleanArtist != "本地音乐"
+        val attempts = mutableListOf<List<Pair<String, String>>>()
+        if (hasArtist) attempts.add(listOf("track_name" to trackName, "artist_name" to cleanArtist))
+        attempts.add(listOf("track_name" to trackName))
+        attempts.add(listOf("q" to "$trackName ${if (hasArtist) cleanArtist else ""}".trim()))
+        var plainFallback: String? = null
+        for (params in attempts) {
+            val hit = runCatching {
+                val qs = params.joinToString("&") { "${it.first}=${enc(it.second)}" }
+                val req = Request.Builder().url("https://lrclib.net/api/search?$qs")
+                    .header("User-Agent", "YXJ-Music/3.1.1 (https://github.com/)")
+                    .get().build()
+                okHttp.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val arr = JsonParser.parseString(res.body?.string().orEmpty()).asJsonArray
+                    var synced: String? = null
+                    var plain: String? = null
+                    for (el in arr) {
+                        val o = el.asJsonObject
+                        val s = o.get("syncedLyrics")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString.orEmpty()
+                        if (synced.isNullOrBlank() && s.isNotBlank() && s.contains("[00:")) synced = s
+                        val p = o.get("plainLyrics")?.takeIf { it.isJsonPrimitive && !it.isJsonNull }?.asString.orEmpty()
+                        if (plain.isNullOrBlank() && p.isNotBlank()) plain = p
+                        if (!synced.isNullOrBlank()) break
+                    }
+                    synced ?: plain
+                }
+            }.getOrNull()
+            if (!hit.isNullOrBlank()) {
+                if (hit.contains("[00:")) return hit
+                if (plainFallback.isNullOrBlank()) plainFallback = hit
+            }
+        }
+        return plainFallback
+    }
+
     suspend fun fetchMusicLyric(track: Track): String? = withContext(Dispatchers.IO) {
-        val id = track.lyricId.ifBlank { track.id }.ifBlank { return@withContext null }
-        val src = track.source.ifBlank { "netease" }
-        val cacheKey = "$src:$id"
+        val rawId = track.lyricId.ifBlank { track.id }.trim()
+        val id = if (isValidLyricId(rawId)) rawId else ""
+        val rawSrc = track.source.ifBlank { "netease" }
+        val src = if (rawSrc == "meting") "netease" else rawSrc
+        val cacheKey = if (id.isNotEmpty()) "$src:$id" else
+            "name:${cleanMatchText(track.name)}:${cleanMatchText(track.artist)}"
         musicLyricCache[cacheKey]?.let { return@withContext it }
 
-        if (!isDirectMode && src.startsWith("go:")) {
+        if (!isDirectMode && src.startsWith("go:") && id.isNotEmpty()) {
             val goSource = src.removePrefix("go:")
             val lyric = runCatching {
                 val u = "${baseUrl().trimEnd('/')}/goapi/api/v1/music/lyric?id=${enc(id)}&source=${enc(goSource)}"
@@ -810,41 +922,78 @@ class ApiClient(private val store: AppStore) {
             }
         }
 
-        if (src == "netease-enhanced") {
-            for (host in neteaseEnhancedHosts) {
-                val lyric = runCatching {
-                    val req = Request.Builder().url("$host/lyric?id=${enc(id)}").header("User-Agent", "Mozilla/5.0").get().build()
-                    okHttp.newCall(req).execute().use { res ->
-                        if (!res.isSuccessful) return@use null
-                        JsonParser.parseString(res.body?.string().orEmpty()).asJsonObject
-                            .getAsJsonObject("lrc")?.get("lyric")?.asString?.takeIf { it.isNotBlank() }
-                    }
-                }.getOrNull()
-                if (!lyric.isNullOrBlank()) {
-                    musicLyricCache[cacheKey] = lyric
-                    return@withContext lyric
+        if (id.isNotEmpty()) {
+            if (src == "netease-enhanced") {
+                val hostLyric = fetchNeteaseHostLyricSync(id)
+                if (!hostLyric.isNullOrBlank()) {
+                    musicLyricCache[cacheKey] = hostLyric
+                    return@withContext hostLyric
                 }
+            }
+            val gdLyric = fetchGdMusicLyricSync(if (src == "netease-enhanced") "netease" else src, id)
+            if (!gdLyric.isNullOrBlank()) {
+                musicLyricCache[cacheKey] = gdLyric
+                return@withContext gdLyric
             }
         }
 
-        val gdLyric = runCatching {
-            val url = "$gdMusicBase?types=lyric&source=${enc(src)}&id=${enc(id)}"
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", "Mozilla/5.0")
-                .header("Referer", "https://music.gdstudio.xyz/")
-                .get()
-                .build()
-            okHttp.newCall(req).execute().use { res ->
-                if (!res.isSuccessful) return@use null
-                val body = res.body?.string().orEmpty()
-                val obj = JsonParser.parseString(body).asJsonObject
-                obj.get("lyric")?.takeIf { it.isJsonPrimitive }?.asString?.takeIf { it.isNotBlank() }
+        // 本地/已下载歌曲的本地任务 ID（music_xxx）无法直接查歌词：按歌名+歌手反查真实曲目 ID
+        if (rawSrc.startsWith("go:") && !isDirectMode) {
+            val u = "${baseUrl()}/api/music?type=lyric&source=${enc(src)}&id=${enc(id)}&name=${enc(track.name)}&artist=${enc(track.artist)}"
+            val fallback = runCatching {
+                val req = Request.Builder().url(u).get().build()
+                okHttp.newCall(req).execute().use { res ->
+                    val body = res.body?.string() ?: return@use null
+                    val obj = JsonParser.parseString(body).asJsonObject
+                    if (obj.get("ok")?.asBoolean == true) obj.get("lyric")?.asString?.takeIf { it.isNotBlank() } else null
+                }
+            }.getOrNull()
+            if (!fallback.isNullOrBlank()) {
+                musicLyricCache[cacheKey] = fallback
+                return@withContext fallback
             }
-        }.getOrNull()
-        if (!gdLyric.isNullOrBlank()) {
-            musicLyricCache[cacheKey] = gdLyric
-            return@withContext gdLyric
+        }
+
+        if (track.name.isNotBlank()) {
+            val artist = track.artist.trim()
+            val hasArtist = artist.isNotEmpty() && artist != "本地音乐"
+            val query = if (hasArtist) "${track.name.trim()} $artist" else track.name.trim()
+
+            // 1) 网易云按名搜索 → 用真实歌曲 ID 取歌词
+            val neCandidates = runCatching { searchNeteaseEnhanced(query, 8) }.getOrDefault(emptyList())
+            val neBest = pickBestLyricCandidate(track.name, artist, neCandidates)
+            if (neBest != null) {
+                val hostLyric = fetchNeteaseHostLyricSync(neBest.id)
+                if (!hostLyric.isNullOrBlank()) {
+                    musicLyricCache[cacheKey] = hostLyric
+                    return@withContext hostLyric
+                }
+                val gd = fetchGdMusicLyricSync("netease", neBest.id)
+                if (!gd.isNullOrBlank()) {
+                    musicLyricCache[cacheKey] = gd
+                    return@withContext gd
+                }
+            }
+
+            // 2) GD 按名搜索 → 用候选 lyricId 取歌词
+            val gdCandidates = runCatching { searchMusic(query, "netease", 8) }.getOrDefault(emptyList())
+            val gdBest = pickBestLyricCandidate(track.name, artist, gdCandidates)
+            if (gdBest != null) {
+                val lyricId = gdBest.lyricId.ifBlank { gdBest.id }
+                val gdSource = gdBest.source.ifBlank { "netease" }.let { if (it == "meting") "netease" else it }
+                val gd = fetchGdMusicLyricSync(gdSource, lyricId)
+                if (!gd.isNullOrBlank()) {
+                    musicLyricCache[cacheKey] = gd
+                    return@withContext gd
+                }
+            }
+
+            // 3) LRCLIB 第三方歌词兜底
+            val lrclib = fetchLrclibLyricSync(track.name, artist)
+            if (!lrclib.isNullOrBlank()) {
+                musicLyricCache[cacheKey] = lrclib
+                return@withContext lrclib
+            }
         }
 
         if (isDirectMode) return@withContext null

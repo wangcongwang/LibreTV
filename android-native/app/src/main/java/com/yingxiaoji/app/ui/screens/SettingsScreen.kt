@@ -57,7 +57,7 @@ fun SettingsScreen(
             .background(colors.homeBgBrush)
             .statusBarsPadding()
     ) {
-        SecondaryTopBar(title = "设置", subtitle = "播放、下载与存储", onBack = onBack)
+        SecondaryTopBar(title = "设置", onBack = onBack)
         if (statusMsg != null) {
             Box(
                 modifier = Modifier

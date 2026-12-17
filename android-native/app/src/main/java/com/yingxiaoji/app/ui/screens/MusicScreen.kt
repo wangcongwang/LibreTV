@@ -127,7 +127,6 @@ fun MusicScreen(
     val colors = LocalYxjColors.current
     val playerState by audioManager.state.collectAsState()
     val favorites by store.favoriteTracks.collectAsState()
-    val userPlaylists by store.userPlaylists.collectAsState()
     val musicHistory by store.musicSearchHistory.collectAsState()
     val musicFreePlugins by store.musicFreePlugins.collectAsState()
     val enabledMusicFreeNames = remember(musicFreePlugins) {
@@ -917,27 +916,6 @@ fun MusicScreen(
                         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, bottom = 160.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        if (userPlaylists.isNotEmpty()) {
-                            item {
-                                Text("我创建的歌单", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.content)
-                                Spacer(Modifier.height(10.dp))
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    items(userPlaylists) { upl ->
-                                        Column(Modifier.width(106.dp).clickable { audioManager.openPlaylist(upl.id) }) {
-                                            Box(Modifier.size(106.dp).clip(RoundedCornerShape(14.dp)).background(playlistCoverBrush(upl.coverPreset))) {
-                                                val cov = MusicCatalog.playlistCoverUrl(upl)
-                                                if (!cov.isNullOrBlank()) {
-                                                    SmartImage(cov, api, upl.name, Modifier.fillMaxSize(), fallbackText = upl.name)
-                                                }
-                                            }
-                                            Spacer(Modifier.height(6.dp))
-                                            Text(upl.name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text("${upl.tracks.size} 首", fontSize = 10.5.sp, color = colors.faint)
-                                        }
-                                    }
-                                }
-                            }
-                        }
                         items(MusicCatalog.PLAYLISTS.chunked(2)) { row ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 row.forEach { pl ->

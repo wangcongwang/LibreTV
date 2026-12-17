@@ -365,6 +365,57 @@ async function lrclibLyric(name?: string, artist?: string): Promise<string | nul
   return null;
 }
 
+/** 网易云按歌名+歌手反查真实曲目 ID 后取歌词（本地/下载曲目本地 ID 无法直接查歌词时兜底）。 */
+async function neteaseLyricByName(name: string, artist: string): Promise<string | null> {
+  const trackName = name.trim();
+  if (!trackName) return null;
+  const artistName = artist.trim();
+  const hasArtist = artistName.length > 0 && artistName !== '本地音乐';
+  const clean = (value: string) => value.toLowerCase().replace(/[\s\-–—_·•，。、【】（）()《》]+/g, '').trim();
+  const targetName = clean(trackName);
+  const targetArtist = clean(artistName);
+  const queries = [hasArtist ? `${trackName} ${artistName}` : trackName, trackName];
+  for (const query of queries) {
+    const list = await neteaseSearch(query, 8);
+    if (!list.length) continue;
+    const best = list
+      .filter((c) => {
+        const cn = clean(c.name);
+        return cn.length > 0 && (cn === targetName || cn.includes(targetName) || targetName.includes(cn));
+      })
+      .map((c) => {
+        const cn = clean(c.name);
+        const ca = clean(c.artist);
+        let score = 0;
+        if (cn === targetName) score += 4;
+        if (hasArtist && ca && (ca.includes(targetArtist) || targetArtist.includes(ca))) score += 3;
+        if (/cover|原唱|翻唱|翻自|女声|男声|伴奏|钢琴|dj|remix|片段/i.test(`${cn}${ca}`)) score -= 2;
+        return { c, score };
+      })
+      .sort((a, b) => b.score - a.score)[0]?.c;
+    if (!best) continue;
+    // 优先网易云镜像歌词接口
+    for (const host of ['https://api.2leo.top', 'https://api.neteasemusic.davidblackcn.online']) {
+      try {
+        const data = (await getJson(`${host}/lyric?id=${encodeURIComponent(best.id)}`, 5_000)) as { lrc?: { lyric?: string } };
+        const lyric = data?.lrc?.lyric || '';
+        if (lyric.trim()) return lyric;
+      } catch {
+        /* 换下一个镜像 */
+      }
+    }
+    if (gdReady()) {
+      try {
+        const raw = (await gd({ types: 'lyric', source: 'netease', id: best.id })) as { lyric?: string };
+        if (raw?.lyric && raw.lyric.trim()) return raw.lyric;
+      } catch {
+        /* 忽略，继续下一次尝试 */
+      }
+    }
+  }
+  return null;
+}
+
 async function itunesLookup(trackId: string): Promise<ItunesTrack | null> {
   const key = `itunes:lookup:${trackId}`;
   const cached = readCache(key, TTL_PIC) as ItunesTrack | null;
@@ -527,23 +578,47 @@ export async function GET(req: Request) {
     }
 
     if (type === 'lyric') {
-      const id = (params.get('id') || '').trim();
-      if (!id) return NextResponse.json({ ok: false, error: '缺少歌词 ID' }, { status: 400 });
-      if (id.startsWith('itunes-')) {
-        const lyric = (await lrclibLyric(params.get('name') || undefined, params.get('artist') || undefined)) || '';
-        return NextResponse.json({ ok: true, lyric, tlyric: '', thirdParty: true });
-      }
-      const key = `lyric:${source}:${id}`;
+      const rawId = (params.get('id') || '').trim();
+      const rawSource = (params.get('source') || 'netease').trim();
+      const source = rawSource === 'meting' ? 'netease' : rawSource;
+      const name = (params.get('name') || '').trim();
+      const artist = (params.get('artist') || '').trim();
+      const isLocalId = !rawId || rawId.startsWith('music_') || rawId.startsWith('local_') ||
+        rawId.startsWith('dl_') || source === 'local';
+      const id = isLocalId ? '' : rawId;
+      if (!id && !name) return NextResponse.json({ ok: false, error: '缺少歌词 ID' }, { status: 400 });
+      const key = id ? `lyric:${source}:${id}` : `lyric:name:${name}:${artist}`;
       const cached = readCache(key, TTL_PIC) as object | null;
       if (cached) return NextResponse.json({ ok: true, ...cached });
-      const raw = (await gd({ types: 'lyric', source, id })) as { lyric?: string; tlyric?: string };
-      let lyric = raw?.lyric || '';
-      const tlyric = raw?.tlyric || '';
-      if (!lyric.trim()) {
-        lyric = (await lrclibLyric(params.get('name') || undefined, params.get('artist') || undefined)) || '';
+      let lyric = '';
+      let tlyric = '';
+      let thirdParty = false;
+      if (id && source !== 'itunes') {
+        try {
+          const raw = (await gd({ types: 'lyric', source, id })) as { lyric?: string; tlyric?: string };
+          lyric = raw?.lyric || '';
+          tlyric = raw?.tlyric || '';
+        } catch {
+          /* 主音源失败继续按名反查 */
+        }
       }
-      const data = { lyric, tlyric, thirdParty: !raw?.lyric && Boolean(lyric) };
-      writeCache(key, data);
+      if (!lyric.trim() && name) {
+        // 本地已下载歌曲 / 本地任务 ID / iTunes 试听曲目：按歌名+歌手反查网易云真实曲目 ID
+        const byName = await neteaseLyricByName(name, artist);
+        if (byName) {
+          lyric = byName;
+          thirdParty = true;
+        }
+      }
+      if (!lyric.trim() && name) {
+        const lrclib = await lrclibLyric(name || undefined, artist || undefined);
+        if (lrclib) {
+          lyric = lrclib;
+          thirdParty = true;
+        }
+      }
+      const data = { lyric, tlyric, thirdParty };
+      if (lyric.trim() || !name) writeCache(key, data);
       return NextResponse.json({ ok: true, ...data });
     }
 

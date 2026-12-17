@@ -130,12 +130,12 @@ export function PlayerScreen() {
     if (!open || !current) return;
     let alive = true;
     setLines([]);
-    if (!current.id && !current.previewUrl) return;
+    if (!current.name) return;
     setLyricLoading(true);
     const params = new URLSearchParams({
       type: 'lyric',
       source: current.source,
-      id: current.id,
+      id: current.lyricId || current.id,
       name: current.name,
       artist: current.artist,
     });
