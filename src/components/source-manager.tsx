@@ -888,6 +888,17 @@ function DoubanCategoryEditor() {
  * 自动刷新周期选项。值统一用字符串（Dropdown 的 value 是 string），
  * `off` = 纯手动，保持这个功能对存量用户的默认无感。
  */
+function isSameLocalDay(a: number | undefined, b: number): boolean {
+  if (!a) return false;
+  const da = new Date(a);
+  const db = new Date(b);
+  return (
+    da.getFullYear() === db.getFullYear() &&
+    da.getMonth() === db.getMonth() &&
+    da.getDate() === db.getDate()
+  );
+}
+
 const REFRESH_OPTIONS: DropdownOption[] = [
   { value: 'off', label: '手动', hint: '只在点 ⟳ 时同步' },
   { value: '1', label: '每天', hint: '打开站点时检查' },
@@ -1031,7 +1042,7 @@ function SourceSubscriptions() {
   const sync = async (url: string) => {
     setSyncing((prev) => new Set(prev).add(url));
     try {
-      const { vodCount, liveCount, stats } = await syncSourceSubscription(url);
+      const { vodCount, liveCount, stats } = await syncSourceSubscription(url, { refreshDays: 1 });
       // 如实说明跳过/截断情况，避免用户疑惑「配置里站点很多，为何只导入了个位数」
       const detail = describeParseStats(stats, { includeSamples: false });
       const formatLabel =
@@ -1348,6 +1359,8 @@ function SourceSubscriptions() {
                         <span className="text-warning">
                           已暂停：连续失败 {sub.failStreak} 次，手动同步成功即恢复
                         </span>
+                      ) : sub.refreshDays === 1 ? (
+                        <span>{isSameLocalDay(sub.lastSync, Date.now()) ? '明天首次打开站点时刷新' : '下次打开站点时刷新'}</span>
                       ) : remainingMs > 0 ? (
                         <span>约 {Math.max(1, Math.ceil(remainingMs / 86_400_000))} 天后刷新</span>
                       ) : sub.refreshDays ? (

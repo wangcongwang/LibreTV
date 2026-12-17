@@ -23,7 +23,10 @@ export interface SubscriptionSyncResult {
   stats?: SubscriptionParseStats;
 }
 
-export async function syncSourceSubscription(rawUrl: string): Promise<SubscriptionSyncResult> {
+export async function syncSourceSubscription(
+  rawUrl: string,
+  options?: { refreshDays?: number }
+): Promise<SubscriptionSyncResult> {
   // 统一归一化（trim + 去尾斜杠）：与 DEFAULT_SUBSCRIPTIONS 预置地址保持同一形态，
   // 避免同一订阅地址因尾斜杠差异被存成两条订阅
   const url = normalizeSubscriptionUrl(rawUrl);
@@ -45,7 +48,7 @@ export async function syncSourceSubscription(rawUrl: string): Promise<Subscripti
     for (const s of liveSources) {
       if (importedLiveUrls.has(s.url)) store.markLiveSynced(s.url, s.name, s.epg);
     }
-    store.addSubscription(url, name);
+    store.addSubscription(url, name, options?.refreshDays);
     store.markSubscriptionSynced(url, name, { vod: vodCount, live: liveCount });
     return { name, vodCount, liveCount, stats };
   } catch (err) {
@@ -80,9 +83,17 @@ export function refreshIntervalMs(days: number | undefined): number | undefined 
   return days * DAY_MS;
 }
 
+/** 本地自然日 key（YYYY-MM-DD），用于「每天第一次进入自动刷新」 */
+function localDayKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
 /**
- * 距上次同步是否已满周期（满即刷新，与旧版 24h 的边界语义一致）。
- * 从未同步过视为该刷新：设了周期却一直没同步过的订阅，没有理由继续等。
+ * 距上次同步是否已到期：
+ * - 周期为 1 天（每天）：按本地自然日判断，只要跨天且是当天首次进入就刷新，不要求满 24 小时；
+ * - 更长周期：仍按完整天数滚动判断；
+ * - 从未同步过视为该刷新。
  */
 export function isRefreshDue(
   lastSync: number | undefined,
@@ -92,6 +103,7 @@ export function isRefreshDue(
   const interval = refreshIntervalMs(days);
   if (!interval) return false;
   if (!lastSync) return true;
+  if (days !== undefined && days <= 1) return localDayKey(lastSync) !== localDayKey(now);
   return now - lastSync >= interval;
 }
 
@@ -167,11 +179,15 @@ export async function syncEnvSubscriptions(
       const existing = store.subscriptions.find((s) => s.url === sub.url);
       // 源列表更新频率差异很大（日更榜单 vs 季度维护），周期按订阅各算各的
       const days = existing?.refreshDays ?? sub.refreshDays ?? DEFAULT_ENV_SUB_REFRESH_DAYS;
-      const refreshMs = days * DAY_MS;
       let result: SubscriptionSyncResult | undefined;
       if (existing) {
-        // 上次同步失败的预置订阅（如旧版 TVBox 多仓解析失败）不受刷新周期限制，打开站点即自动重试
-        if (existing.lastSync && existing.lastStatus !== 'error' && Date.now() - existing.lastSync < refreshMs) {
+        // 上次同步失败的预置订阅（如旧版 TVBox 多仓解析失败）不受刷新周期限制，打开站点即自动重试；
+        // 每天周期的预置订阅按自然日判断，当天首次打开站点即刷新。
+        if (
+          existing.lastSync &&
+          existing.lastStatus !== 'error' &&
+          !isRefreshDue(existing.lastSync, days, Date.now())
+        ) {
           store.markEnvSubsSeen([sub.url]);
           continue;
         }

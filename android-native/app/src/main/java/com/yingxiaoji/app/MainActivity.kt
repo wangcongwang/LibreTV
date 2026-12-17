@@ -36,6 +36,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -78,6 +79,11 @@ class MainActivity : ComponentActivity() {
         // TV：应用在前台期间始终保持屏幕点亮，避免系统屏保/自动待机打断
         if (TvSupport.isTvFlavor) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        // 每天第一次进入 App（冷启动或从后台回到前台）在后台静默刷新订阅源
+        val yxjApp = application as YingxiaojiApp
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { yxjApp.api.syncTvBoxSubscriptions(force = false) }
         }
     }
 

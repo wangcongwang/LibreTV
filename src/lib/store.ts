@@ -245,7 +245,7 @@ interface AppState extends AppSettings {
   toggleSourceSelected: (key: string) => void;
   setSelectedKeys: (keys: string[]) => void;
   setEnvSources: (list: SourceConfig[]) => void;
-  addSubscription: (url: string, name?: string) => void;
+  addSubscription: (url: string, name?: string, refreshDays?: number) => void;
   removeSubscription: (url: string) => void;
   /** 整体启用/停用某个订阅（停用只影响搜索时是否采用，不动各源的勾选状态） */
   setSubscriptionEnabled: (url: string, enabled: boolean) => void;
@@ -441,9 +441,9 @@ export const useAppStore = create<AppState>()(
         });
       },
 
-      addSubscription: (url, name) => {
+      addSubscription: (url, name, refreshDays) => {
         if (get().subscriptions.some((s) => s.url === url)) return;
-        set({ subscriptions: [...get().subscriptions, { url, name }] });
+        set({ subscriptions: [...get().subscriptions, { url, name, ...(refreshDays ? { refreshDays } : {}) }] });
       },
 
       removeSubscription: (url) => {

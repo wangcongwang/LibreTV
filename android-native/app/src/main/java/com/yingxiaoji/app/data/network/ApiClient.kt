@@ -21,8 +21,10 @@ import java.io.InputStreamReader
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
+import java.util.Calendar
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 class ApiClient(private val store: AppStore) {
     private val gson = Gson()
@@ -354,19 +356,36 @@ class ApiClient(private val store: AppStore) {
         }
     }
 
+    private val tvboxSyncGate = ReentrantLock()
+
+    /** 本地自然日相同才跳过：每天第一次进入 App（含从后台回到前台）后台刷新一次。 */
+    private fun isSameLocalDay(a: Long, b: Long): Boolean {
+        if (a <= 0L) return false
+        val ca = Calendar.getInstance().apply { timeInMillis = a }
+        val cb = Calendar.getInstance().apply { timeInMillis = b }
+        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
+            ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+    }
+
     /** 同步 TVBox 多仓/单仓订阅里的 AppleCMS 点播源和直播源。 */
     suspend fun syncTvBoxSubscriptions(force: Boolean = false): Pair<Int, Int> = withContext(Dispatchers.IO) {
         val subs = store.vodSubscriptions.value
         if (subs.isEmpty()) return@withContext 0 to 0
         val now = System.currentTimeMillis()
-        if (!force && now - store.lastTvboxSyncAt() < 6 * 60 * 60 * 1000L) {
+        if (!force && isSameLocalDay(store.lastTvboxSyncAt(), now)) {
             return@withContext 0 to 0
         }
-        val (vodSources, _) = directApi.syncTvBoxSubscriptions(subs)
-        store.mergeSyncedVodSources(vodSources)
-        // 没解析出任何源时不写同步时间，下次启动会自动重试，不会被 6 小时缓存卡住
-        if (vodSources.isNotEmpty()) store.markTvboxSynced()
-        vodSources.size to 0
+        // 启动/回到前台可能同时触发，避免重复请求上游
+        if (force) tvboxSyncGate.lock() else if (!tvboxSyncGate.tryLock()) return@withContext 0 to 0
+        try {
+            val (vodSources, _) = directApi.syncTvBoxSubscriptions(subs)
+            store.mergeSyncedVodSources(vodSources)
+            // 没解析出任何源时不写同步时间，下次进入会自动重试
+            if (vodSources.isNotEmpty()) store.markTvboxSynced()
+            vodSources.size to 0
+        } finally {
+            tvboxSyncGate.unlock()
+        }
     }
 
     // —— Music APIs (直连 GD Studio 音乐台可用音源：netease / joox / bilibili，并保留自建后端兜底) ——

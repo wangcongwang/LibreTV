@@ -37,11 +37,11 @@ export const DIRECT_DEFAULT_SUBSCRIPTIONS: EnvSubscription[] = [
   {
     url: 'https://gitlab.com/noimank/tvbox/-/raw/main/tvboxmuti.json',
     name: 'TVBox 多仓',
-    refreshDays: 3,
+    refreshDays: 1,
   },
   {
     url: 'https://gh-proxy.com/https://raw.githubusercontent.com/noimank/tvbox/main/tvboxmuti.json',
     name: 'TVBox 多仓备用',
-    refreshDays: 3,
+    refreshDays: 1,
   },
 ];

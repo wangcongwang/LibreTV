@@ -257,19 +257,21 @@ describe('applyEnvPresets · DEFAULT_SUBSCRIPTIONS 的 refreshDays', () => {
     expect(fetchSourceList).toHaveBeenCalledTimes(2);
   });
 
-  it('未配置 refreshDays 时按 1 天', async () => {
+  it('未配置 refreshDays 时按每天：同一天跳过，跨天首次进入即刷新', async () => {
     vi.useFakeTimers();
     fetchSourceList.mockResolvedValue(payload);
 
-    at('2026-01-01T00:00:00Z');
+    at('2026-01-01T09:00:00+08:00');
     await applyEnvPresets(subs());
     expect(fetchSourceList).toHaveBeenCalledTimes(1);
 
-    at('2026-01-01T23:00:00Z');
+    // 同一天只隔 1 小时：不重复刷新
+    at('2026-01-01T10:00:00+08:00');
     await applyEnvPresets(subs());
     expect(fetchSourceList).toHaveBeenCalledTimes(1);
 
-    at('2026-01-02T00:00:00Z');
+    // 次日首次进入：不足 24 小时也刷新
+    at('2026-01-02T08:00:00+08:00');
     await applyEnvPresets(subs());
     expect(fetchSourceList).toHaveBeenCalledTimes(2);
   });
@@ -278,12 +280,12 @@ describe('applyEnvPresets · DEFAULT_SUBSCRIPTIONS 的 refreshDays', () => {
     vi.useFakeTimers();
     fetchSourceList.mockResolvedValue(payload);
 
-    at('2026-01-01T00:00:00Z');
+    at('2026-01-01T09:00:00+08:00');
     await applyEnvPresets(subs(30));
     expect(fetchSourceList).toHaveBeenCalledTimes(1);
 
-    // 部署者把周期从 30 天改成 1 天：已过 2 天，应立即刷新
-    at('2026-01-03T00:00:00Z');
+    // 部署者把周期从 30 天改成 1 天：已跨天，应立即刷新
+    at('2026-01-03T09:00:00+08:00');
     await applyEnvPresets(subs(1));
     expect(fetchSourceList).toHaveBeenCalledTimes(2);
   });
@@ -303,10 +305,16 @@ describe('自动刷新周期判定', () => {
     expect(canAutoRefresh({ ...base, refreshDays: 1 })).toBe(true);
   });
 
-  it('满周期才刷新，边界与旧版 24h 语义一致', () => {
+  it('每天周期按本地自然日判断，长周期仍按天数滚动', () => {
+    const morning = new Date(2026, 0, 1, 9, 0, 0).getTime();
+    const sameDayLater = new Date(2026, 0, 1, 23, 0, 0).getTime();
+    const nextMorningEarly = new Date(2026, 0, 2, 8, 0, 0).getTime();
+    // 同一天不重复刷新；次日首次进入即使不足 24 小时也刷新
+    expect(isRefreshDue(morning, 1, sameDayLater)).toBe(false);
+    expect(isRefreshDue(morning, 1, nextMorningEarly)).toBe(true);
+    // 7 天周期仍按完整天数
     const now = 1_700_000_000_000;
-    expect(isRefreshDue(now - DAY + 1, 1, now)).toBe(false);
-    expect(isRefreshDue(now - DAY, 1, now)).toBe(true);
+    expect(isRefreshDue(now - DAY + 1, 7, now)).toBe(false);
     expect(isRefreshDue(now - 7 * DAY, 7, now)).toBe(true);
   });
 
