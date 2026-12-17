@@ -270,6 +270,14 @@ export const api = {
     return request<SourceListPayload>(`/api/source-list?${sp.toString()}`);
   },
 
+  /** 拉取 MusicFree 音频插件订阅（plugins.json） */
+  fetchMusicFreePlugins: (url: string) => {
+    const sp = new URLSearchParams({ url });
+    return request<{ plugins: { name: string; url: string; version: string }[] }>(
+      `/api/musicfree?${sp.toString()}`
+    );
+  },
+
   /** 把源列表发布到公开粘贴板换回订阅链接（走服务端代理：绕开 CORS，且目标域名固定不可控） */
   publishSourceList: (payload: {
     name?: string;

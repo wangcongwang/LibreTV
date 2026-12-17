@@ -21,9 +21,11 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.net.URLEncoder
+import java.util.Calendar
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.locks.ReentrantLock
 
 class MusicFreePluginEngine(
     private val context: Context,
@@ -40,6 +42,15 @@ class MusicFreePluginEngine(
     private val lyricCache = ConcurrentHashMap<String, String>()
     private val pluginCacheDir: File by lazy {
         File(context.filesDir, "musicfree_plugins").apply { mkdirs() }
+    }
+    private val subscriptionSyncGate = ReentrantLock()
+
+    private fun isSameLocalDay(a: Long, b: Long): Boolean {
+        if (a <= 0L) return false
+        val ca = Calendar.getInstance().apply { timeInMillis = a }
+        val cb = Calendar.getInstance().apply { timeInMillis = b }
+        return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) &&
+            ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
     }
 
     @Volatile
@@ -229,9 +240,12 @@ class MusicFreePluginEngine(
         val existingMap = store.musicFreePlugins.value
             .filterNot { it.name.trim().lowercase() in AppConstants.HIDDEN_AUDIO_PLUGIN_NAMES }
             .associateBy { it.url }
-        if (!force && existingMap.isNotEmpty()) {
+        if (!force && existingMap.isNotEmpty() && isSameLocalDay(store.lastMusicFreeSyncAt(), System.currentTimeMillis())) {
             return@withContext existingMap.values.toList()
         }
+        // 启动与回到前台可能同时触发，避免重复请求上游
+        if (!subscriptionSyncGate.tryLock()) return@withContext store.musicFreePlugins.value
+        try {
         val fetched = subs.map { subUrl ->
             async {
                 runCatching {
@@ -289,7 +303,11 @@ class MusicFreePluginEngine(
             }
         }
         store.setMusicFreePlugins(finalList)
+        store.markMusicFreeSynced()
         finalList
+        } finally {
+            subscriptionSyncGate.unlock()
+        }
     }
 
     private suspend fun fetchPluginScript(plugin: MusicFreePluginItem): String? = withContext(Dispatchers.IO) {

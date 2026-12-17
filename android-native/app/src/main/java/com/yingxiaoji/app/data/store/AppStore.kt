@@ -424,6 +424,12 @@ class AppStore(private val context: Context) {
         prefs.edit().putLong("tvbox_last_sync_at", System.currentTimeMillis()).apply()
     }
 
+    fun lastMusicFreeSyncAt(): Long = prefs.getLong("musicfree_last_sync_at", 0L)
+
+    fun markMusicFreeSynced() {
+        prefs.edit().putLong("musicfree_last_sync_at", System.currentTimeMillis()).apply()
+    }
+
     fun addVodSubscription(url: String) {
         val clean = url.trim().trimEnd('/')
         if (!clean.startsWith("http://") && !clean.startsWith("https://")) return

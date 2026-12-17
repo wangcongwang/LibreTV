@@ -8,6 +8,11 @@ import { migrateSkipMarks, type SkipMark, type SkipSegment } from './skip-marks'
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
 import { PERSIST_KEY, createThrottledStorage, subscribePersistChanges } from './persist-storage';
+import {
+  DEFAULT_MUSICFREE_SUBSCRIPTIONS,
+  normalizeMusicFreeSubscriptions,
+  type MusicFreePluginItem,
+} from './musicfree';
 
 /**
  * 全局设置（zustand + localStorage 持久化）。
@@ -236,6 +241,16 @@ interface AppState extends AppSettings {
   qualityMap: Record<string, QualityEntry>;
   /** 已出现过的 env 预置订阅 URL（持久化：用户删除后不再被自动加回） */
   envSubsSeen: string[];
+  /** —— MusicFree 音频插件源（与安卓端配置一致） —— */
+  musicFreeSubscriptions: string[];
+  musicFreePlugins: MusicFreePluginItem[];
+  musicFreeLastSyncAt: number;
+  addMusicFreeSubscription: (url: string) => void;
+  removeMusicFreeSubscription: (url: string) => void;
+  restoreDefaultMusicFreeSubscriptions: () => void;
+  setMusicFreePlugins: (plugins: MusicFreePluginItem[]) => void;
+  toggleMusicFreePlugin: (url: string) => void;
+  markMusicFreeSynced: (at?: number) => void;
   addCustomApi: (api: Omit<SourceConfig, 'key'> & { key?: string }) => void;
   updateCustomApi: (key: string, patch: Partial<SourceConfig>) => void;
   /** 删除点播源；返回被删快照供撤销，key 不存在时返回 null */
@@ -348,6 +363,9 @@ export const useAppStore = create<AppState>()(
       sourceHealth: {},
       qualityMap: {},
       envSubsSeen: [],
+      musicFreeSubscriptions: [...DEFAULT_MUSICFREE_SUBSCRIPTIONS],
+      musicFreePlugins: [],
+      musicFreeLastSyncAt: 0,
       selectedKeys: [],
       yellowFilter: true,
       adFilter: true,
@@ -838,6 +856,37 @@ export const useAppStore = create<AppState>()(
 
       clearAllSkipMarks: () => set({ skipMarks: {} }),
 
+      addMusicFreeSubscription: (url) => {
+        const clean = (url || '').trim().replace(/\/+$/, '');
+        if (!clean.startsWith('http://') && !clean.startsWith('https://')) return;
+        const list = get().musicFreeSubscriptions;
+        if (list.some((u) => u.toLowerCase() === clean.toLowerCase())) return;
+        set({ musicFreeSubscriptions: [...list, clean] });
+      },
+
+      removeMusicFreeSubscription: (url) => {
+        const list = get().musicFreeSubscriptions.filter(
+          (u) => u.toLowerCase() !== (url || '').toLowerCase()
+        );
+        set({ musicFreeSubscriptions: list });
+      },
+
+      restoreDefaultMusicFreeSubscriptions: () => {
+        set({ musicFreeSubscriptions: [...DEFAULT_MUSICFREE_SUBSCRIPTIONS] });
+      },
+
+      setMusicFreePlugins: (plugins) => set({ musicFreePlugins: plugins }),
+
+      toggleMusicFreePlugin: (url) => {
+        set({
+          musicFreePlugins: get().musicFreePlugins.map((p) =>
+            p.url === url ? { ...p, enabled: !p.enabled } : p
+          ),
+        });
+      },
+
+      markMusicFreeSynced: (at) => set({ musicFreeLastSyncAt: at ?? Date.now() }),
+
       updateSettings: (patch) => {
         // 用户主动修改推荐数据源 / 封面图加载方式时打上「已选择」标记：此后部署者的
         // DEFAULT_RECOMMEND_SOURCE / DEFAULT_IMAGE_MODE 默认值不再覆盖该用户的选择
@@ -880,8 +929,9 @@ export const useAppStore = create<AppState>()(
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
       // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
       // v10：即刻短剧（uuuka）片源彻底下架，清理本地残留。
+      // v11：MusicFree 音频插件源配置（默认订阅/插件列表/上次同步时间）。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 10,
+      version: 11,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
@@ -939,6 +989,12 @@ export const useAppStore = create<AppState>()(
         if (version < 9) {
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
         }
+        if (version < 11) {
+          const subs = normalizeMusicFreeSubscriptions(state.musicFreeSubscriptions);
+          state.musicFreeSubscriptions = subs.length > 0 ? subs : [...DEFAULT_MUSICFREE_SUBSCRIPTIONS];
+          if (!Array.isArray(state.musicFreePlugins)) state.musicFreePlugins = [];
+          if (typeof state.musicFreeLastSyncAt !== 'number') state.musicFreeLastSyncAt = 0;
+        }
         if (version < 10) {
           // 即刻短剧（uuuka）片源已彻底下架：清掉本地残留的自定义源、勾选、已见标记与健康状态
           const isUuuka = (x: { key?: string; url?: string; name?: string } | null | undefined): boolean =>
@@ -982,6 +1038,9 @@ export const useAppStore = create<AppState>()(
         sourceHealth: s.sourceHealth,
         qualityMap: s.qualityMap,
         envSubsSeen: s.envSubsSeen,
+        musicFreeSubscriptions: s.musicFreeSubscriptions,
+        musicFreePlugins: s.musicFreePlugins,
+        musicFreeLastSyncAt: s.musicFreeLastSyncAt,
         yellowFilter: s.yellowFilter,
         adFilter: s.adFilter,
         doubanEnabled: s.doubanEnabled,

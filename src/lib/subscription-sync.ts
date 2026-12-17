@@ -5,6 +5,7 @@ import { normalizeSubscriptionUrl } from './source-list';
 import { useAppStore, type SourceSubscription } from './store';
 import { describeParseStats } from './tvbox-parser';
 import type { AuthStatusResponse, SubscriptionParseStats } from './types';
+import { syncMusicFreeSubscriptions } from './musicfree-sync';
 
 /**
  * 数据源订阅同步核心逻辑，供两处复用：
@@ -242,6 +243,8 @@ export async function applyEnvPresets(
   if (options?.verified ?? status.verified) {
     await autoRefreshSubscriptions();
   }
+  // MusicFree 音频插件源：每天首次进入（及登录后补跑）在后台静默同步，与安卓端配置保持一致
+  void syncMusicFreeSubscriptions(false).catch(() => {});
   // 部署者通过 DEFAULT_RECOMMEND_SOURCE 指定的推荐数据源默认值：
   // 仅对未主动选择过的用户生效（仍为出厂默认 hot-list 且无「已选择」标记），
   // 已有偏好的用户——包括清缓存前做过选择的——不被覆盖，用户的选择始终优先。

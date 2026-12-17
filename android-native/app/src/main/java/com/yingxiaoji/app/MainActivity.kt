@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
         val yxjApp = application as YingxiaojiApp
         lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching { yxjApp.api.syncTvBoxSubscriptions(force = false) }
+            runCatching { yxjApp.musicFreeEngine.syncSubscriptions(force = false) }
         }
     }
 

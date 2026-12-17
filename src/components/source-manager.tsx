@@ -39,6 +39,8 @@ import {
 } from '@/lib/douban-categories';
 import { describeParseStats } from '@/lib/tvbox-parser';
 import { buildTvboxConfig } from '@/lib/tvbox-export';
+import { uniqueAudioPlugins } from '@/lib/musicfree';
+import { syncMusicFreeSubscriptions } from '@/lib/musicfree-sync';
 
 /**
  * 设置抽屉：顶部两级导航。
@@ -56,6 +58,7 @@ export function SourceManagerContent({ android = false }: { android?: boolean } 
         <TvBoxBuiltInSection />
         <LiveSourcesSection />
         <BuiltInMusicSection />
+        <MusicFreeSection />
         <SourceSubscriptions />
       </div>
     );
@@ -74,7 +77,12 @@ export function SourceManagerContent({ android = false }: { android?: boolean } 
         ariaLabel="数据源管理分类"
       />
       {tab === 'vod' && <VodSourcesPanel />}
-      {tab === 'sub' && <SourceSubscriptions />}
+      {tab === 'sub' && (
+        <div className="space-y-7">
+          <SourceSubscriptions />
+          <MusicFreeSection />
+        </div>
+      )}
       {tab === 'io' && <ConfigIoPanel />}
     </div>
   );
@@ -1027,6 +1035,134 @@ function BuiltInMusicSection() {
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+/** MusicFree 音频数据源配置（与安卓端保持一致：订阅地址 + 插件列表/启用状态） */
+function MusicFreeSection() {
+  const store = useAppStore();
+  const { toast } = useToast();
+  const [subUrl, setSubUrl] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const plugins = useMemo(() => uniqueAudioPlugins(store.musicFreePlugins), [store.musicFreePlugins]);
+  const enabledCount = plugins.filter((p) => p.enabled).length;
+
+  const refresh = async (silent = false) => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      const total = await syncMusicFreeSubscriptions(true);
+      if (!silent) {
+        toast(total > 0 ? `已同步音频插件源（共 ${uniqueAudioPlugins(useAppStore.getState().musicFreePlugins).length} 个）` : '音频订阅同步失败，请检查网络或订阅地址', total > 0 ? 'success' : 'warning');
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const addSub = () => {
+    const url = subUrl.trim();
+    if (!validateSourceUrl(url)) {
+      toast('订阅地址需以 http:// 或 https:// 开头', 'warning');
+      return;
+    }
+    store.addMusicFreeSubscription(url);
+    setSubUrl('');
+    void refresh();
+  };
+
+  return (
+    <section>
+      <div className="mb-2 flex items-center justify-between">
+        <div>
+          <h2 className="text-[14px] font-bold text-content">音频数据源（{plugins.length}）</h2>
+          <p className="mt-0.5 text-[11px] text-faint">MusicFree 插件音源</p>
+        </div>
+        <button
+          type="button"
+          disabled={syncing}
+          onClick={() => void refresh()}
+          className="shrink-0 rounded-full border border-line bg-card px-3 py-1.5 text-[11px] font-medium text-accent disabled:opacity-50"
+        >
+          {syncing ? '同步中...' : '刷新订阅'}
+        </button>
+      </div>
+
+      <div className="mb-1.5 flex items-center justify-between px-1">
+        <span className="text-[12px] font-semibold text-muted">订阅地址（{store.musicFreeSubscriptions.length}）</span>
+        <button
+          type="button"
+          onClick={() => {
+            store.restoreDefaultMusicFreeSubscriptions();
+            void refresh();
+          }}
+          className="text-[11px] text-accent"
+        >
+          恢复内置
+        </button>
+      </div>
+      <div className="mb-3 space-y-2">
+        {store.musicFreeSubscriptions.map((url) => (
+          <div key={url} className="flex items-center gap-2 rounded-xl border border-line bg-card p-3">
+            <div className="min-w-0 flex-1">
+              <div className="text-[12px] text-content">MusicFree 订阅源</div>
+              <div className="truncate text-[11px] text-faint">{url}</div>
+            </div>
+            <button
+              type="button"
+              aria-label="删除音频订阅"
+              onClick={() => store.removeMusicFreeSubscription(url)}
+              className="shrink-0 rounded-md p-1.5 text-danger hover:bg-hover"
+            >
+              <Icon name="trash" className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+        <div className="flex items-center gap-2">
+          <input
+            value={subUrl}
+            onChange={(e) => setSubUrl(e.target.value)}
+            placeholder="plugins.json 订阅地址"
+            className="min-w-0 flex-1 rounded-xl border border-line bg-card px-3 py-2 text-[12px] text-content outline-none placeholder:text-faint"
+          />
+          <button
+            type="button"
+            onClick={addSub}
+            className="shrink-0 rounded-xl bg-accent px-3 py-2 text-[12px] font-medium text-white"
+          >
+            添加
+          </button>
+        </div>
+      </div>
+
+      <div className="mb-1.5 flex items-center justify-between px-1">
+        <span className="text-[12px] font-semibold text-muted">音频插件源</span>
+        <span className="text-[11px] text-faint">已启用 {enabledCount} / {plugins.length}</span>
+      </div>
+      {plugins.length === 0 ? (
+        <div className="rounded-xl border border-line bg-card p-4 text-center text-[12px] text-faint">
+          暂无音频插件，点“刷新订阅”同步
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {plugins.map((p) => (
+            <div key={p.url} className="flex items-center gap-2 rounded-xl border border-line bg-card p-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-semibold text-content">{p.name || p.url}</div>
+                <div className="truncate text-[11px] text-faint">
+                  v{p.version || '0.0.0'} · {hostnameOf(p.url)}
+                </div>
+              </div>
+              <Switch
+                checked={p.enabled}
+                onChange={() => store.toggleMusicFreePlugin(p.url)}
+                label={`${p.enabled ? '停用' : '启用'} ${p.name}`}
+              />
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
