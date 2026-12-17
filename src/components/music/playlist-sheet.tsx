@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { playlistById } from '@/lib/music/catalog';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { isArtistExpanded, playlistById, setArtistPlaylistTracks } from '@/lib/music/catalog';
 import { useMusicPlayer } from '@/lib/music/store';
 import { useUserPlaylists } from '@/lib/music/user-playlists';
 import { favoriteKey, formatDuration, trackKey, type Track } from '@/lib/music/types';
@@ -57,11 +57,48 @@ export function PlaylistSheet() {
   const [editOpen, setEditOpen] = useState(false);
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
+  const [artistLoading, setArtistLoading] = useState(false);
+  const [artistVersion, setArtistVersion] = useState(0);
   const pushedRef = useRef(false);
 
-  const playlist = playlistId
-    ? playlistById(playlistId) ?? userPlaylists.find((p) => p.id === playlistId)
-    : undefined;
+  const playlist = useMemo(
+    () => {
+      void artistVersion;
+      return playlistId ? playlistById(playlistId) ?? userPlaylists.find((p) => p.id === playlistId) : undefined;
+    },
+    [playlistId, userPlaylists, artistVersion]
+  );
+
+  // 歌手歌单：打开详情时联网拉取该歌手尽可能全的曲目（最多 600 首），本地曲库做兜底
+  useEffect(() => {
+    if (!playlistId || !playlistId.startsWith('artist-')) {
+      setArtistLoading(false);
+      return;
+    }
+    const name = playlistId.slice('artist-'.length);
+    if (!name || isArtistExpanded(name)) {
+      setArtistLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setArtistLoading(true);
+    fetch(`/api/music?type=artist&name=${encodeURIComponent(name)}`)
+      .then((r) => r.json())
+      .then((data: { ok?: boolean; list?: Track[] }) => {
+        if (cancelled || !data?.ok || !Array.isArray(data.list) || !data.list.length) return;
+        setArtistPlaylistTracks(name, data.list);
+        setArtistVersion((v) => v + 1);
+      })
+      .catch(() => {
+        /* 联网失败时保留本地曲库 */
+      })
+      .finally(() => {
+        if (!cancelled) setArtistLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [playlistId]);
 
   useEffect(() => {
     if (!playlistId) return;
@@ -181,6 +218,12 @@ export function PlaylistSheet() {
           </div>
 
           {playlist.desc && <p className="mt-2.5 text-[12.5px] leading-relaxed text-muted">{playlist.desc}</p>}
+          {artistLoading && (
+            <p className="mt-2 flex items-center gap-2 text-[12px] text-[#8b6bff]">
+              <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[#8b6bff]/30 border-t-[#8b6bff]" />
+              正在加载歌手全部歌曲…
+            </p>
+          )}
 
           {/* 两个胶囊操作：+ 添加歌曲 / 批量管理 */}
           {isUser && (

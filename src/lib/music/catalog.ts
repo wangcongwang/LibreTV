@@ -772,6 +772,86 @@ export const ARTISTS: { name: string; tracks: Track[] }[] = (() => {
   return Array.from(map, ([name, tracks]) => ({ name, tracks }));
 })();
 
+function cleanSongNameKey(value: string): string {
+  return (value ?? '').toLowerCase().replace(/[\s\-–—_·•，。、【】（）()《》&/,、]+/g, '');
+}
+
+/** 歌手详情歌单：本地曲库先占位，打开详情时再联网扩充为歌手尽可能全的歌曲。 */
+export const ARTIST_PLAYLISTS = new Map<string, Playlist>();
+for (const artist of ARTISTS) {
+  const id = `artist-${artist.name}`;
+  const sorted = artist.tracks.slice().sort((a, b) => a.album.localeCompare(b.album) || a.name.localeCompare(b.name));
+  const albumCount = new Set(sorted.map((t) => t.album).filter(Boolean)).size;
+  ARTIST_PLAYLISTS.set(id, {
+    id,
+    name: artist.name,
+    desc: `歌手 · 共 ${sorted.length} 首歌曲 / ${albumCount} 张专辑`,
+    plays: `${sorted.length} 首`,
+    owner: '影小集 · 歌手',
+    tags: ['歌手', artist.name],
+    motif: 'sunset',
+    tracks: sorted,
+  });
+}
+
+export function artistPlaylistId(name: string): string {
+  return `artist-${name}`;
+}
+
+const artistExpandedNames = new Set<string>();
+
+export function isArtistExpanded(name: string): boolean {
+  return artistExpandedNames.has(name);
+}
+
+export function artistCachedTracks(name: string): Track[] | null {
+  const pl = ARTIST_PLAYLISTS.get(artistPlaylistId(name));
+  if (!pl || !artistExpandedNames.has(name)) return null;
+  return pl.tracks;
+}
+
+export function setArtistPlaylistTracks(name: string, remote: Track[]): Playlist {
+  const id = artistPlaylistId(name);
+  const base = ARTIST_PLAYLISTS.get(id);
+  if (!base) {
+    const fallback: Playlist = { id, name, desc: '歌手', tracks: remote.slice() };
+    ARTIST_PLAYLISTS.set(id, fallback);
+    artistExpandedNames.add(name);
+    return fallback;
+  }
+  if (!remote.length) return base;
+  const merged: Track[] = [];
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  for (const tr of remote) {
+    const idKey = tr.id || `n:${tr.name}|${tr.artist}`;
+    if (seenIds.has(idKey)) continue;
+    const nameKey = cleanSongNameKey(tr.name);
+    if (nameKey && seenNames.has(nameKey)) continue;
+    seenIds.add(idKey);
+    if (nameKey) seenNames.add(nameKey);
+    merged.push(tr);
+  }
+  for (const tr of base.tracks) {
+    const nameKey = cleanSongNameKey(tr.name);
+    if (nameKey && seenNames.has(nameKey)) continue;
+    if (tr.id && seenIds.has(tr.id)) continue;
+    if (nameKey) seenNames.add(nameKey);
+    if (tr.id) seenIds.add(tr.id);
+    merged.push(tr);
+  }
+  const albumCount = new Set(merged.map((t) => t.album).filter(Boolean)).size;
+  const updated: Playlist = {
+    ...base,
+    desc: `歌手 · 共 ${merged.length} 首歌曲 / ${albumCount} 张专辑`,
+    plays: `${merged.length} 首`,
+    tracks: merged,
+  };
+  ARTIST_PLAYLISTS.set(id, updated);
+  artistExpandedNames.add(name);
+  return updated;
+}
+
 export type Album = { key: string; name: string; artist: string; tracks: Track[] };
 
 /** 专辑：把曲库里专辑名相同、且收了两首以上的歌聚成一张专辑，按曲目数排序 */
@@ -793,7 +873,11 @@ export const ALBUMS: Album[] = (() => {
 })();
 
 export function playlistById(id: string): Playlist | undefined {
-  return PLAYLISTS.find((p) => p.id === id) ?? RANK_PLAYLISTS.find((p) => p.id === id);
+  return (
+    PLAYLISTS.find((p) => p.id === id) ??
+    RANK_PLAYLISTS.find((p) => p.id === id) ??
+    ARTIST_PLAYLISTS.get(id)
+  );
 }
 
 /** 首页「音乐特辑」播放的推荐池 */

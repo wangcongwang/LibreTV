@@ -13,6 +13,7 @@ import {
   RANK_BOARDS,
   RECOMMEND_POOL,
   TRACKS,
+  artistPlaylistId,
   playlistById,
 } from '@/lib/music/catalog';
 import { useMusicPlayer } from '@/lib/music/store';
@@ -905,7 +906,7 @@ export function MusicHome() {
                 <button
                   key={artist.name}
                   type="button"
-                  onClick={() => play(artist.tracks[0], artist.tracks)}
+                  onClick={() => openPlaylist(artistPlaylistId(artist.name))}
                   className="flex flex-col items-center gap-1.5 active:scale-95"
                 >
                   <span className="rounded-full bg-[linear-gradient(135deg,#c4b5fd,#f9a8d4)] p-[2.5px] shadow-[0_6px_18px_rgba(60,40,110,0.12)]">
@@ -925,7 +926,7 @@ export function MusicHome() {
                   <span className="max-w-full truncate text-[12.5px] font-semibold text-neutral-800 dark:text-content">
                     {artist.name}
                   </span>
-                  <span className="text-[10.5px] text-neutral-400">{artist.tracks.length}首</span>
+                  <span className="text-[10.5px] text-neutral-400">全部歌曲</span>
                 </button>
               ))}
             </div>

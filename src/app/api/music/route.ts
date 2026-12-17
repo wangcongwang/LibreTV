@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import type { Track } from '@/lib/music/types';
 
 /**
  * 音乐接口代理（服务端）：
@@ -430,12 +431,142 @@ async function itunesLookup(trackId: string): Promise<ItunesTrack | null> {
   }
 }
 
+const NE_API_HOSTS = ['https://api.2leo.top', 'https://api.neteasemusic.davidblackcn.online'];
+const TTL_ARTIST = 30 * 60 * 1000;
+
+function artistMatchKey(value: string): string {
+  return value.toLowerCase().replace(/[\s\-–—_·•，。、【】（）()《》&/,、]+/g, '').trim();
+}
+
+interface NeArtistSongsData {
+  artistId: string;
+  name: string;
+  avatar: string;
+  list: Track[];
+}
+
+/** 网易云歌手搜索 + artist/songs 分页：拿到该歌手尽可能全的曲目（最多 600 首）。 */
+async function neteaseArtistSongs(name: string): Promise<NeArtistSongsData | null> {
+  const key = `artist:${artistMatchKey(name)}`;
+  const cached = readCache(key, TTL_ARTIST) as NeArtistSongsData | null;
+  if (cached) return cached;
+  const target = artistMatchKey(name);
+  for (const host of NE_API_HOSTS) {
+    try {
+      const search = (await getJson(
+        `${host}/cloudsearch?keywords=${encodeURIComponent(name)}&limit=5&type=100`,
+        8_000,
+      )) as {
+        result?: {
+          artists?: {
+            id?: number | string;
+            name?: string;
+            alias?: string[];
+            img1v1Url?: string;
+            picUrl?: string;
+            musicSize?: number;
+          }[];
+        };
+      };
+      const artists = search.result?.artists ?? [];
+      let best: (typeof artists)[number] | null = null;
+      let bestScore = -1;
+      for (const a of artists) {
+        if (!a?.id || !a?.name) continue;
+        const cn = artistMatchKey(a.name);
+        let score = cn === target ? 100 : cn.includes(target) || target.includes(cn) ? 65 : 0;
+        for (const alias of a.alias ?? []) {
+          const ak = artistMatchKey(String(alias));
+          if (ak && (ak === target || target.includes(ak) || ak.includes(target))) score = Math.max(score, 85);
+        }
+        if (score <= 0) continue;
+        score += Math.min(20, Math.floor((a.musicSize ?? 0) / 50));
+        if (score > bestScore) {
+          bestScore = score;
+          best = a;
+        }
+      }
+      if (!best) continue;
+      const artistId = String(best.id);
+      const pages = await Promise.all(
+        [0, 200, 400].map((offset) =>
+          getJson(`${host}/artist/songs?id=${encodeURIComponent(artistId)}&limit=200&offset=${offset}`, 12_000).catch(
+            () => ({}),
+          ),
+        ),
+      );
+      const list: Track[] = [];
+      const seen = new Set<string>();
+      for (const raw of pages) {
+        const songs = ((raw as { songs?: Record<string, unknown>[] }).songs ?? []) as {
+          id?: number | string;
+          name?: string;
+          ar?: { name?: string }[];
+          al?: { name?: string; picUrl?: string };
+          dt?: number;
+        }[];
+        for (const so of songs) {
+          const id = String(so.id ?? '');
+          const title = String(so.name ?? '');
+          if (!id || !title || seen.has(id)) continue;
+          seen.add(id);
+          const artist = (so.ar ?? []).map((a) => a.name ?? '').filter(Boolean).join(' / ');
+          const album = so.al?.name ?? '';
+          const rawPic = String(so.al?.picUrl ?? '');
+          const cover = rawPic.replace(/^http:\/\//, 'https://');
+          const dt = Number(so.dt ?? 0);
+          list.push({
+            id,
+            name: title,
+            artist,
+            album,
+            source: 'netease',
+            lyricId: id,
+            duration: dt > 0 ? Math.round(dt / 1000) : undefined,
+            cover: cover.startsWith('http') ? cover : undefined,
+          });
+          if (list.length >= 600) break;
+        }
+        if (list.length >= 600) break;
+      }
+      if (list.length) {
+        const rawAvatar = String(best.img1v1Url || best.picUrl || '');
+        const data: NeArtistSongsData = {
+          artistId,
+          name: String(best.name ?? name),
+          avatar: rawAvatar.replace(/^http:\/\//, 'https://'),
+          list,
+        };
+        writeCache(key, data);
+        return data;
+      }
+    } catch {
+      /* 换下一个镜像 */
+    }
+  }
+  return null;
+}
+
 export async function GET(req: Request) {
   const params = new URL(req.url).searchParams;
   const type = params.get('type') || 'search';
   const source = params.get('source') || 'netease';
 
   try {
+    if (type === 'artist') {
+      const name = (params.get('name') || '').trim();
+      if (!name) return NextResponse.json({ ok: false, error: '缺少歌手名称' }, { status: 400 });
+      const data = await neteaseArtistSongs(name);
+      if (!data) return NextResponse.json({ ok: false, error: '暂未找到该歌手的完整曲目' });
+      return NextResponse.json({
+        ok: true,
+        artistId: data.artistId,
+        name: data.name,
+        avatar: data.avatar,
+        list: data.list,
+      });
+    }
+
     if (type === 'search') {
       const name = (params.get('name') || '').trim();
       if (!name) return NextResponse.json({ ok: false, error: '缺少搜索关键字' }, { status: 400 });

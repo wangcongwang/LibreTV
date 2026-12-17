@@ -399,6 +399,172 @@ class ApiClient(private val store: AppStore) {
     private val musicMatchCache = ConcurrentHashMap<String, String>()
     private val musicPicCache = ConcurrentHashMap<String, String>()
     private val musicLyricCache = ConcurrentHashMap<String, String>()
+    private val artistIdCache = ConcurrentHashMap<String, String>()
+    private val artistSongsCache = ConcurrentHashMap<String, List<Track>>()
+
+    private fun artistMatchKey(value: String): String =
+        value.lowercase().replace(Regex("[\\s\\-–—_·•，。、【】（）()《》&/,、]+"), "").trim()
+
+    private suspend fun findNeteaseArtistId(name: String): String? {
+        val key = artistMatchKey(name)
+        if (key.isEmpty()) return null
+        artistIdCache[key]?.let { return it }
+        val target = key
+        for (host in neteaseEnhancedHosts) {
+            val artistId = runCatching {
+                val url = "$host/cloudsearch?keywords=${enc(name)}&limit=5&type=100"
+                val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").get().build()
+                okHttp.newCall(req).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val root = JsonParser.parseString(res.body?.string().orEmpty()).asJsonObject
+                    val artists = root.getAsJsonObject("result")?.getAsJsonArray("artists") ?: return@use null
+                    var bestId: String? = null
+                    var bestScore = -1
+                    for (el in artists) {
+                        val o = runCatching { el.asJsonObject }.getOrNull() ?: continue
+                        val id = o.get("id")?.asString.orEmpty()
+                        val aname = o.get("name")?.asString.orEmpty()
+                        if (id.isEmpty() || aname.isEmpty()) continue
+                        val cn = artistMatchKey(aname)
+                        var score = when {
+                            cn == target -> 100
+                            cn.contains(target) || target.contains(cn) -> 65
+                            else -> 0
+                        }
+                        val aliasArr = o.getAsJsonArray("alias")
+                        if (aliasArr != null) {
+                            for (al in aliasArr) {
+                                val alias = artistMatchKey(al.asString.orEmpty())
+                                if (alias.isNotEmpty() && (alias == target || target.contains(alias) || alias.contains(target))) {
+                                    score = maxOf(score, 85)
+                                }
+                            }
+                        }
+                        if (score <= 0) continue
+                        val musicSize = o.get("musicSize")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                        score += minOf(20, musicSize / 50)
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestId = id
+                        }
+                    }
+                    bestId
+                }
+            }.getOrNull()
+            if (!artistId.isNullOrBlank()) {
+                artistIdCache[key] = artistId
+                return artistId
+            }
+        }
+        return null
+    }
+
+    private suspend fun fetchArtistSongsPage(host: String, artistId: String, offset: Int): List<Track> {
+        return runCatching {
+            val url = "$host/artist/songs?id=${enc(artistId)}&limit=200&offset=$offset"
+            val req = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0").get().build()
+            okHttp.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) return@use emptyList()
+                val root = JsonParser.parseString(res.body?.string().orEmpty()).asJsonObject
+                val songs = root.getAsJsonArray("songs") ?: return@use emptyList()
+                songs.mapNotNull { el ->
+                    runCatching {
+                        val o = el.asJsonObject
+                        val id = o.get("id")?.asString.orEmpty()
+                        val title = o.get("name")?.asString.orEmpty()
+                        if (id.isEmpty() || title.isEmpty()) return@runCatching null
+                        val artists = o.getAsJsonArray("ar")?.mapNotNull { a ->
+                            a.asJsonObject.get("name")?.asString
+                        }.orEmpty().joinToString(" / ")
+                        val al = o.getAsJsonObject("al")
+                        val album = al?.get("name")?.asString.orEmpty()
+                        val pic = al?.get("picUrl")?.asString.orEmpty().replaceFirst("http://", "https://")
+                        val dt = o.get("dt")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+                        Track(
+                            id = id,
+                            name = title,
+                            artist = artists,
+                            album = album,
+                            lyricId = id,
+                            source = "netease",
+                            duration = if (dt > 0) (dt / 1000).toInt() else null,
+                            cover = pic.takeIf { it.startsWith("http") }
+                        )
+                    }.getOrNull()
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun fetchArtistSongsRemote(name: String): List<Track> {
+        val artistId = findNeteaseArtistId(name) ?: return emptyList()
+        for (host in neteaseEnhancedHosts) {
+            val pages = coroutineScope {
+                listOf(0, 200, 400).map { offset ->
+                    async { fetchArtistSongsPage(host, artistId, offset) }
+                }.awaitAll()
+            }
+            val seen = HashSet<String>()
+            val out = ArrayList<Track>()
+            for (page in pages) {
+                for (t in page) {
+                    if (t.id.isNotEmpty() && seen.add(t.id)) {
+                        out.add(t)
+                        if (out.size >= 600) break
+                    }
+                }
+                if (out.size >= 600) break
+            }
+            if (out.isNotEmpty()) return out
+        }
+        return emptyList()
+    }
+
+    private fun mergeArtistTracks(local: List<Track>, remote: List<Track>): List<Track> {
+        if (remote.isEmpty()) return local
+        val out = ArrayList<Track>()
+        val seenIds = HashSet<String>()
+        val seenNames = HashSet<String>()
+        for (t in remote) {
+            val nk = artistMatchKey(t.name)
+            if (t.id.isNotEmpty() && !seenIds.add(t.id)) continue
+            if (nk.isNotEmpty() && !seenNames.add(nk)) continue
+            out.add(t)
+        }
+        for (t in local) {
+            val nk = artistMatchKey(t.name)
+            if (nk.isNotEmpty() && seenNames.contains(nk)) continue
+            if (t.id.isNotEmpty() && seenIds.contains(t.id)) continue
+            if (nk.isNotEmpty()) seenNames.add(nk)
+            if (t.id.isNotEmpty()) seenIds.add(t.id)
+            out.add(t)
+        }
+        return out
+    }
+
+    /** 歌手页扩容：联网拉取该歌手尽可能全的歌曲（最多 600 首）并与本地曲库合并缓存。 */
+    suspend fun expandArtistPlaylist(playlist: MusicPlaylist): MusicPlaylist {
+        if (!playlist.id.startsWith("artist-")) return playlist
+        val key = artistMatchKey(playlist.name)
+        val cached = artistSongsCache[key]
+        val merged = if (cached != null) cached else {
+            val remote = runCatching { fetchArtistSongsRemote(playlist.name) }.getOrDefault(emptyList())
+            if (remote.isEmpty()) return playlist
+            val m = mergeArtistTracks(playlist.tracks, remote)
+            artistSongsCache[key] = m
+            m
+        }
+        val albums = merged.map { it.album }.filter { it.isNotBlank() }.distinct().size
+        return playlist.copy(
+            desc = "歌手 · 共 ${merged.size} 首歌曲 / ${albums} 张专辑",
+            plays = "${merged.size} 首",
+            tracks = merged
+        )
+    }
+
+    fun artistCachedTracks(name: String): List<Track>? = artistSongsCache[artistMatchKey(name)]
+
+    fun artistCachedCount(name: String): Int = artistSongsCache[artistMatchKey(name)]?.size ?: 0
 
     suspend fun searchMusic(name: String, source: String = "netease", count: Int = 24): List<Track> =
         withContext(Dispatchers.IO) {
@@ -870,7 +1036,7 @@ class ApiClient(private val store: AppStore) {
             val hit = runCatching {
                 val qs = params.joinToString("&") { "${it.first}=${enc(it.second)}" }
                 val req = Request.Builder().url("https://lrclib.net/api/search?$qs")
-                    .header("User-Agent", "YXJ-Music/3.1.1 (https://github.com/)")
+                    .header("User-Agent", "YXJ-Music/3.1.2 (https://github.com/)")
                     .get().build()
                 okHttp.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) return@use null

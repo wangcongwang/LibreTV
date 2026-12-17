@@ -1041,8 +1041,9 @@ fun MusicScreen(
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         Text(artist.name, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.content, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        val cachedCount = api.artistCachedCount(artist.name)
                                         Text(
-                                            "${artist.tracks.size} 首 · ${artist.tracks.map { it.album }.filter { it.isNotBlank() }.distinct().size} 专辑",
+                                            if (cachedCount > 0) "$cachedCount 首 · 已加载全部" else "全部歌曲",
                                             fontSize = 10.sp,
                                             color = colors.faint,
                                             maxLines = 1,
@@ -1617,6 +1618,23 @@ fun PlaylistDetailOverlay(
     val userPlaylists by store.userPlaylists.collectAsState()
     val userPl = userPlaylists.find { it.id == playlistId }
     var actionTrack by remember { mutableStateOf<Track?>(null) }
+    val initialArtistExpanded = remember(playlistId) {
+        val base = builtIn
+        if (base != null && playlistId.startsWith("artist-")) {
+            api.artistCachedTracks(base.name)?.let { withArtistTracks(base, it) }
+        } else null
+    }
+    var artistExpanded by remember(playlistId) { mutableStateOf(initialArtistExpanded) }
+    var artistLoading by remember(playlistId) { mutableStateOf(false) }
+
+    LaunchedEffect(playlistId) {
+        val base = builtIn
+        if (base != null && playlistId.startsWith("artist-") && artistExpanded == null) {
+            artistLoading = true
+            artistExpanded = api.expandArtistPlaylist(base)
+            artistLoading = false
+        }
+    }
 
     if (userPl != null) {
         UserPlaylistDetailScreen(
@@ -1630,13 +1648,14 @@ fun PlaylistDetailOverlay(
         )
     } else if (builtIn != null) {
         CuratedPlaylistDetailScreen(
-            playlist = builtIn,
+            playlist = artistExpanded ?: builtIn,
             api = api,
             store = store,
             audioManager = audioManager,
             downloadManager = downloadManager,
             onDismiss = onDismiss,
-            onMoreTrack = { actionTrack = it }
+            onMoreTrack = { actionTrack = it },
+            artistLoading = artistLoading
         )
     }
 
@@ -1945,6 +1964,15 @@ private fun UserPlaylistDetailScreen(
     }
 }
 
+private fun withArtistTracks(base: MusicPlaylist, tracks: List<Track>): MusicPlaylist {
+    val albums = tracks.map { it.album }.filter { it.isNotBlank() }.distinct().size
+    return base.copy(
+        desc = "歌手 · 共 ${tracks.size} 首歌曲 / ${albums} 张专辑",
+        plays = "${tracks.size} 首",
+        tracks = tracks
+    )
+}
+
 @Composable
 private fun CuratedPlaylistDetailScreen(
     playlist: MusicPlaylist,
@@ -1953,7 +1981,8 @@ private fun CuratedPlaylistDetailScreen(
     audioManager: AudioPlayerManager,
     downloadManager: NativeDownloadManager,
     onDismiss: () -> Unit,
-    onMoreTrack: (Track) -> Unit
+    onMoreTrack: (Track) -> Unit,
+    artistLoading: Boolean = false
 ) {
     val colors = LocalYxjColors.current
     val context = LocalContext.current
@@ -2045,6 +2074,12 @@ private fun CuratedPlaylistDetailScreen(
             }
             if (playlist.desc.isNotBlank()) {
                 Text(playlist.desc, color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (artistLoading) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), color = Color(0xFFA78BFA), strokeWidth = 2.dp)
+                    Text("正在加载歌手全部歌曲…", color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
