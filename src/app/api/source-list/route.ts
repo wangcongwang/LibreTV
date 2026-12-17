@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
 import { checkLiveUrlAllowed, checkUpstreamAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchUpstream } from '@/lib/fetch-utils';
-import { describeParseStats, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
-import type { SourceListPayload } from '@/lib/types';
+import { describeParseStats, extractTvBoxRepoEntries, isTvboxPayload, parseSubscriptionJson, parseSubscriptionPayload, withSkipped } from '@/lib/tvbox-parser';
+import type { SourceListPayload, SubscriptionSkipReason } from '@/lib/types';
 
 export const runtime = 'nodejs';
 
@@ -16,6 +16,68 @@ export const runtime = 'nodejs';
  * 点播源与直播源的地址放行策略不同（点播一律拒绝内网，直播可用 LIVE_ALLOW_PRIVATE 放行），
  * 因此两类分别校验，不能共用一把尺子；被校验拦下的条目同样计入统计，便于前端说明导入结果。
  */
+
+/** 并发受限地执行异步任务，避免多仓 15 个子配置一次全部打出 */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    for (;;) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      results[index] = await fn(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
+}
+
+/** 合并 TVBox 多仓下各子配置的解析结果：按 URL 去重、上限裁剪，统计累加 */
+function mergeTvboxRepoPayloads(payloads: SourceListPayload[], name?: string): SourceListPayload {
+  const sources: SourceListPayload['sources'] = [];
+  const liveSources: SourceListPayload['liveSources'] = [];
+  const seenVod = new Set<string>();
+  const seenLive = new Set<string>();
+  const stats: NonNullable<SourceListPayload['stats']> = {
+    format: 'tvbox',
+    skipped: 0,
+    skippedByReason: {},
+    truncated: 0,
+  };
+  const samples: string[] = [];
+  for (const payload of payloads) {
+    for (const s of payload.sources) {
+      if (seenVod.has(s.url)) continue;
+      if (sources.length >= 100) {
+        stats.truncated += 1;
+        continue;
+      }
+      seenVod.add(s.url);
+      sources.push(s);
+    }
+    for (const s of payload.liveSources) {
+      if (seenLive.has(s.url)) continue;
+      if (liveSources.length >= 50) {
+        stats.truncated += 1;
+        continue;
+      }
+      seenLive.add(s.url);
+      liveSources.push(s);
+    }
+    if (payload.stats) {
+      stats.skipped += payload.stats.skipped;
+      stats.truncated += payload.stats.truncated;
+      for (const [reason, count] of Object.entries(payload.stats.skippedByReason)) {
+        const key = reason as SubscriptionSkipReason;
+        stats.skippedByReason[key] = (stats.skippedByReason[key] ?? 0) + (count ?? 0);
+      }
+      if (payload.stats.skippedSamples) samples.push(...payload.stats.skippedSamples);
+    }
+  }
+  if (samples.length > 0) stats.skippedSamples = samples.slice(0, 3);
+  return { name, sources, liveSources, stats };
+}
+
 export async function GET(req: Request) {
   const guarded = guardRequest(req);
   if (guarded) return guarded;
@@ -39,9 +101,41 @@ export async function GET(req: Request) {
     // 读文本而非 res.json()：部分配置带注释/尾随逗号，需要宽容解析
     const text = await res.text();
 
-    let parsed;
+    let parsed: SourceListPayload;
     try {
-      parsed = parseSubscriptionPayload(parseSubscriptionJson(text));
+      const rootJson = parseSubscriptionJson(text);
+      const repoEntries = extractTvBoxRepoEntries(rootJson);
+      if (repoEntries.length > 0) {
+        // TVBox 多仓索引：顶层只有 urls，需逐个拉取单仓配置再解析（与安卓/鸿蒙端一致）
+        const rootName =
+          rootJson && typeof rootJson === 'object' && !Array.isArray(rootJson) &&
+          typeof (rootJson as Record<string, unknown>).name === 'string'
+            ? ((rootJson as Record<string, unknown>).name as string).trim() || undefined
+            : undefined;
+        const repoPayloads = (
+          await mapLimit(repoEntries.slice(0, 12), 5, async (repo): Promise<SourceListPayload | null> => {
+            const verdict = await checkUpstreamAllowed(repo.url);
+            if (!verdict.ok) return null;
+            try {
+              const res = await fetchUpstream(repo.url, {
+                timeoutMs: 6000,
+                headers: { Accept: 'application/json' },
+              });
+              if (!res.ok) return null;
+              const txt = await res.text();
+              return parseSubscriptionPayload(parseSubscriptionJson(txt));
+            } catch {
+              return null;
+            }
+          })
+        ).filter((p): p is SourceListPayload => p !== null);
+        if (repoPayloads.length === 0) {
+          throw new Error('TVBox 多仓中没有可导入的订阅：子配置均无法访问，或只包含 Spider 站点');
+        }
+        parsed = mergeTvboxRepoPayloads(repoPayloads, rootName);
+      } else {
+        parsed = parseSubscriptionPayload(rootJson);
+      }
     } catch (err) {
       return NextResponse.json(
         { error: err instanceof Error ? err.message : '订阅内容格式不正确' },

@@ -170,7 +170,8 @@ export async function syncEnvSubscriptions(
       const refreshMs = days * DAY_MS;
       let result: SubscriptionSyncResult | undefined;
       if (existing) {
-        if (existing.lastSync && Date.now() - existing.lastSync < refreshMs) {
+        // 上次同步失败的预置订阅（如旧版 TVBox 多仓解析失败）不受刷新周期限制，打开站点即自动重试
+        if (existing.lastSync && existing.lastStatus !== 'error' && Date.now() - existing.lastSync < refreshMs) {
           store.markEnvSubsSeen([sub.url]);
           continue;
         }

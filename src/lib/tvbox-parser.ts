@@ -206,6 +206,37 @@ function stripTrailingCommas(text: string): string {
   return out;
 }
 
+/**
+ * TVBOX 多仓索引：顶层 `{ urls: [{ url, name }] }`。
+ * 每个 url 指向一份单仓 TVBOX 配置（sites / lives），需要由调用方逐个拉取后再解析。
+ * 返回去重、已规范化的合法 http(s) 地址；非多仓格式返回空数组。
+ */
+export function extractTvBoxRepoEntries(json: unknown): { url: string; name?: string }[] {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return [];
+  const record = json as Record<string, unknown>;
+  if (!Array.isArray(record.urls)) return [];
+  // 同时带 sites/lives 的是完整配置，不是多仓索引
+  if (Array.isArray(record.sites) || Array.isArray(record.lives)) return [];
+  const out: { url: string; name?: string }[] = [];
+  const seen = new Set<string>();
+  for (const raw of record.urls as unknown[]) {
+    let rawUrl: unknown;
+    let name: string | undefined;
+    if (typeof raw === 'string') {
+      rawUrl = raw;
+    } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      rawUrl = obj.url;
+      name = optionalString(obj.name);
+    }
+    const url = normalizeUrl(rawUrl, false);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    out.push({ url, name });
+  }
+  return out;
+}
+
 /** TVBOX 配置判别：顶层出现 sites / lives 数组即视为 TVBOX 配置 */
 export function isTvboxPayload(json: unknown): boolean {
   if (!json || typeof json !== 'object' || Array.isArray(json)) return false;

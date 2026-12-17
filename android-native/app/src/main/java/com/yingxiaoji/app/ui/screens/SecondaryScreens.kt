@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -59,6 +60,57 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import com.yingxiaoji.app.ui.components.GradientPillButton
+
+@Composable
+fun SecondaryTopBar(
+    title: String,
+    onBack: () -> Unit,
+    subtitle: String = "",
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    val colors = LocalYxjColors.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 14.dp, top = 8.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(colors.surface)
+                .border(1.dp, colors.line.copy(alpha = 0.8f), CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                contentDescription = "返回",
+                tint = colors.content,
+                modifier = Modifier.size(26.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(
+                title,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.content,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    subtitle,
+                    fontSize = 11.sp,
+                    color = colors.faint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        trailing()
+    }
+}
 
 private data class UnifiedHistoryItem(
     val id: String,
@@ -209,17 +261,11 @@ fun HistoryScreen(
             .statusBarsPadding()
     ) {
         // 顶栏：返回 + 观看历史 + 管理
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
-                }
-                Text("观看历史", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = colors.content)
-            }
+        SecondaryTopBar(title = "观看历史", onBack = onBack) {
             if (items.isNotEmpty()) {
                 IconButton(
                     onClick = { showClearDialog = true },
-                    modifier = Modifier.align(Alignment.CenterEnd).size(40.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(Icons.Filled.Edit, contentDescription = "管理观看历史", tint = colors.content, modifier = Modifier.size(19.dp))
                 }
@@ -414,21 +460,7 @@ fun FavoritesScreen(
             .background(colors.musicBgBrush)
             .statusBarsPadding()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
-            }
-            Text(
-                "我的收藏",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.content,
-                modifier = Modifier.padding(start = 2.dp)
-            )
-        }
+        SecondaryTopBar(title = "我的收藏", onBack = onBack)
 
         // 大胶囊操作按钮：播放全部 / 随机播放
         Row(
@@ -631,17 +663,7 @@ fun LiveScreen(
             .background(colors.homeBgBrush)
             .statusBarsPadding()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
-                }
-                Text(currentChannel?.name ?: "电视直播", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.content)
-            }
+        SecondaryTopBar(title = currentChannel?.name ?: "电视直播", onBack = onBack) {
             GradientPillButton(
                 text = "直播源",
                 onClick = onOpenSources,
@@ -815,17 +837,7 @@ fun SourceManagerScreen(
             .background(colors.homeBgBrush)
             .statusBarsPadding()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
-                }
-                Text("数据源管理", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.content)
-            }
+        SecondaryTopBar(title = "数据源管理", onBack = onBack) {
             GradientPillButton(
                 text = "+ 添加源",
                 onClick = {
@@ -1396,15 +1408,7 @@ fun AboutScreen(onBack: () -> Unit) {
             .background(colors.homeBgBrush)
             .statusBarsPadding()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
-            }
-            Text("关于影小集", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.content)
-        }
+        SecondaryTopBar(title = "关于影小集", onBack = onBack)
         Column(
             modifier = Modifier.fillMaxSize().padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1461,17 +1465,7 @@ fun MusicRankScreen(
             .background(colors.musicBgBrush)
             .statusBarsPadding()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = colors.content)
-                }
-                Text("听歌排行", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.content)
-            }
+        SecondaryTopBar(title = "听歌排行", onBack = onBack) {
             GradientPillButton(
                 text = "播放全部",
                 onClick = { rankList.firstOrNull()?.let { audioManager.play(it, rankList) } },

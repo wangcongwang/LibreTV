@@ -328,7 +328,7 @@ private fun DownloadFolderCard(
     onDeleteFolder: () -> Unit
 ) {
     val colors = LocalYxjColors.current
-    val cover = folder.episodes.firstNotNullOfOrNull { downloadCoverUrl(it, history) }
+    val cover = remember(folder.key) { folder.episodes.firstNotNullOfOrNull { downloadCoverUrl(it, history) } }
     // 综艺按“期”，其余按“集”
     val unit = episodeUnitOf(folder.episodes.firstOrNull()?.typeName, folder.title, false, folder.count)
     var folderMenuOpen by remember(folder.key) { mutableStateOf(false) }
@@ -677,16 +677,31 @@ private fun DownloadTaskRow(
 
 private fun downloadStatusText(task: DownloadTaskEntry, pct: Int): String {
     val speedStr = if (task.speed > 0 && task.status == "downloading") " · ${formatSpeed(task.speed)}" else ""
+    val totalBytes = when {
+        task.totalBytes > 0 -> task.totalBytes
+        task.unit == "byte" && task.total > 0 -> task.total
+        else -> 0L
+    }
+    val doneBytes = when {
+        task.finishedBytes > 0 -> task.finishedBytes
+        task.unit == "byte" -> task.finished
+        else -> 0L
+    }
+    val sizeLabel = if (totalBytes > 0) "原视频 ${formatSize(totalBytes)}" else "原视频大小统计中"
     return when (task.status) {
-        "completed" -> "${task.format} · 已下载 (${formatSize(task.total)})"
+        "completed" -> "已下载 · $sizeLabel · 进度 100%"
         "error" -> "下载失败 · 点按重试"
-        "paused" -> if (task.total > 0) "已暂停 · $pct%" else "已暂停 · 已获取 ${formatSize(task.finished)}"
+        "paused" -> if (totalBytes > 0) "已暂停 · $sizeLabel · 进度 $pct%"
+        else "已暂停 · 已获取 ${formatSize(if (doneBytes > 0) doneBytes else task.finished)}"
         "waiting_wifi" -> "等待 WLAN · 连上 Wi-Fi 后自动继续"
-        "waiting" -> "等待下载 · 排队中（最多同时 5 集）"
+        "waiting" -> "等待下载 · 排队中（最多同时 5 个）${if (totalBytes > 0) " · $sizeLabel" else ""}"
         else -> when {
-            task.unit == "segment" && task.total > 0 -> "正在下载 $pct% · ${task.finished}/${task.total} 集$speedStr"
-            task.total > 0 -> "正在下载 $pct% · ${formatSize(task.finished)}/${formatSize(task.total)}$speedStr"
-            task.finished > 0 -> "正在下载 · 已获取 ${formatSize(task.finished)}$speedStr"
+            task.unit == "segment" && task.total > 0 -> "正在下载 $pct% · $sizeLabel$speedStr"
+            totalBytes > 0 -> {
+                val doneLabel = if (doneBytes > 0) "${formatSize(doneBytes)}/" else ""
+                "正在下载 $pct% · $doneLabel$sizeLabel$speedStr"
+            }
+            doneBytes > 0 -> "正在下载 · 已获取 ${formatSize(doneBytes)}$speedStr"
             else -> "正在连接源站…"
         }
     }

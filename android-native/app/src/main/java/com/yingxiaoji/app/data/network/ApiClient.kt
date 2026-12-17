@@ -364,7 +364,8 @@ class ApiClient(private val store: AppStore) {
         }
         val (vodSources, _) = directApi.syncTvBoxSubscriptions(subs)
         store.mergeSyncedVodSources(vodSources)
-        store.markTvboxSynced()
+        // 没解析出任何源时不写同步时间，下次启动会自动重试，不会被 6 小时缓存卡住
+        if (vodSources.isNotEmpty()) store.markTvboxSynced()
         vodSources.size to 0
     }
 

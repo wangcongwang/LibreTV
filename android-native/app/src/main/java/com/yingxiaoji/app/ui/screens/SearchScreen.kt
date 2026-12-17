@@ -127,7 +127,7 @@ fun SearchScreen(
     var settledCount by remember { mutableIntStateOf(0) }
     var detailItem by remember { mutableStateOf<SearchResultItem?>(null) }
     fun openResult(item: SearchResultItem) {
-        if (TvSupport.isTvFlavor && onOpenItem != null) onOpenItem(item) else detailItem = item
+        if (onOpenItem != null) onOpenItem(item) else detailItem = item
     }
 
     var hotBoards by remember { mutableStateOf(HotBoardMemory.boards) }

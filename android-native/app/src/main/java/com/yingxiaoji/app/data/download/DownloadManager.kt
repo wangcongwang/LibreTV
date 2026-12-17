@@ -766,6 +766,8 @@ class NativeDownloadManager(
                                     finished = probe.total,
                                     total = probe.total,
                                     unit = "byte",
+                                    finishedBytes = probe.total,
+                                    totalBytes = probe.total,
                                     speed = 0L
                                 )
                             )
@@ -840,6 +842,8 @@ class NativeDownloadManager(
                                         finished = downloaded,
                                         total = totalBytes,
                                         unit = "byte",
+                                        finishedBytes = downloaded,
+                                        totalBytes = totalBytes,
                                         speed = speed
                                     )
                                 )
@@ -853,14 +857,17 @@ class NativeDownloadManager(
                         partFile.copyTo(outFile, overwrite = true)
                         partFile.delete()
                     }
+                    val finalBytes = if (totalBytes > 0) totalBytes else downloaded
                     store.upsertDownload(
                         entry.copy(
                             url = targetUrl,
                             localPath = outFile.absolutePath,
                             status = "completed",
                             finished = downloaded,
-                            total = if (totalBytes > 0) totalBytes else downloaded,
-                            unit = "byte"
+                            total = finalBytes,
+                            unit = "byte",
+                            finishedBytes = downloaded,
+                            totalBytes = finalBytes
                         )
                     )
                 }
@@ -1031,8 +1038,11 @@ class NativeDownloadManager(
         var finished = indexed.count { hasBytes(segmentFiles.getValue(it)) }
         var lastEmit = 0L
         var runBytes = 0L
+        var lastEmittedRunBytes = 0L
         val startedAt = System.currentTimeMillis()
 
+        var downloadedBytes = finished.toLong()
+        entry.localPath?.let { _ -> }
         store.upsertDownload(
             entry.copy(
                 url = baseUrl,
@@ -1040,6 +1050,8 @@ class NativeDownloadManager(
                 finished = finished.toLong(),
                 total = totalSegments.toLong(),
                 unit = "segment",
+                finishedBytes = downloadedBytes,
+                totalBytes = 0L,
                 speed = 0L
             )
         )
@@ -1066,6 +1078,9 @@ class NativeDownloadManager(
                     runBytes += bytes.size
                 }
             }
+            downloadedBytes += runBytes - lastEmittedRunBytes
+            lastEmittedRunBytes = runBytes
+            val estTotal = if (finished > 0 && totalSegments > 0) downloadedBytes * totalSegments / finished else 0L
             val now = System.currentTimeMillis()
             if (now - lastEmit > 300 || finished >= totalSegments) {
                 lastEmit = now
@@ -1078,6 +1093,8 @@ class NativeDownloadManager(
                         finished = finished.toLong(),
                         total = totalSegments.toLong(),
                         unit = "segment",
+                        finishedBytes = downloadedBytes,
+                        totalBytes = estTotal,
                         speed = speed
                     )
                 )
@@ -1128,6 +1145,8 @@ class NativeDownloadManager(
                 finished = totalBytes,
                 total = totalBytes,
                 unit = "byte",
+                finishedBytes = totalBytes,
+                totalBytes = totalBytes,
                 totalDuration = totalDurationSec.toLong(),
                 speed = 0L
             )

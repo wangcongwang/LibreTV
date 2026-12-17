@@ -254,6 +254,10 @@ data class DownloadTaskEntry(
     val finished: Long = 0L,
     val total: Long = 0L,
     val unit: String = "byte", // byte or segment
+    /** 已下载字节数（HLS 分段下载时用于预计原视频大小） */
+    val finishedBytes: Long = 0L,
+    /** 原视频字节大小（直接下载为精确值，HLS 下按已下分片均值估算，完成后为精确值） */
+    val totalBytes: Long = 0L,
     val speed: Long = 0L, // bytes per second
     val createdAt: Long = System.currentTimeMillis()
 )

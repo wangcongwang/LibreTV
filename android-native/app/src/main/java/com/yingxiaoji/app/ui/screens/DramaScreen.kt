@@ -94,6 +94,7 @@ fun DramaScreen(
     api: ApiClient,
     store: AppStore,
     onOpenSearch: (String) -> Unit,
+    onOpenDetail: (SearchResultItem) -> Unit,
     onPlayEpisode: (SearchResultItem, Int, List<String>, VideoInfo) -> Unit
 ) {
     val colors = LocalYxjColors.current
@@ -136,7 +137,6 @@ fun DramaScreen(
 
     var remoteResults by remember { mutableStateOf<List<SearchResultItem>>(emptyList()) }
     var remoteLoading by remember { mutableStateOf(false) }
-    var detailItem by remember { mutableStateOf<SearchResultItem?>(null) }
 
     LaunchedEffect(feedKey, refreshTick) {
         val cached = DramaFeedCache.get(feedKey)
@@ -268,7 +268,7 @@ fun DramaScreen(
         val src = if (parts.size >= 2) activeSources.find { it.key == parts[0] } else null
         if (src != null) {
             val vodId = parts[1]
-            detailItem = SearchResultItem(src.key, src.name, vodId, item.title, item.cover, "短剧", remarks = item.remarks, sourceUrl = src.url)
+            onOpenDetail(SearchResultItem(src.key, src.name, vodId, item.title, item.cover, "短剧", remarks = item.remarks, sourceUrl = src.url))
         } else {
             onOpenSearch(item.title)
         }
@@ -418,7 +418,7 @@ fun DramaScreen(
                                     Modifier.weight(1f)
                                 ) {
                                     store.addDramaSearch(query)
-                                    detailItem = sr
+                                    onOpenDetail(sr)
                                 }
                             }
                             repeat(gridCols - row.size) { Spacer(Modifier.weight(1f)) }
@@ -506,18 +506,6 @@ fun DramaScreen(
         }
     }
 
-    detailItem?.let { item ->
-        VideoDetailSheet(
-            item = item,
-            api = api,
-            store = store,
-            onDismiss = { detailItem = null },
-            onPlayEpisode = { chosen, idx, eps, info ->
-                detailItem = null
-                onPlayEpisode(chosen, idx, eps, info)
-            }
-        )
-    }
 }
 
 @Composable

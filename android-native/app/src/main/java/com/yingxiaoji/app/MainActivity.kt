@@ -114,8 +114,22 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    private fun showShareAppChooser() {
+        runCatching {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "分享影小集")
+                putExtra(Intent.EXTRA_TEXT, getString(R.string.share_app_text))
+            }
+            startActivity(Intent.createChooser(send, "分享影小集给朋友"))
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent?.action == "com.yingxiaoji.app.SHARE_APP") {
+            showShareAppChooser()
+        }
         setIntent(intent)
         if (intent.getBooleanExtra(com.yingxiaoji.app.player.NotchIslandManager.EXTRA_OPEN_MUSIC_PLAYER, false)) {
             openMusicSignal.intValue++
@@ -124,6 +138,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent?.action == "com.yingxiaoji.app.SHARE_APP") {
+            showShareAppChooser()
+        }
         // 手机版固定竖屏，避免手机旋转后页面被拉成横屏；TV 版固定横屏铺满电视。
         requestedOrientation = if (TvSupport.isTvFlavor) {
             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -313,6 +330,11 @@ class MainActivity : ComponentActivity() {
                                 api = app.api,
                                 store = app.store,
                                 onOpenSearch = { q -> navController.navigate("search?q=${enc(q)}") },
+                                onOpenDetail = { item ->
+                                    navController.navigate(
+                                        "tvdetail?source=${enc(item.sourceKey)}&sourceUrl=${enc(item.sourceUrl ?: "")}&sourceName=${enc(item.sourceName)}&id=${enc(item.vodId)}&title=${enc(item.name)}&pic=${enc(item.pic ?: "")}&type=${enc(item.typeName ?: "")}"
+                                    )
+                                },
                                 onPlayEpisode = { item, idx, eps, info -> openEpisode(item, idx, eps, info, portrait = true) }
                             )
                         }
@@ -382,12 +404,12 @@ class MainActivity : ComponentActivity() {
                                 store = app.store,
                                 onBack = { navController.popBackStack() },
                                 onPlayEpisode = ::openEpisode,
-                                onOpenItem = if (TvSupport.isTvFlavor) ({ item ->
-                                    // TV：先进“播放前选择页”（换源 + 选集），选定集数后再进播放页
+                                onOpenItem = ({ item ->
+                                    // 全端统一：点击搜索结果直接进入详情页，在详情页内切换片源和选集
                                     navController.navigate(
                                         "tvdetail?source=${enc(item.sourceKey)}&sourceUrl=${enc(item.sourceUrl ?: "")}&sourceName=${enc(item.sourceName)}&id=${enc(item.vodId)}&title=${enc(item.name)}&pic=${enc(item.pic ?: "")}&type=${enc(item.typeName ?: "")}"
                                     )
-                                }) else null
+                                })
                             )
                         }
                         composable(

@@ -1491,7 +1491,7 @@ class DirectApi(
 
         if (subRepoUrls.isNotEmpty()) {
             val subConfigs = coroutineScope {
-                subRepoUrls.distinct().take(6).map { repoUrl ->
+                subRepoUrls.distinct().take(10).map { repoUrl ->
                     async {
                         withTimeoutOrNull(8_000L) {
                             getText(repoUrl, 7_000L)?.let(::parseLenientJsonObject)

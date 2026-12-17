@@ -2,12 +2,7 @@ package com.yingxiaoji.app.ui.screens
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import android.os.PowerManager
-import android.provider.Settings
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.*
@@ -38,7 +32,6 @@ import com.yingxiaoji.app.data.model.ThemeChoice
 import com.yingxiaoji.app.data.network.ApiClient
 import com.yingxiaoji.app.data.store.AppStore
 import com.yingxiaoji.app.ui.theme.LocalYxjColors
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -57,64 +50,6 @@ fun SettingsScreen(
     val envSources by store.envSources.collectAsState()
     var cacheBytes by remember { mutableLongStateOf(store.getCacheSizeBytes()) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
-    var tick by remember { mutableIntStateOf(0) }
-
-    // 从系统设置返回后刷新授权状态
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1200)
-            tick++
-        }
-    }
-
-    val pm = remember(context) { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
-    val batteryOk = remember(tick, context) {
-        runCatching { pm.isIgnoringBatteryOptimizations(context.packageName) }.getOrDefault(false)
-    }
-    val overlayOk = remember(tick, context) {
-        runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
-    }
-    val notificationOk = remember(tick, context) {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-    }
-
-    fun openBatterySettings() {
-        val request = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
-        )
-        runCatching { context.startActivity(request) }.onFailure {
-            runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
-        }
-    }
-
-    fun openOverlaySettings() {
-        runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-            )
-        }
-    }
-
-    fun openAppDetails() {
-        runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-            )
-        }
-    }
-
-    fun openNotificationSettings() {
-        runCatching {
-            context.startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                }
-            )
-        }.onFailure { openAppDetails() }
-    }
 
     Column(
         modifier = Modifier
@@ -122,36 +57,7 @@ fun SettingsScreen(
             .background(colors.homeBgBrush)
             .statusBarsPadding()
     ) {
-        // 顶栏：与首页一致的深色渐变背景 + 大标题
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 10.dp, end = 18.dp, top = 8.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface)
-                    .border(1.dp, colors.line.copy(alpha = 0.8f), CircleShape)
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                    contentDescription = "返回",
-                    tint = colors.content,
-                    modifier = Modifier.size(26.dp)
-                )
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("设置", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.content)
-                Text("播放、下载与通知", fontSize = 11.5.sp, color = colors.faint)
-            }
-        }
-
+        SecondaryTopBar(title = "设置", subtitle = "播放、下载与存储", onBack = onBack)
         if (statusMsg != null) {
             Box(
                 modifier = Modifier
@@ -259,47 +165,6 @@ fun SettingsScreen(
                         cacheBytes = store.getCacheSizeBytes()
                         statusMsg = "本地缓存已清理"
                     }
-                }
-            }
-
-            item {
-                SettingsGroup("通知与后台", Icons.Filled.NotificationsActive) {
-                    SettingStatusRow(
-                        title = "电池优化白名单",
-                        subtitle = "防止省电策略中断后台投屏",
-                        granted = batteryOk,
-                        grantedText = "已放行",
-                        actionText = if (batteryOk) "已放行" else "去设置",
-                        primaryAction = true,
-                        onAction = { openBatterySettings() }
-                    )
-                    SettingsDivider()
-                    SettingStatusRow(
-                        title = "控制中心媒体卡",
-                        subtitle = "开启通知后，系统媒体胶囊会显示在通知栏、锁屏和下拉控制中心（歌曲、封面与播放按钮）",
-                        granted = notificationOk,
-                        grantedText = "已开启",
-                        actionText = if (notificationOk) "已开启" else "去开启",
-                        primaryAction = true,
-                        onAction = { openNotificationSettings() }
-                    )
-                    SettingsDivider()
-                    SettingAction(
-                        title = "应用详情与通知设置",
-                        subtitle = "开启通知权限；多任务界面下滑卡片可加锁",
-                        actionLabel = "去设置",
-                        primary = true
-                    ) { openAppDetails() }
-                    SettingsDivider()
-                    SettingStatusRow(
-                        title = "悬浮窗权限",
-                        subtitle = "投屏悬浮窗需要；后台听歌由系统媒体胶囊控制",
-                        granted = overlayOk,
-                        grantedText = "已授权",
-                        actionText = if (overlayOk) "已授权" else "去授权",
-                        primaryAction = true,
-                        onAction = { openOverlaySettings() }
-                    )
                 }
             }
 
