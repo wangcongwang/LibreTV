@@ -445,7 +445,27 @@ interface NeArtistSongsData {
   list: Track[];
 }
 
-/** 网易云歌手搜索 + artist/songs 分页：拿到该歌手尽可能全的曲目（最多 600 首）。 */
+type NeSongRaw = {
+  id?: number | string;
+  name?: string;
+  ar?: { name?: string }[];
+  al?: { name?: string; picUrl?: string };
+  dt?: number;
+};
+
+/** 网易 /artist/songs 单页限制 50 条且返回结果需要校验歌手归属，否则镜像偶发串数据会把别人的歌当成该歌手。 */
+const ARTIST_PAGE_SIZE = 50;
+const ARTIST_MAX_PAGES = 12;
+
+function songBelongsToArtist(so: NeSongRaw, acceptedKeys: Set<string>): boolean {
+  const ar = so.ar ?? [];
+  for (const a of ar) {
+    const k = artistMatchKey(String(a?.name ?? ''));
+    if (k && acceptedKeys.has(k)) return true;
+  }
+  return false;
+}
+
 async function neteaseArtistSongs(name: string): Promise<NeArtistSongsData | null> {
   const key = `artist:${artistMatchKey(name)}`;
   const cached = readCache(key, TTL_ARTIST) as NeArtistSongsData | null;
@@ -488,23 +508,46 @@ async function neteaseArtistSongs(name: string): Promise<NeArtistSongsData | nul
       }
       if (!best) continue;
       const artistId = String(best.id);
-      const pages = await Promise.all(
-        [0, 200, 400].map((offset) =>
-          getJson(`${host}/artist/songs?id=${encodeURIComponent(artistId)}&limit=200&offset=${offset}`, 12_000).catch(
-            () => ({}),
-          ),
-        ),
-      );
+      const acceptedKeys = new Set<string>();
+      acceptedKeys.add(target);
+      acceptedKeys.add(artistMatchKey(String(best.name ?? '')));
+      for (const alias of best.alias ?? []) {
+        const ak = artistMatchKey(String(alias));
+        if (ak) acceptedKeys.add(ak);
+      }
+
+      const fetchPage = async (offset: number): Promise<NeSongRaw[]> => {
+        try {
+          const raw = (await getJson(
+            `${host}/artist/songs?id=${encodeURIComponent(artistId)}&limit=${ARTIST_PAGE_SIZE}&offset=${offset}&_t=${Date.now()}${offset}`,
+            12_000,
+          )) as { songs?: NeSongRaw[]; more?: boolean; total?: number };
+          return (raw.songs ?? []).filter((so) => so && so.id && so.name && songBelongsToArtist(so, acceptedKeys));
+        } catch {
+          return [];
+        }
+      };
+
+      const firstRaw = (await getJson(
+        `${host}/artist/songs?id=${encodeURIComponent(artistId)}&limit=${ARTIST_PAGE_SIZE}&offset=0&_t=${Date.now()}`,
+        12_000,
+      )) as { songs?: NeSongRaw[]; more?: boolean; total?: number };
+      const firstPage = (firstRaw.songs ?? []).filter((so) => so && so.id && so.name && songBelongsToArtist(so, acceptedKeys));
+      if (!firstPage.length) continue;
+
+      const totalNum = typeof firstRaw.total === 'number' ? firstRaw.total : 0;
+      let pageCount = ARTIST_MAX_PAGES;
+      if (totalNum > 0) pageCount = Math.min(ARTIST_MAX_PAGES, Math.ceil(Math.min(totalNum, 600) / ARTIST_PAGE_SIZE));
+      else if (firstRaw.more === false) pageCount = 1;
+
+      const restOffsets: number[] = [];
+      for (let page = 1; page < pageCount; page++) restOffsets.push(page * ARTIST_PAGE_SIZE);
+      const restPages = await Promise.all(restOffsets.map((offset) => fetchPage(offset)));
+      const allPages: NeSongRaw[][] = [firstPage, ...restPages];
+
       const list: Track[] = [];
       const seen = new Set<string>();
-      for (const raw of pages) {
-        const songs = ((raw as { songs?: Record<string, unknown>[] }).songs ?? []) as {
-          id?: number | string;
-          name?: string;
-          ar?: { name?: string }[];
-          al?: { name?: string; picUrl?: string };
-          dt?: number;
-        }[];
+      for (const songs of allPages) {
         for (const so of songs) {
           const id = String(so.id ?? '');
           const title = String(so.name ?? '');
