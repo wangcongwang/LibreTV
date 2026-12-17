@@ -146,7 +146,7 @@ export default function SettingsPage() {
               <p className="mt-1 text-[11.5px] leading-4 text-white/80">所有设置只保存在本机，随时可以调整</p>
             </div>
             <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-[11px] font-medium text-white/95 backdrop-blur">
-              v{process.env.APP_VERSION || '3.1.3'}
+              v{process.env.APP_VERSION || '3.1.4'}
             </span>
           </div>
           <span aria-hidden className="pointer-events-none absolute -right-8 -top-10 h-28 w-28 rounded-full bg-white/15 blur-2xl" />
@@ -362,7 +362,7 @@ export default function SettingsPage() {
                 ? versionInfo.hasUpdate
                   ? `当前 v${versionInfo.currentVersion} · 发现新版本 v${versionInfo.latestVersion}`
                   : `当前 v${versionInfo.currentVersion} · 已是最新版本`
-                : `当前版本 v${process.env.APP_VERSION || '3.1.3'}`) +
+                : `当前版本 v${process.env.APP_VERSION || '3.1.4'}`) +
               (process.env.NEXT_PUBLIC_BUILD_STAMP
                 ? ` · 构建 ${formatBuildStamp(process.env.NEXT_PUBLIC_BUILD_STAMP)}`
                 : '')

@@ -563,7 +563,10 @@ class MainActivity : ComponentActivity() {
                                         musicBarMinimized = false
                                         app.audioManager.setPlayerExpanded(true)
                                     },
-                                    onClose = { musicBarMinimized = true },
+                                    onClose = {
+                                        musicBarMinimized = false
+                                        app.audioManager.dismiss()
+                                    },
                                     onMinimize = { musicBarMinimized = true }
                                 )
                             }

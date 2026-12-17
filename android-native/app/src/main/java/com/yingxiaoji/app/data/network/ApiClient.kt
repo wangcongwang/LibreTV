@@ -1076,7 +1076,7 @@ class ApiClient(private val store: AppStore) {
             val hit = runCatching {
                 val qs = params.joinToString("&") { "${it.first}=${enc(it.second)}" }
                 val req = Request.Builder().url("https://lrclib.net/api/search?$qs")
-                    .header("User-Agent", "YXJ-Music/3.1.3 (https://github.com/)")
+                    .header("User-Agent", "YXJ-Music/3.1.4 (https://github.com/)")
                     .get().build()
                 okHttp.newCall(req).execute().use { res ->
                     if (!res.isSuccessful) return@use null

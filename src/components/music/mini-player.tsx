@@ -67,8 +67,8 @@ export function MusicMiniPlayer({ onMinimize, onClose }: { onMinimize?: () => vo
           </button>
           <button
             type="button"
-            aria-label="关闭浮窗"
-            title="收起播放条"
+            aria-label="关闭浮窗并停止播放"
+            title="关闭并停止播放"
             onClick={() => (onClose ? onClose() : stop())}
             className="flex h-[26px] w-[26px] items-center justify-center text-neutral-400 active:scale-90 dark:text-faint"
           >

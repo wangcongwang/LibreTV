@@ -77,7 +77,7 @@ export function MusicLayer() {
       {current && !fullOpen && onMusicPage && !musicBarMinimized ? (
         <MusicMiniPlayer
           onMinimize={() => setMusicBarMinimized(true)}
-          onClose={() => setMusicBarMinimized(true)}
+          onClose={() => useMusicPlayer.getState().stop()}
         />
       ) : null}
 
