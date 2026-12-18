@@ -201,7 +201,30 @@ class MainActivity : ComponentActivity() {
             val uiContext = LocalContext.current
             val uiScope = rememberCoroutineScope()
             var homeFilters by remember { mutableStateOf(HomeFilters()) }
+            var gateMode by rememberSaveable {
+                mutableStateOf(
+                    if (EntryGateStore.isUnlocked(uiContext)) EntryGateMode.MAIN else EntryGateMode.LOCK
+                )
+            }
 
+            val effectiveGateMode = if (TvSupport.isTvFlavor) EntryGateMode.MAIN else gateMode
+            when (effectiveGateMode) {
+                EntryGateMode.LOCK -> {
+                    AppLockScreen(onSuccess = { code ->
+                        if (EntryGateStore.isMainPassword(uiContext, code)) {
+                            EntryGateStore.setUnlocked(uiContext, true)
+                            gateMode = EntryGateMode.MAIN
+                        } else if (code == EntryGateStore.PASSWORD_ALBUM) {
+                            EntryGateStore.setUnlocked(uiContext, false)
+                            gateMode = EntryGateMode.ALBUM
+                        }
+                    })
+                }
+                EntryGateMode.ALBUM -> {
+                    BackHandler { gateMode = EntryGateMode.LOCK }
+                    PhotoAlbumScreen(onBackToLock = { gateMode = EntryGateMode.LOCK })
+                }
+                EntryGateMode.MAIN -> {
             LaunchedEffect(settings.serverUrl) {
                 app.api.ensureAuth()
                 runCatching { app.api.syncTvBoxSubscriptions(force = false) }
@@ -767,6 +790,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+            }
+                }
             }
         }
     }
