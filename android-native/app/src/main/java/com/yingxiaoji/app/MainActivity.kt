@@ -81,10 +81,13 @@ class MainActivity : ComponentActivity() {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         // 每天第一次进入 App（冷启动或从后台回到前台）在后台静默刷新订阅源
+        // 审核要求：进入正式页面前不联网 —— 未解锁门控且非 TV 版时跳过启动期同步
         val yxjApp = application as YingxiaojiApp
-        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching { yxjApp.api.syncTvBoxSubscriptions(force = false) }
-            runCatching { yxjApp.musicFreeEngine.syncSubscriptions(force = false) }
+        if (TvSupport.isTvFlavor || EntryGateStore.isUnlocked(this)) {
+            lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching { yxjApp.api.syncTvBoxSubscriptions(force = false) }
+                runCatching { yxjApp.musicFreeEngine.syncSubscriptions(force = false) }
+            }
         }
     }
 

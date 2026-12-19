@@ -76,6 +76,36 @@ export function Providers({ children }: { children: ReactNode }) {
       .catch(() => {});
   }, [queryClient]);
 
+  // 断开蓝牙/有线耳机后停止播放：监听音频输出设备变化，设备数量减少时暂停所有正在播放的媒体元素
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    let lastOutputCount = -1;
+    const refresh = async () => {
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const count = devices.filter((d) => d.kind === 'audiooutput').length;
+        const prev = lastOutputCount;
+        lastOutputCount = count;
+        if (prev > 0 && count < prev) {
+          document.querySelectorAll<HTMLMediaElement>('audio, video').forEach((el) => {
+            if (!el.paused) {
+              try {
+                el.pause();
+              } catch {
+                /* ignore */
+              }
+            }
+          });
+        }
+      } catch {
+        /* 设备枚举失败不影响正常播放 */
+      }
+    };
+    void refresh();
+    navigator.mediaDevices.addEventListener('devicechange', refresh);
+    return () => navigator.mediaDevices.removeEventListener('devicechange', refresh);
+  }, []);
+
   // 站点失效自动切换：页面可见时每 60s 探测当前站点，连续 2 次失败
   // 则自动跳转到其他可用站点（15 分钟限频，防止在失效站点间来回弹跳）
   useEffect(() => {

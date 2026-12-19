@@ -65,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -406,7 +407,17 @@ fun WatchScreen(
             .setReadTimeoutMs(15_000)
             .setAllowCrossProtocolRedirects(true)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-        ExoPlayer.Builder(context, DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)).build()
+        ExoPlayer.Builder(context, DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true
+            )
+            // 断开蓝牙/有线耳机时系统发出 ACTION_AUDIO_BECOMING_NOISY，播放器自动暂停，避免切外放继续播放
+            .setHandleAudioBecomingNoisy(true)
+            .build()
     }
     // 播放时保持 CPU/网络唤醒（配合 KEEP_SCREEN_ON，避免 TV 待机时断流）
     DisposableEffect(player) {
