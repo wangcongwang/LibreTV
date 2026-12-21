@@ -50,16 +50,15 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** 安卓端启动门控：输入自定义密码（默认 258000）进入应用并持久解锁；输入 123456 进入滚动相册（每次重新进入）。 */
+/** 安卓端启动门控：首次设置相册密码；输入 258000 进入正式视频页并持久解锁；输入相册密码进入滚动相册。 */
 enum class EntryGateMode { LOCK, MAIN, ALBUM }
 
 object EntryGateStore {
     private const val PREFS = "entry_gate_prefs"
-    // 使用新键：从无门控版本恢复门控时，首次启动必须重新输入一次密码。
     private const val KEY_UNLOCKED = "entry_unlocked_v2"
-    private const val KEY_CUSTOM_PASSWORD = "entry_custom_password"
+    private const val KEY_ALBUM_PASSWORD = "entry_album_password"
+    private const val KEY_CUSTOM_PASSWORD_LEGACY = "entry_custom_password"
     const val PASSWORD_MAIN = "258000"
-    const val PASSWORD_ALBUM = "123456"
 
     fun isUnlocked(context: Context): Boolean =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_UNLOCKED, false)
@@ -69,28 +68,31 @@ object EntryGateStore {
             .edit().putBoolean(KEY_UNLOCKED, unlocked).apply()
     }
 
-    private fun customPassword(context: Context): String {
-        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_CUSTOM_PASSWORD, "").orEmpty()
-        return if (saved.length == 6 && saved.all { it.isDigit() }) saved else ""
+    private fun validCode(code: String): Boolean = code.length == 6 && code.all { it.isDigit() }
+
+    private fun albumPassword(context: Context): String {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_ALBUM_PASSWORD, "").orEmpty()
+        if (validCode(saved)) return saved
+        // 兼容旧版本：原先的自定义门控密码沿用为相册密码
+        val legacy = prefs.getString(KEY_CUSTOM_PASSWORD_LEGACY, "").orEmpty()
+        if (validCode(legacy) && legacy != PASSWORD_MAIN) return legacy
+        return ""
     }
 
-    fun hasCustomPassword(context: Context): Boolean = customPassword(context).isNotEmpty()
+    fun hasAlbumPassword(context: Context): Boolean = albumPassword(context).isNotEmpty()
 
-    fun getMainPassword(context: Context): String {
-        val custom = customPassword(context)
-        return if (custom.isNotEmpty()) custom else PASSWORD_MAIN
-    }
+    fun isAlbumPassword(context: Context, code: String): Boolean =
+        validCode(code) && hasAlbumPassword(context) && code == albumPassword(context)
 
-    fun isMainPassword(context: Context, code: String): Boolean =
-        code.length == 6 && code == getMainPassword(context)
+    /** 258000 始终为正式视频页入口，与相册密码互相独立。 */
+    fun isMainEntryCode(code: String): Boolean = code == PASSWORD_MAIN
 
-    /** 设置自定义主密码；258000 为保留默认密码，123456 为相册密码，都不允许设为自定义密码。 */
-    fun setMainPassword(context: Context, code: String): Boolean {
-        if (code.length != 6 || code.any { !it.isDigit() }) return false
-        if (code == PASSWORD_MAIN || code == PASSWORD_ALBUM) return false
+    /** 保存相册密码：任意 6 位数字均可（258000 也允许，但输入 258000 始终进入正式视频页）。 */
+    fun setAlbumPassword(context: Context, code: String): Boolean {
+        if (!validCode(code)) return false
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_CUSTOM_PASSWORD, code).apply()
+            .edit().putString(KEY_ALBUM_PASSWORD, code).apply()
         return true
     }
 
@@ -141,7 +143,7 @@ private val LOCK_BG_BOTTOM = Color(0xFF070C16)
 private val KEY_BG = Color(0xFF162134)
 private val KEY_BORDER = Color(0xFF2B3C5A)
 
-private enum class LockStep { UNLOCK, VERIFY_CURRENT, NEW_PASSWORD, CONFIRM_PASSWORD }
+private enum class LockStep { UNLOCK, SETUP_PASSWORD, SETUP_CONFIRM, VERIFY_CURRENT, NEW_PASSWORD, CONFIRM_PASSWORD }
 
 @Composable
 fun AppLockScreen(onSuccess: (String) -> Unit) {
@@ -150,9 +152,9 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
     var error by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf("") }
-    var step by remember { mutableStateOf(LockStep.UNLOCK) }
+    var hasCustom by remember { mutableStateOf(EntryGateStore.hasAlbumPassword(context)) }
+    var step by remember { mutableStateOf(if (hasCustom) LockStep.UNLOCK else LockStep.SETUP_PASSWORD) }
     var pendingNew by remember { mutableStateOf("") }
-    var hasCustom by remember { mutableStateOf(EntryGateStore.hasCustomPassword(context)) }
 
     fun fail(message: String) {
         error = true
@@ -174,7 +176,7 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
             delay(160)
             when (step) {
                 LockStep.UNLOCK -> {
-                    if (!EntryGateStore.isMainPassword(context, code) && code != EntryGateStore.PASSWORD_ALBUM) {
+                    if (!EntryGateStore.isMainEntryCode(code) && !EntryGateStore.isAlbumPassword(context, code)) {
                         fail("密码错误，请重新输入")
                     } else {
                         input = ""
@@ -184,8 +186,33 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                         onSuccess(code)
                     }
                 }
+                LockStep.SETUP_PASSWORD -> {
+                    pendingNew = code
+                    goStep(LockStep.SETUP_CONFIRM)
+                }
+                LockStep.SETUP_CONFIRM -> {
+                    if (code != pendingNew) {
+                        pendingNew = ""
+                        step = LockStep.SETUP_PASSWORD
+                        fail("两次密码不一致，请重新设置相册密码")
+                    } else {
+                        val pwd = pendingNew
+                        pendingNew = ""
+                        if (!EntryGateStore.setAlbumPassword(context, pwd)) {
+                            step = LockStep.SETUP_PASSWORD
+                            fail("密码设置失败，请重新输入")
+                        } else {
+                            hasCustom = true
+                            input = ""
+                            error = false
+                            errorText = ""
+                            notice = ""
+                            onSuccess(pwd)
+                        }
+                    }
+                }
                 LockStep.VERIFY_CURRENT -> {
-                    if (!EntryGateStore.isMainPassword(context, code)) {
+                    if (!EntryGateStore.isAlbumPassword(context, code)) {
                         fail("当前密码错误，请重新输入")
                     } else {
                         goStep(LockStep.NEW_PASSWORD)
@@ -194,8 +221,6 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                 LockStep.NEW_PASSWORD -> {
                     if (code == EntryGateStore.PASSWORD_MAIN) {
                         fail("不能设置为 258000，请重新输入")
-                    } else if (code == EntryGateStore.PASSWORD_ALBUM) {
-                        fail("不能与相册密码相同，请重新输入")
                     } else {
                         pendingNew = code
                         goStep(LockStep.CONFIRM_PASSWORD)
@@ -206,7 +231,7 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                         pendingNew = ""
                         step = LockStep.NEW_PASSWORD
                         fail("两次密码不一致，请重新设置新密码")
-                    } else if (!EntryGateStore.setMainPassword(context, code)) {
+                    } else if (!EntryGateStore.setAlbumPassword(context, code)) {
                         fail("密码设置失败，请重新输入")
                     } else {
                         hasCustom = true
@@ -215,7 +240,7 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                         input = ""
                         error = false
                         errorText = ""
-                        notice = "密码设置成功，请使用新密码解锁"
+                        notice = "相册密码修改成功，请使用新密码解锁"
                         Toast.makeText(context, "密码设置成功", Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -233,6 +258,8 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
 
     val titleText = when (step) {
         LockStep.UNLOCK -> "输入密码"
+        LockStep.SETUP_PASSWORD -> "设置相册密码"
+        LockStep.SETUP_CONFIRM -> "确认相册密码"
         LockStep.VERIFY_CURRENT -> "验证当前密码"
         LockStep.NEW_PASSWORD -> "设置新密码"
         LockStep.CONFIRM_PASSWORD -> "确认新密码"
@@ -240,9 +267,11 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
     val subtitleText = when {
         error && errorText.isNotEmpty() -> errorText
         notice.isNotEmpty() -> notice
-        step == LockStep.UNLOCK -> "请输入访问密码以进入应用"
-        step == LockStep.VERIFY_CURRENT -> if (hasCustom) "请输入当前自定义密码" else "请输入当前密码"
-        step == LockStep.NEW_PASSWORD -> "请输入 6 位数字新密码（不能为 258000）"
+        step == LockStep.UNLOCK -> "请输入密码"
+        step == LockStep.SETUP_PASSWORD -> "请为您的相册先设置一个密码"
+        step == LockStep.SETUP_CONFIRM -> "请再次输入相册密码"
+        step == LockStep.VERIFY_CURRENT -> "请输入当前相册密码"
+        step == LockStep.NEW_PASSWORD -> "请输入 6 位数字新相册密码（不能为 258000）"
         else -> "请再次输入新密码"
     }
     val subtitleColor = when {
@@ -293,6 +322,14 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                 color = subtitleColor,
                 fontSize = 14.sp
             )
+            if (step == LockStep.SETUP_PASSWORD || step == LockStep.SETUP_CONFIRM) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "密码仅保存在本机，用于打开电子相册",
+                    color = Color(0xFF6F7E96),
+                    fontSize = 12.sp
+                )
+            }
             Spacer(Modifier.height(34.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(15.dp)) {
@@ -335,7 +372,7 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                                     errorText = ""
                                     notice = ""
                                     input = ""
-                                } else {
+                                } else if (step != LockStep.SETUP_PASSWORD && step != LockStep.SETUP_CONFIRM) {
                                     pendingNew = ""
                                     goStep(LockStep.UNLOCK)
                                 }
@@ -343,7 +380,11 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (step == LockStep.UNLOCK) "取消" else "返回",
+                            text = when (step) {
+                                LockStep.UNLOCK -> "取消"
+                                LockStep.SETUP_PASSWORD, LockStep.SETUP_CONFIRM -> ""
+                                else -> "返回"
+                            },
                             color = Color(0xFFE8ECF5),
                             fontSize = 16.sp
                         )
@@ -367,7 +408,7 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                     }
                 }
             }
-            if (step == LockStep.UNLOCK) {
+            if (step == LockStep.UNLOCK && hasCustom) {
                 Spacer(Modifier.height(16.dp))
                 Box(
                     modifier = Modifier
@@ -379,7 +420,7 @@ fun AppLockScreen(onSuccess: (String) -> Unit) {
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 ) {
                     Text(
-                        text = if (hasCustom) "修改密码" else "设置密码",
+                        text = "修改相册密码",
                         color = Color(0xFF8A96AE),
                         fontSize = 13.sp
                     )

@@ -1497,8 +1497,8 @@ fun WatchScreen(
                 onCycleSpeed = { cyclePlaybackSpeed() },
                 onSelectQuality = { selectQuality(it) },
                 onOpenCast = { castOpen = true },
-                // TV：选集/换源在上一页（TvDetailScreen）完成，播放器不再放这两个按钮
-                onOpenEpisodes = if (TvSupport.isTvFlavor) null else ({ episodeSheetOpen = true }),
+                // TV：播放器内提供「选集 / 播放源」合并面板，可边选集边切源；手机沿用原选集/换源按钮逻辑
+                onOpenEpisodes = { episodeSheetOpen = true },
                 onOpenSwitchSource = if (TvSupport.isTvFlavor) null else ({ switchOpen = true }),
                 onShowControls = { playerControlsVisible = true; controlsBrief = false; hideControlsTick++ },
                 onShowControlsBrief = { playerControlsVisible = true; controlsBrief = true; hideControlsTick++ },
@@ -1516,6 +1516,34 @@ fun WatchScreen(
                 onSelectSpeed = { newSpeed -> speed = newSpeed },
                 modifier = Modifier.fillMaxSize()
             )
+            if (TvSupport.isTvFlavor && episodeSheetOpen) {
+                TvEpisodeSourceSheet(
+                    title = videoTitle,
+                    currentSourceKey = currentSourceKey,
+                    currentSourceUrl = currentSourceUrl,
+                    currentVodId = currentVodId,
+                    currentEpisodeIndex = currentIndex,
+                    currentEpisodes = episodes,
+                    currentCover = coverUrl,
+                    currentTypeName = videoInfo?.typeName ?: typeName,
+                    currentVideoInfo = videoInfo,
+                    api = api,
+                    store = store,
+                    onPick = { item, newEps, idx ->
+                        episodeSheetOpen = false
+                        if (item.sourceKey != currentSourceKey || item.vodId != currentVodId) {
+                            currentSourceKey = item.sourceKey
+                            currentSourceUrl = item.sourceUrl ?: currentSourceUrl
+                            currentVodId = item.vodId
+                        }
+                        episodes = newEps
+                        if (newEps.isNotEmpty()) {
+                            currentIndex = idx.coerceIn(0, newEps.lastIndex)
+                        }
+                    },
+                    onDismiss = { episodeSheetOpen = false }
+                )
+            }
         }
         if (castOpen) {
             CastDeviceSheet(
@@ -2103,6 +2131,12 @@ private fun SleekVideoPlayer(
     val seekByState = rememberUpdatedState<(Long) -> Unit> { delta -> seekToRelative(delta) }
     val tvQualityFocus = remember { FocusRequester() }
     var lastHoldSeekAt by remember { mutableLongStateOf(0L) }
+    // 让遥控器立刻退出控制栏焦点，左右键恢复快进/快退
+    fun clearTvControlFocus() {
+        if (!isTv) return
+        tvControlsFocused = false
+        focusManager.clearFocus()
+    }
     // 单次按：快进/快退 10 秒；长按：每约 160ms 再跳 10 秒（连续快进/快退）
     fun holdSeek(deltaMs: Long, repeatCount: Int): Boolean {
         if (repeatCount == 0) {
@@ -2189,6 +2223,31 @@ private fun SleekVideoPlayer(
         if (isTv && isFullscreen && tvFocusTick > 0) {
             delay(200)
             runCatching { tvQualityFocus.requestFocus() }
+        }
+    }
+
+    // 选完倍速/清晰度（或关闭选择弹窗）后立即释放焦点，避免影响遥控器快进快退
+    var tvPickerWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(isTv, qualityMenuOpen, speedMenuOpen) {
+        val open = qualityMenuOpen || speedMenuOpen
+        if (open) {
+            tvPickerWasOpen = true
+        } else if (isTv && tvPickerWasOpen) {
+            tvPickerWasOpen = false
+            delay(50)
+            clearTvControlFocus()
+        }
+    }
+
+    // 选集/换源/投屏等面板关闭后同样释放控制栏焦点
+    LaunchedEffect(isTv, keysEnabled) {
+        if (isTv) {
+            if (!keysEnabled) {
+                clearTvControlFocus()
+            } else {
+                delay(70)
+                clearTvControlFocus()
+            }
         }
     }
 
@@ -2387,6 +2446,29 @@ private fun SleekVideoPlayer(
                                 fontSize = 11.5.sp,
                                 color = Color.White.copy(alpha = 0.65f)
                             )
+                            // TV：播放页内打开「选集 / 播放源」面板，选集时可切换片源
+                            if (isTv && onOpenEpisodes != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(start = 10.dp)
+                                        .tvFocusHighlight(RoundedCornerShape(6.dp), focusedScale = 1.12f, focusBorderWidth = 2.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
+                                        .clickable {
+                                            clearTvControlFocus()
+                                            onOpenEpisodes?.invoke()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "选集",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
                             // 播放时间后面：快速上一集 / 下一集
                             if (onPrevEpisode != null) {
                                 Box(
@@ -2398,7 +2480,10 @@ private fun SleekVideoPlayer(
                                             else Modifier
                                         )
                                         .clip(CircleShape)
-                                        .clickable(enabled = canPrevEpisode, onClick = onPrevEpisode),
+                                        .clickable(enabled = canPrevEpisode) {
+                                            clearTvControlFocus()
+                                            onPrevEpisode?.invoke()
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -2419,7 +2504,10 @@ private fun SleekVideoPlayer(
                                             else Modifier
                                         )
                                         .clip(CircleShape)
-                                        .clickable(enabled = canNextEpisode, onClick = onNextEpisode),
+                                        .clickable(enabled = canNextEpisode) {
+                                            clearTvControlFocus()
+                                            onNextEpisode?.invoke()
+                                        },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -2464,6 +2552,7 @@ private fun SleekVideoPlayer(
                                             selectedIndex = if (selectedQualityHeight == 0) 0 else (qualityHeights.indexOf(selectedQualityHeight) + 1).coerceAtLeast(0),
                                             onSelect = { idx ->
                                                 qualityMenuOpen = false
+                                                clearTvControlFocus()
                                                 val h = if (idx <= 0) 0 else qualityHeights.getOrNull(idx - 1) ?: 0
                                                 onSelectQuality(h)
                                             },
@@ -2536,6 +2625,7 @@ private fun SleekVideoPlayer(
                                             selectedIndex = curSpeedIdx,
                                             onSelect = { idx ->
                                                 speedMenuOpen = false
+                                                clearTvControlFocus()
                                                 speedOptions.getOrNull(idx)?.let(onSelectSpeed)
                                             },
                                             onDismiss = { speedMenuOpen = false }

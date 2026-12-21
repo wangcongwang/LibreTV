@@ -214,10 +214,11 @@ class MainActivity : ComponentActivity() {
             when (effectiveGateMode) {
                 EntryGateMode.LOCK -> {
                     AppLockScreen(onSuccess = { code ->
-                        if (EntryGateStore.isMainPassword(uiContext, code)) {
+                        if (code == EntryGateStore.PASSWORD_MAIN) {
+                            // 输入一次 258000 后持久解锁，后续启动直接进入正式视频页
                             EntryGateStore.setUnlocked(uiContext, true)
                             gateMode = EntryGateMode.MAIN
-                        } else if (code == EntryGateStore.PASSWORD_ALBUM) {
+                        } else {
                             EntryGateStore.setUnlocked(uiContext, false)
                             gateMode = EntryGateMode.ALBUM
                         }
