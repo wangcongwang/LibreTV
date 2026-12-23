@@ -634,6 +634,22 @@ class AppStore(private val context: Context) {
         return _progressMap.value[pKey] ?: 0L
     }
 
+    /** 切换集数/片源后从头播放时清掉该集残留进度，避免下次仍从旧位置续播。 */
+    fun clearProgress(sourceKey: String, vodId: String, episodeIndex: Int) {
+        val pKey = "${sourceKey}_${vodId}_$episodeIndex"
+        if (_progressMap.value.containsKey(pKey)) {
+            val nextMap = _progressMap.value.toMutableMap()
+            nextMap.remove(pKey)
+            _progressMap.value = nextMap
+            saveJson("episode_progress", nextMap)
+        }
+        val hId = "${sourceKey}_$vodId"
+        val existing = _history.value.find { it.id == hId }
+        if (existing != null && existing.episodeIndex == episodeIndex && existing.playbackPosition > 0L) {
+            upsertHistory(existing.copy(playbackPosition = 0L, timestamp = System.currentTimeMillis()))
+        }
+    }
+
     fun removeHistory(id: String) {
         val next = _history.value.filterNot { it.id == id }
         _history.value = next

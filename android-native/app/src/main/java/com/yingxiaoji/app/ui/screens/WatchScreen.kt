@@ -398,6 +398,11 @@ fun WatchScreen(
         resolving = false
     }
 
+    var isPlayerPlaying by remember { mutableStateOf(false) }
+    var isPlayerBuffering by remember { mutableStateOf(true) }
+    var playerPosMs by remember { mutableLongStateOf(0L) }
+    var playerDurMs by remember { mutableLongStateOf(0L) }
+
     // ExoPlayer instance
     val player = remember {
         // 直连片源时统一浏览器 UA，减少采集站 / CDN 的 403。
@@ -424,6 +429,21 @@ fun WatchScreen(
         runCatching { player.setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK) }
         onDispose { }
     }
+
+    val episodePlayKey = "$currentSourceKey|$currentVodId|$currentIndex"
+    // 切集/换源瞬间立即停掉并清空上一集：进度条立刻归零，
+    // 同时避免新集地址解析期间旧集继续播放，把旧集进度写进新一集。
+    LaunchedEffect(episodePlayKey, rawUrl, localVideoUri) {
+        runCatching {
+            player.stop()
+            player.clearMediaItems()
+        }
+        playerPosMs = 0L
+        playerDurMs = 0L
+        isPlayerPlaying = false
+        isPlayerBuffering = true
+    }
+    var lastStartedPlayKey by remember { mutableStateOf<String?>(null) }
 
     // Volume boost via LoudnessEnhancer
     DisposableEffect(settings.volumeBoost) {
@@ -459,8 +479,10 @@ fun WatchScreen(
     }
 
     // Load media & restore position
-    LaunchedEffect(playableUrl) {
+    LaunchedEffect(episodePlayKey, playableUrl) {
         if (playableUrl.isNotBlank()) {
+            val switched = lastStartedPlayKey != null && lastStartedPlayKey != episodePlayKey
+            lastStartedPlayKey = episodePlayKey
             selectedQualityHeight = 0
             // 换集/换源时清掉上一集固定清晰度的轨道覆盖，让新片源重新自适应
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -468,9 +490,15 @@ fun WatchScreen(
                 .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
                 .build()
             player.setMediaItem(MediaItem.fromUri(playableUrl))
-            val savedSec = store.getProgress(currentSourceKey, currentVodId, currentIndex)
-            if (savedSec > 3L) {
-                player.seekTo(savedSec * 1000L)
+            if (switched) {
+                // 主动切换集数/片源后一律从头播放，并清掉该集可能残留的旧进度
+                store.clearProgress(currentSourceKey, currentVodId, currentIndex)
+                player.seekTo(0L)
+            } else {
+                val savedSec = store.getProgress(currentSourceKey, currentVodId, currentIndex)
+                if (savedSec > 3L) {
+                    player.seekTo(savedSec * 1000L)
+                }
             }
             player.prepare()
             // 这一集正在电视上投屏：手机端只做遥控器，不再本地播放出声
@@ -626,9 +654,6 @@ fun WatchScreen(
         setPlayerOrientation(next)
     }
 
-    var isPlayerPlaying by remember { mutableStateOf(false) }
-    var isPlayerBuffering by remember { mutableStateOf(true) }
-
     // 播放时保持屏幕常亮（FLAG_KEEP_SCREEN_ON 同时阻止系统屏保/休眠）；暂停/退出页面恢复系统策略
     DisposableEffect(isPlayerPlaying, activity) {
         val win = activity?.window
@@ -671,8 +696,6 @@ fun WatchScreen(
         watchLifecycleOwner.lifecycle.addObserver(observer)
         onDispose { watchLifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    var playerPosMs by remember { mutableLongStateOf(0L) }
-    var playerDurMs by remember { mutableLongStateOf(0L) }
     val effectiveDurMs = if (localVideoUri != null && (localEntry?.totalDuration ?: 0L) > 0L) {
         maxOf(playerDurMs, (localEntry?.totalDuration ?: 0L) * 1000L)
     } else {
