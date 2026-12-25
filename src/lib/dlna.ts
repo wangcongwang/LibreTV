@@ -208,7 +208,7 @@ async function soapTo(
   target: { controlUrl: string; serviceType: string },
   action: string,
   actionBody: string
-): Promise<void> {
+): Promise<string> {
   const device = { controlUrl: target.controlUrl, serviceType: target.serviceType };
   const envelope = `<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
@@ -241,9 +241,10 @@ async function soapTo(
       `设备拒绝 ${action} (HTTP ${res.status}${code ? `, code=${code}` : ''}${detail ? `, ${detail}` : ''}${snippet ? `, ${snippet}` : ''})`
     );
   }
+  return text;
 }
 
-async function soap(device: CastDevice, action: string, actionBody: string): Promise<void> {
+async function soap(device: CastDevice, action: string, actionBody: string): Promise<string> {
   return soapTo(device, action, actionBody);
 }
 
@@ -390,4 +391,132 @@ export async function castSetVolume(device: CastDevice, volume: number): Promise
     'SetVolume',
     `<u:SetVolume xmlns:u="${renderingType}"><InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>${value}</DesiredVolume></u:SetVolume>`
   );
+}
+
+// ———————————————————— 服务端投屏保活看门 ————————————————————
+// 网页投屏后手机浏览器退到后台，JS 定时器会被系统限流甚至挂起；
+// 把保活放到服务端执行，电视意外停播（HLS 过期 / 代理断流）时由服务端续播。
+
+interface CastMonitorEntry {
+  device: CastDevice;
+  url: string;
+  fallbackUrl?: string;
+  title: string;
+  position: number;
+  duration: number;
+  positionAtMs: number;
+  userPaused: boolean;
+  stoppedTicks: number;
+  recovering: boolean;
+  timer: ReturnType<typeof setInterval>;
+}
+
+const monitorGlobal = globalThis as unknown as { __libreTvCastMonitors?: Map<string, CastMonitorEntry> };
+const monitors = (monitorGlobal.__libreTvCastMonitors ??= new Map<string, CastMonitorEntry>());
+
+function hmsToSec(value: string): number {
+  const parts = value.trim().split(':').map((n) => Number.parseInt(n, 10));
+  if (parts.length < 3 || parts.some((n) => !Number.isFinite(n))) return -1;
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
+}
+
+export function stopCastMonitor(deviceId: string): void {
+  const entry = monitors.get(deviceId);
+  if (entry) {
+    clearInterval(entry.timer);
+    monitors.delete(deviceId);
+  }
+}
+
+export function updateCastMonitor(
+  deviceId: string,
+  patch: { paused?: boolean; position?: number; url?: string }
+): void {
+  const entry = monitors.get(deviceId);
+  if (!entry) return;
+  if (patch.paused !== undefined) {
+    entry.userPaused = patch.paused;
+    entry.stoppedTicks = 0;
+  }
+  if (patch.position !== undefined) {
+    entry.position = patch.position;
+    entry.positionAtMs = Date.now();
+  }
+  if (patch.url) entry.url = patch.url;
+}
+
+export function startCastMonitor(
+  device: CastDevice,
+  opts: { url: string; fallbackUrl?: string; title?: string; position?: number }
+): void {
+  stopCastMonitor(device.id);
+  const entry: CastMonitorEntry = {
+    device,
+    url: opts.url,
+    fallbackUrl: opts.fallbackUrl,
+    title: opts.title || 'LibreTV',
+    position: opts.position || 0,
+    duration: 0,
+    positionAtMs: Date.now(),
+    userPaused: false,
+    stoppedTicks: 0,
+    recovering: false,
+    timer: setInterval(() => {
+      void tickCastMonitor(entry);
+    }, 12_000),
+  };
+  entry.timer.unref?.();
+  monitors.set(device.id, entry);
+}
+
+async function tickCastMonitor(entry: CastMonitorEntry): Promise<void> {
+  if (entry.recovering || entry.userPaused) return;
+  if (!monitors.has(entry.device.id) || monitors.get(entry.device.id) !== entry) return;
+  entry.recovering = true;
+  try {
+    const ns = entry.device.serviceType;
+    const body = `<u:GetTransportInfo xmlns:u="${ns}"><InstanceID>0</InstanceID></u:GetTransportInfo>`;
+    const infoXml = await soap(entry.device, 'GetTransportInfo', body);
+    const state = (xmlText(infoXml, 'CurrentTransportState') || '').toUpperCase();
+    if (state === 'PAUSED_PLAYBACK' || state === 'PAUSED') return;
+
+    try {
+      const posXml = await soap(
+        entry.device,
+        'GetPositionInfo',
+        `<u:GetPositionInfo xmlns:u="${ns}"><InstanceID>0</InstanceID></u:GetPositionInfo>`
+      );
+      const rel = hmsToSec(xmlText(posXml, 'RelTime') || '');
+      const dur = hmsToSec(xmlText(posXml, 'TrackDuration') || '');
+      if (dur > 0) entry.duration = dur;
+      if (rel >= 0) {
+        entry.position = rel;
+        entry.positionAtMs = Date.now();
+      }
+    } catch {
+      // 部分设备不支持 GetPositionInfo，忽略后继续用状态判断
+    }
+
+    if (state === 'STOPPED' || state === 'NO_MEDIA_PRESENT') {
+      // 自然播完不自动重播
+      if (entry.duration > 60 && entry.position >= entry.duration - 15) {
+        stopCastMonitor(entry.device.id);
+        return;
+      }
+      entry.stoppedTicks++;
+      if (entry.stoppedTicks < 2) return;
+      entry.stoppedTicks = 0;
+      // 浏览器只通过 location.origin 传了原始地址；服务端起播时 url 已更新为电视可达地址
+      await castPlay(entry.device, {
+        url: entry.url,
+        title: entry.title,
+        position: Math.max(0, Math.floor(entry.position)),
+      });
+      entry.positionAtMs = Date.now();
+    }
+  } catch {
+    // 电视短暂无响应时下一轮再看；连续失败由下次播放动作恢复
+  } finally {
+    entry.recovering = false;
+  }
 }

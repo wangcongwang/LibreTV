@@ -44,20 +44,23 @@ export function rewriteM3u8(
   content: string,
   baseUrl: string,
   depth = 0,
-  prefix: string = PROXY_BASE
+  prefix: string = PROXY_BASE,
+  mapUri?: (absoluteUrl: string) => string
 ): string {
   if (depth > 5) return content;
+  const toProxy = (uri: string) =>
+    mapUri ? mapUri(makeAbsolute(uri, baseUrl)) : `${prefix}${encodeURIComponent(makeAbsolute(uri, baseUrl))}`;
   const lines = content.split('\n');
   const out = lines.map((line) => {
     if (URI_ATTR_TAGS.some((tag) => line.startsWith(tag))) {
       return line.replace(/(URI=")([^"]+)(")/g, (m, p1: string, uri: string, p2: string) => {
         if (isProxiedUri(uri)) return m;
-        return p1 + prefix + encodeURIComponent(makeAbsolute(uri, baseUrl)) + p2;
+        return p1 + toProxy(uri) + p2;
       });
     }
     if (line.startsWith('#') || line.trim() === '') return line;
     if (isProxiedUri(line)) return line;
-    return prefix + encodeURIComponent(makeAbsolute(line, baseUrl));
+    return toProxy(line);
   });
   return out.join('\n');
 }

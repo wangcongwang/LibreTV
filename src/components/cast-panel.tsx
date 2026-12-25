@@ -373,10 +373,12 @@ export function CastPanel({
         if (!result.ok) throw new Error(result.error || '本地投屏失败');
         castMode = result.mode;
       } else {
+        // 策略与代理签名统一交给服务端处理：HH 由服务端拉列表，relay 由服务端签发电视可免 cookie 拉流的代理地址
         await postJson('/api/cast/control', {
           deviceId: device.id,
           action,
-          url: action === 'play' ? playUrl : undefined,
+          url: action === 'play' ? castUrl : undefined,
+          castStrategy,
           title: action === 'play' ? title : undefined,
           position: action === 'play' && !live ? (getPosition?.() ?? 0) : 0,
         });

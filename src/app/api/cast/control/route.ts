@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest, jsonError } from '@/lib/api-guard';
+import { buildSignedHhCastUrl, buildSignedProxyUrl, publicRequestOrigin } from '@/lib/cast-auth';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -11,6 +12,22 @@ interface CastControlBody {
   title?: string;
   position?: number;
   volume?: number;
+  /** 网页端投屏方式：auto / direct / direct_cloud / relay（服务端按策略决定直连还是本站代理） */
+  castStrategy?: string;
+}
+
+/** 从页面传来的 /api/hh-play 绝对地址提取 id/nid（HH 不能直接让电视跨公网跟随 302） */
+function parseLocalHhPlay(raw: string): { id: string; nid: string } | null {
+  try {
+    const u = new URL(raw);
+    if (!u.pathname.endsWith('/api/hh-play')) return null;
+    const id = (u.searchParams.get('id') || '').trim();
+    const nid = (u.searchParams.get('nid') || '').trim();
+    if (!id || !nid || !/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(nid)) return null;
+    return { id, nid };
+  } catch {
+    return null;
+  }
 }
 
 export async function POST(req: Request) {
@@ -44,19 +61,52 @@ export async function POST(req: Request) {
           return jsonError('当前地址不是直链，无法投屏；请换用可直接访问的片源', 400);
         }
         const position = Number.isFinite(body.position) ? Math.max(0, Number(body.position)) : 0;
-        await dlna.castPlay(device, { url: body.url, title: body.title, position });
+        const origin = publicRequestOrigin(req);
+        const strategy = body.castStrategy || 'auto';
+        const hh = parseLocalHhPlay(body.url);
+
+        let playUrl = body.url;
+        let fallbackUrl: string | undefined;
+        if (hh) {
+          // HH 固定由服务端解析+拉列表，避免电视拿到绑定服务器公网 IP 的 whip 地址后 403
+          playUrl = buildSignedHhCastUrl(origin, hh.id, hh.nid);
+        } else if (strategy === 'relay') {
+          playUrl = buildSignedProxyUrl(origin, body.url);
+        } else {
+          fallbackUrl = buildSignedProxyUrl(origin, body.url);
+        }
+
+        try {
+          await dlna.castPlay(device, { url: playUrl, title: body.title, position });
+        } catch (firstErr) {
+          if (!fallbackUrl) throw firstErr;
+          // 电视直接拒绝直连 URI 时回退到本站代理流
+          playUrl = fallbackUrl;
+          fallbackUrl = undefined;
+          await dlna.castPlay(device, { url: playUrl, title: body.title, position });
+        }
+        // 服务端保活：浏览器退到后台定时器挂起后，电视意外停播仍由服务端续播
+        dlna.startCastMonitor(device, {
+          url: playUrl,
+          fallbackUrl,
+          title: body.title,
+          position,
+        });
         break;
       }
       case 'pause':
         await dlna.castPause(device);
+        dlna.updateCastMonitor(device.id, { paused: true });
         break;
       case 'resume':
         await dlna.castResume(device);
+        dlna.updateCastMonitor(device.id, { paused: false });
         break;
       case 'seek': {
         const position = Number(body.position);
         if (!Number.isFinite(position) || position < 0) return jsonError('缺少跳转位置', 400);
         await dlna.castSeek(device, position);
+        dlna.updateCastMonitor(device.id, { position });
         break;
       }
       case 'volume': {
@@ -66,6 +116,7 @@ export async function POST(req: Request) {
         break;
       }
       case 'stop':
+        dlna.stopCastMonitor(device.id);
         await dlna.castStop(device);
         break;
       default:

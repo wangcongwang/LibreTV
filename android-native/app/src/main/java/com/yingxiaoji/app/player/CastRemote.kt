@@ -27,7 +27,7 @@ object CastRemote {
             runCatching {
                 val target = seconds.coerceAtLeast(0L)
                 DlnaCastManager.seekTo(CastSession.deviceOf(cast), target).getOrThrow()
-                CastSession.updatePlayback(positionSec = target)
+                CastSession.updatePlayback(positionSec = target, seekRevision = CastSession.playback.value.seekRevision + 1)
                 Unit
             }
         }

@@ -24,8 +24,10 @@ data class ActiveCast(
     val deviceName: String,
     val serviceType: String,
     val title: String,
-    /** 原始片源地址 */
+    /** 当前解析后的片源地址（HH 等带签名时效） */
     val mediaUrl: String,
+    /** 未解析的原始地址（如 hh://id/nid）：用于过期后重新换取新地址 */
+    val rawUrl: String = "",
     /** 实际交给电视播放的地址（直连、云端代理或手机中转） */
     val playbackUrl: String,
     val relay: Boolean,
@@ -58,7 +60,9 @@ data class CastPlaybackState(
     val durationSec: Long = 0L,
     val isPlaying: Boolean = true,
     /** -1 表示未知/该电视不支持音量查询 */
-    val volume: Int = -1
+    val volume: Int = -1,
+    /** 遥控端每次主动拖动进度递增：前台服务据此重置卡死锚点，避免把 Seek 后缓冲误判成卡死 */
+    val seekRevision: Long = 0L
 )
 
 object CastSession {
@@ -77,14 +81,16 @@ object CastSession {
         positionSec: Long? = null,
         durationSec: Long? = null,
         isPlaying: Boolean? = null,
-        volume: Int? = null
+        volume: Int? = null,
+        seekRevision: Long? = null
     ) {
         val current = _playback.value
         _playback.value = current.copy(
             positionSec = positionSec ?: current.positionSec,
             durationSec = durationSec ?: current.durationSec,
             isPlaying = isPlaying ?: current.isPlaying,
-            volume = volume ?: current.volume
+            volume = volume ?: current.volume,
+            seekRevision = seekRevision ?: current.seekRevision
         )
     }
 

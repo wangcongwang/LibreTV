@@ -74,6 +74,9 @@ class CastService : Service() {
 
     private var lastPersistAtMs: Long = 0L
 
+    /** 上次见到的遥控端 Seek 修订号 */
+    private var lastSeekRevision: Long = 0L
+
     /** 进度停滞检测锚点 */
     private var stallAnchorPos: Long = 0L
     private var stallAnchorAtMs: Long = 0L
@@ -175,6 +178,18 @@ class CastService : Service() {
                     }
                 }
 
+                override fun onSeekTo(pos: Long) {
+                    val active = CastSession.active.value ?: return
+                    scope.launch {
+                        val target = (pos / 1000L).coerceAtLeast(0L)
+                        runCatching { DlnaCastManager.seekTo(CastSession.deviceOf(active), target) }
+                        CastSession.updatePlayback(
+                            positionSec = target,
+                            seekRevision = CastSession.playback.value.seekRevision + 1
+                        )
+                    }
+                }
+
                 override fun onStop() {
                     stopCasting()
                 }
@@ -195,6 +210,7 @@ class CastService : Service() {
         val actions = PlaybackStateCompat.ACTION_PLAY or
             PlaybackStateCompat.ACTION_PAUSE or
             PlaybackStateCompat.ACTION_PLAY_PAUSE or
+            PlaybackStateCompat.ACTION_SEEK_TO or
             PlaybackStateCompat.ACTION_STOP
         session.setPlaybackState(
             PlaybackStateCompat.Builder()
@@ -267,9 +283,9 @@ class CastService : Service() {
      * 所以这里必须记录日志，并在带 type 失败时退化为不带 type 再试一次。
      */
     private fun startInForeground(active: ActiveCast): Boolean {
+        // 只用 mediaPlayback：Android 14/15 对 dataSync 有 6 小时硬超时，超时后系统直接杀服务导致后台投屏中断
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
         } else {
             0
         }
@@ -447,6 +463,7 @@ class CastService : Service() {
             var lastState = ""
             var stateSinceMs = System.currentTimeMillis()
             var heartbeatTick = 0
+            lastSeekRevision = CastSession.playback.value.seekRevision
             // 画面停滞时先按原方式重连；连续两轮仍停滞才升级到手机中转
             var stallDirectRetries = 0
 
@@ -455,11 +472,24 @@ class CastService : Service() {
                 val active = CastSession.active.value ?: break
                 val device = CastSession.deviceOf(active)
                 val now = System.currentTimeMillis()
+                val pb = CastSession.playback.value
+                val userPaused = !pb.isPlaying
 
-                // 周期心跳：重取锁 + 刷新媒体会话 PLAYING 状态，避免系统把媒体会话判为闲置后冻结进程
+                // 用户遥控拖动进度：立即同步锚点并进入缓冲宽限期，避免把 Seek 后加载误判成画面僵死
+                if (pb.seekRevision != lastSeekRevision) {
+                    lastSeekRevision = pb.seekRevision
+                    lastKnownPositionSec = pb.positionSec
+                    stallAnchorPos = pb.positionSec
+                    stallAnchorAtMs = now
+                    graceUntilMs = now + 25_000L
+                    stallDirectRetries = 0
+                    persistThrottled(active)
+                }
+
+                // 周期心跳：重取锁 + 刷新媒体会话真实状态（暂停时不能刷成 PLAYING）
                 if (++heartbeatTick % HEARTBEAT_TICKS == 0) {
                     acquireLocks()
-                    updateMediaSession(active, isPlaying = true, posSec = lastKnownPositionSec, durSec = lastDurationSec)
+                    updateMediaSession(active, isPlaying = !userPaused, posSec = lastKnownPositionSec, durSec = lastDurationSec)
                 }
 
                 if (needsResume) {
@@ -487,7 +517,7 @@ class CastService : Service() {
                 if (state == null) {
                     // 电视暂时没有响应：可能是刚切源，也可能是网络/中转已经不通
                     consecutiveUnknown++
-                    if (consecutiveUnknown >= UNKNOWN_TICKS_BEFORE_RECOVER &&
+                    if (!userPaused && consecutiveUnknown >= UNKNOWN_TICKS_BEFORE_RECOVER &&
                         active.relay &&
                         CastRelayServer.idleMillis() > RELAY_IDLE_MS &&
                         now > graceUntilMs
@@ -511,23 +541,23 @@ class CastService : Service() {
                         unexpectedStopCount = 0
                         val info = runCatching { DlnaCastManager.positionInfo(device) }.getOrNull()
                         val pos = info?.positionSec ?: 0L
-                        if (info != null && pos > 1L) {
+                        if (info != null && pos >= 0L && !(pos == 0L && lastKnownPositionSec < 3L)) {
                             if (info.durationSec > 0L) lastDurationSec = info.durationSec
-                            if (pos > stallAnchorPos + 1L) {
+                            val jumpedBackward = pos < lastKnownPositionSec - 8L
+                            if (pos > stallAnchorPos || jumpedBackward) {
                                 stallAnchorPos = pos
                                 stallAnchorAtMs = now
                                 lastKnownPositionSec = pos
                                 stallDirectRetries = 0
-                            } else if (now - stallAnchorAtMs > STALL_MS && now > graceUntilMs) {
+                            } else if (!userPaused && now - stallAnchorAtMs > STALL_MS && now > graceUntilMs) {
                                 // 状态说在播，进度却一直不动 —— 电视画面就是卡在这里
                                 val stuckSec = (now - stallAnchorAtMs) / 1000
-                                // 第一次先原地重连，避免广告/缓冲被误判后直接切手机中转；
-                                // 第二轮仍卡住再强制中转兜底。
                                 val forceRelay = when (active.mode) {
                                     CastMode.DIRECT -> false
                                     CastMode.DIRECT_CLOUD -> false
                                     CastMode.RELAY -> true
-                                    CastMode.AUTO -> active.relay || stallDirectRetries >= 1
+                                    CastMode.AUTO -> active.relay || stallDirectRetries >= 1 ||
+                                        CastUrlResolver.hasIpBinding(active.mediaUrl)
                                 }
                                 log("画面停滞 ${stuckSec}s（位置 ${lastKnownPositionSec}s），自动续播 forceRelay=$forceRelay")
                                 if (tryRecover(
@@ -542,7 +572,7 @@ class CastService : Service() {
                                     continue
                                 }
                             }
-                        } else if (active.relay &&
+                        } else if (!userPaused && active.relay &&
                             CastRelayServer.idleMillis() > RELAY_IDLE_MS &&
                             now > graceUntilMs
                         ) {
@@ -554,11 +584,11 @@ class CastService : Service() {
                             // 拿不到可靠进度时只续命锚点，不判卡死，避免把正常缓冲误当成僵死反复重播
                             stallAnchorAtMs = now
                         }
-                        updateMediaSession(active, isPlaying = true, posSec = lastKnownPositionSec, durSec = lastDurationSec)
+                        updateMediaSession(active, isPlaying = !userPaused, posSec = lastKnownPositionSec, durSec = lastDurationSec)
                         CastSession.updatePlayback(
                             positionSec = lastKnownPositionSec,
                             durationSec = lastDurationSec.takeIf { it > 0L },
-                            isPlaying = true
+                            isPlaying = !userPaused
                         )
                         persistThrottled(active)
                     }
@@ -574,12 +604,13 @@ class CastService : Service() {
 
                     "TRANSITIONING" -> {
                         unexpectedStopCount = 0
-                        if (now - stateSinceMs > TRANSITION_TIMEOUT_MS && now > graceUntilMs) {
+                        if (!userPaused && now - stateSinceMs > TRANSITION_TIMEOUT_MS && now > graceUntilMs) {
                             log("电视长时间处于切换状态，重新下发地址")
                             if (tryRecover(
                                     active,
                                     device,
-                                    forceRelay = active.mode != CastMode.DIRECT && active.mode != CastMode.DIRECT_CLOUD,
+                                    forceRelay = active.mode == CastMode.RELAY ||
+                                        (active.mode == CastMode.AUTO && active.relay),
                                     reason = "切换无响应",
                                     now = now
                                 )
@@ -588,19 +619,24 @@ class CastService : Service() {
                     }
 
                     "STOPPED", "NO_MEDIA_PRESENT" -> {
+                        if (userPaused) {
+                            unexpectedStopCount = 0
+                            continue
+                        }
                         val naturalEnd = lastDurationSec > 30L && lastKnownPositionSec >= lastDurationSec - 15L
                         if (naturalEnd) {
                             stopCasting()
                             break
                         }
-                        if (lastKnownPositionSec > 0L) {
+                        if (now > graceUntilMs) {
                             unexpectedStopCount++
                             if (unexpectedStopCount >= 2) {
                                 unexpectedStopCount = 0
                                 tryRecover(
                                     active = active,
                                     device = device,
-                                    forceRelay = active.mode != CastMode.DIRECT && active.mode != CastMode.DIRECT_CLOUD,
+                                    forceRelay = active.mode == CastMode.RELAY ||
+                                        (active.mode == CastMode.AUTO && (active.relay || CastUrlResolver.hasIpBinding(active.mediaUrl))),
                                     reason = if (active.relay) "断流自动续播" else "直连断流续播",
                                     now = now
                                 )
@@ -650,51 +686,55 @@ class CastService : Service() {
         if (!restoring.compareAndSet(false, true)) return false
         try {
             val pos = runCatching { DlnaCastManager.positionSec(device) }.getOrNull()
-                ?.takeIf { it > 0L } ?: lastKnownPositionSec
+                ?.takeIf { it >= 0L } ?: lastKnownPositionSec
 
-            // 先按原来的方式重下一次地址（卡住多数是连接死了，不是方式不对），
-            // 失败了再换另一种方式兜底，避免不必要的手机流量。
-            val firstRelay = when (active.mode) {
+            // HH 等签名地址有时效：后台重连前先用原始 hh:// 重新换取新签名直链，避免反复重发过期 URL
+            val freshMediaUrl = CastUrlResolver.resolveFresh(this, active)
+            val current = active.copy(mediaUrl = freshMediaUrl)
+            val ipBound = CastUrlResolver.hasIpBinding(freshMediaUrl) || current.rawUrl.startsWith("hh://")
+            log("续播刷新地址：$reason → ${CastUrlResolver.shortLabel(freshMediaUrl)}")
+
+            val firstRelay = when (current.mode) {
                 CastMode.DIRECT -> false
                 CastMode.DIRECT_CLOUD -> false
                 CastMode.RELAY -> true
-                CastMode.AUTO -> forceRelay || active.relay
+                CastMode.AUTO -> forceRelay || current.relay || ipBound
             }
             val firstUrl = when {
-                firstRelay -> CastRelayServer.restart(active.mediaUrl) ?: active.mediaUrl
-                // 云端代理会话优先原样重下代理地址，避免续播时又退回原始直链
-                active.viaCloudProxy && active.playbackUrl.isNotBlank() -> active.playbackUrl
-                else -> active.mediaUrl
+                firstRelay -> CastRelayServer.restart(freshMediaUrl, this) ?: freshMediaUrl
+                // 云端代理会话优先原样重下代理地址，避免续播时又退回原始直链（仅限非 IP 绑定源）
+                current.viaCloudProxy && !ipBound && current.playbackUrl.isNotBlank() -> current.playbackUrl
+                else -> freshMediaUrl
             }
-            if (applyCast(active, device, firstUrl, firstUrl != active.mediaUrl, pos, reason)) return true
+            if (applyCast(current, device, firstUrl, firstRelay, pos, reason)) return true
 
             // 强制直连不允许在续播时偷偷改用手机中转
-            if (active.mode == CastMode.DIRECT) {
+            if (current.mode == CastMode.DIRECT) {
                 log("强制直连续播失败，不切换手机中转")
                 return false
             }
 
             // 直连+云端：只在这两种方式之间互换，绝不退回手机中转
-            if (active.mode == CastMode.DIRECT_CLOUD) {
+            if (current.mode == CastMode.DIRECT_CLOUD) {
                 val retryUrl = when {
-                    active.viaCloudProxy && firstUrl != active.playbackUrl -> active.playbackUrl
-                    !active.viaCloudProxy && firstUrl != active.mediaUrl -> active.mediaUrl
+                    current.viaCloudProxy && firstUrl != current.playbackUrl -> current.playbackUrl
+                    !current.viaCloudProxy && firstUrl != freshMediaUrl -> freshMediaUrl
                     else -> null
                 }
                 if (retryUrl != null &&
-                    applyCast(active, device, retryUrl, false, pos, "$reason·切换直连/云端")
+                    applyCast(current, device, retryUrl, false, pos, "$reason·切换直连/云端")
                 ) return true
                 log("直连+云端续播失败，不切换手机中转")
                 return false
             }
 
+            val secondRelay = !firstRelay
             val secondUrl = if (firstRelay) {
-                active.mediaUrl
+                freshMediaUrl
             } else {
-                CastRelayServer.start(active.mediaUrl) ?: return false
+                CastRelayServer.start(freshMediaUrl, 0, this) ?: return false
             }
-            val secondRelay = secondUrl != active.mediaUrl
-            if (applyCast(active, device, secondUrl, secondRelay, pos, "$reason·切换方式")) return true
+            if (applyCast(current, device, secondUrl, secondRelay, pos, "$reason·切换方式")) return true
 
             log("续播失败：$reason")
             return false
@@ -719,16 +759,19 @@ class CastService : Service() {
             log("下发地址失败：$reason → ${result.exceptionOrNull()?.message}")
             return false
         }
+        val useCloud = !relay && url.contains("/api/proxy")
         val updated = active.copy(
             playbackUrl = url,
             relay = relay,
-            // 只有仍然使用原来的云端代理地址时才保持标记，切回直链要清掉
-            viaCloudProxy = active.viaCloudProxy && url == active.playbackUrl,
+            viaCloudProxy = useCloud,
             fallbackReason = if (relay) reason else active.fallbackReason
         )
         CastSession.set(updated)
+        CastSession.updatePlayback(positionSec = pos, isPlaying = true)
         lastKnownPositionSec = pos
         stallAnchorPos = pos
+        stallAnchorAtMs = System.currentTimeMillis()
+        graceUntilMs = System.currentTimeMillis() + START_GRACE_MS
         updateMediaSession(updated, isPlaying = true, posSec = pos, durSec = lastDurationSec)
         startInForeground(updated)
         CastSessionStore.save(this, updated, pos)
@@ -773,14 +816,17 @@ class CastService : Service() {
             try {
                 val active = CastSession.active.value ?: return@launch
                 if (!active.relay) return@launch
-                val newUrl = CastRelayServer.restart(active.mediaUrl) ?: return@launch
-                val device = CastSession.deviceOf(active)
+                val fresh = CastUrlResolver.resolveFresh(this@CastService, active)
+                val current = active.copy(mediaUrl = fresh)
+                val newUrl = CastRelayServer.restart(fresh, this@CastService) ?: return@launch
+                val device = CastSession.deviceOf(current)
                 val pos = runCatching { DlnaCastManager.positionSec(device) }.getOrNull()
-                    ?.takeIf { it > 0L } ?: lastKnownPositionSec
-                val result = DlnaCastManager.castMedia(device, newUrl, active.title, pos)
+                    ?.takeIf { it >= 0L } ?: lastKnownPositionSec
+                val result = DlnaCastManager.castMedia(device, newUrl, current.title, pos)
                 if (result.isSuccess) {
-                    val updated = active.copy(playbackUrl = newUrl)
+                    val updated = current.copy(playbackUrl = newUrl)
                     CastSession.set(updated)
+                    CastSession.updatePlayback(positionSec = pos, isPlaying = true)
                     lastKnownPositionSec = pos
                     stallAnchorPos = pos
                     stallAnchorAtMs = System.currentTimeMillis()
@@ -906,7 +952,7 @@ class CastService : Service() {
         private const val MAX_RECOVER_IN_WINDOW = 6
         private const val RECOVER_BACKOFF_MS = 2 * 60 * 1000L
 
-        fun start(context: Context, active: ActiveCast) {
+            fun start(context: Context, active: ActiveCast) {
             // 会话落盘由 CastController 负责（带起播进度），这里只负责把服务拉起来
             val intent = Intent(context, CastService::class.java)
             val started = runCatching { ContextCompat.startForegroundService(context, intent) }

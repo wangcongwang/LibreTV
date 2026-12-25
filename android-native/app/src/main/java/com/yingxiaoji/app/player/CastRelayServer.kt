@@ -10,6 +10,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
@@ -190,14 +191,16 @@ class CastRelayServer private constructor(private val sourceUrl: String) {
         repeat(3) { attempt ->
             try {
                 val url = URL(target)
-                val portSuffix = if (url.port != -1 && url.port != 80 && url.port != 443) ":${url.port}" else ""
-                val origin = "${url.protocol}://${url.host}$portSuffix"
                 val builder = Request.Builder()
                     .url(target)
                     .header("User-Agent", USER_AGENT)
                     .header("Accept", "*/*")
-                    .header("Referer", "$origin/")
-                    .header("Origin", origin)
+                    .header("Accept-Encoding", "identity")
+                // 默认不附带 Referer / Origin：HH 等 CDN 对非官方 Referer（尤其是把 CDN 域名当 Referer）直接回 403。
+                // 防盗链明确要求 Referer 的站点再单独按域名白名单放行。
+                if (isBilibiliCdn(url.host)) {
+                    builder.header("Referer", "https://www.bilibili.com/")
+                }
                 if (!range.isNullOrBlank()) {
                     builder.header("Range", range)
                 }
@@ -353,13 +356,13 @@ class CastRelayServer private constructor(private val sourceUrl: String) {
         private var activeSource: String? = null
 
         /** 启动（或复用）中转，返回电视可访问的绝对地址；拿不到 Wi-Fi IP 时返回 null */
-        fun start(sourceUrl: String, preferredPort: Int = 0): String? {
+        fun start(sourceUrl: String, preferredPort: Int = 0, context: android.content.Context? = null): String? {
             val existing = active
             if (existing != null && activeSource == sourceUrl && existing.isAlive()) {
                 return existing.entryUrl()
             }
             existing?.stop()
-            val ip = localIpv4() ?: return null
+            val ip = localIpv4(context) ?: return null
             val server = CastRelayServer(sourceUrl)
             return runCatching {
                 val url = server.start(ip, preferredPort)
@@ -388,10 +391,10 @@ class CastRelayServer private constructor(private val sourceUrl: String) {
         }
 
         /** 网络切换或断流后强制重建中转，优先复用原端口。 */
-        fun restart(sourceUrl: String): String? {
+        fun restart(sourceUrl: String, context: android.content.Context? = null): String? {
             val oldPort = active?.port ?: 0
             stop()
-            return start(sourceUrl, oldPort)
+            return start(sourceUrl, oldPort, context)
         }
 
         fun looksLikeHls(url: String): Boolean {
@@ -399,10 +402,54 @@ class CastRelayServer private constructor(private val sourceUrl: String) {
             return lower.contains(".m3u8") || lower.contains("m3u8")
         }
 
-        private fun localIpv4(): String? {
+        private fun isBilibiliCdn(host: String): Boolean {
+            val h = host.lowercase()
+            return h.endsWith("bilivideo.com") || h.endsWith("bilivideo.cn") || h.endsWith("hdslb.com")
+        }
+
+        /**
+         * 取电视真正能访问到的手机局域网 IP：
+         * 优先当前 Wi-Fi 网络的链路地址，避免 VPN / 虚拟网卡 / 蜂窝接口排在前面导致下发错误 IP。
+         */
+        private fun localIpv4(context: android.content.Context?): String? {
+            if (context != null) {
+                runCatching {
+                    val cm = context.applicationContext.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+                        as? android.net.ConnectivityManager
+                    if (cm != null) {
+                        val activeNet = cm.activeNetwork
+                        val caps = cm.getNetworkCapabilities(activeNet)
+                        val lp = cm.getLinkProperties(activeNet)
+                        val wifiLike = caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true ||
+                            caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET) == true
+                        if (wifiLike && lp != null) {
+                            val addr = lp.linkAddresses
+                                .map { it.address }
+                                .filterIsInstance<Inet4Address>()
+                                .firstOrNull { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                            if (addr != null) return addr.hostAddress
+                        }
+                    }
+                }
+                @Suppress("DEPRECATION")
+                runCatching {
+                    val wm = context.applicationContext.getSystemService(android.content.Context.WIFI_SERVICE)
+                        as? android.net.wifi.WifiManager
+                    val intIp = wm?.connectionInfo?.ipAddress ?: 0
+                    if (intIp != 0) {
+                        val bytes = byteArrayOf(
+                            (intIp and 0xff).toByte(),
+                            ((intIp shr 8) and 0xff).toByte(),
+                            ((intIp shr 16) and 0xff).toByte(),
+                            ((intIp shr 24) and 0xff).toByte()
+                        )
+                        return InetAddress.getByAddress(bytes).hostAddress
+                    }
+                }
+            }
             return runCatching {
                 val interfaces = NetworkInterface.getNetworkInterfaces().toList()
-                    .filter { it.isUp && !it.isLoopback }
+                    .filter { it.isUp && !it.isLoopback && !it.name.startsWith("tun") && !it.name.startsWith("ppp") }
                     .sortedBy { if (it.name.startsWith("wlan")) 0 else 1 }
                 interfaces.asSequence()
                     .flatMap { it.inetAddresses.toList().asSequence() }

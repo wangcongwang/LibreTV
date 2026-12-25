@@ -2,18 +2,20 @@ package com.yingxiaoji.app.player
 
 import android.content.Context
 import com.yingxiaoji.app.data.store.AppConstants
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 /**
  * 投屏编排：
- * 1. 优先直连，电视能直接拉流时省流量、画质更稳；
- * 2. 直连被拒时，按模式选择云端代理或手机中转；
+ * 1. 优先直连，电视能直接拉流时省流量、画质更稳；下发后短暂确认电视没有立即拒绝/停播；
+ * 2. HH 等带 `whip=<公网 IP>` 绑定的地址不走云端代理（服务器 IP ≠ 手机公网 IP，必 403），
+ *    直连不可用时回退手机本地中转（中转已移除会触发 403 的 CDN Referer）；
  * 3. 成功后拉起前台 CastService，让投屏在后台保持可控。
  */
 object CastController {
@@ -27,6 +29,7 @@ object CastController {
         mode: CastMode = CastMode.AUTO,
         startPositionSec: Long = 0L,
         proxyBase: String? = null,
+        rawUrl: String = "",
         // 播放页上下文：存下来后，首页投屏悬浮按钮可以准确回到这条视频
         sourceKey: String = "",
         sourceUrl: String? = null,
@@ -43,82 +46,97 @@ object CastController {
             var viaCloudProxy = false
             var fallbackReason: String? = null
             runCatching {
+                require(CastUrlResolver.isHttpUrl(mediaUrl)) {
+                    "当前地址未解析成有效直链，无法投屏"
+                }
+                val effectiveRaw = rawUrl.ifBlank {
+                    episodes.getOrNull(episodeIndex).orEmpty().ifBlank { mediaUrl }
+                }
+                // HH 占位地址本身可识别为 IP 绑定（即便当前直链参数形态变了）
+                val ipBound = effectiveRaw.startsWith("hh://") || CastUrlResolver.hasIpBinding(mediaUrl)
                 val directProbe = if (mode == CastMode.RELAY) false else CastProbe.canDirectPlay(mediaUrl)
                 var playbackUrl = mediaUrl
-                var result: Result<Unit>
+                var result: Result<Unit> = Result.failure(IllegalStateException("尚未尝试投屏"))
+                var lastError: String? = null
+
+                suspend fun tryDeliver(
+                    targetUrl: String,
+                    label: String,
+                    checkState: Boolean = true
+                ): Boolean {
+                    val r = DlnaCastManager.castMedia(device, targetUrl, title, startPositionSec)
+                    if (r.isFailure) {
+                        lastError = r.exceptionOrNull()?.message ?: "${label}失败"
+                        android.util.Log.w("YxjCast", "$label SetAVTransportURI 失败: $lastError")
+                        return false
+                    }
+                    if (checkState && !verifyTvAcceptedStream(device)) {
+                        lastError = "${label}后电视未进入播放"
+                        android.util.Log.w("YxjCast", "$label 下发成功但电视未进入播放状态")
+                        return false
+                    }
+                    playbackUrl = targetUrl
+                    result = r
+                    return true
+                }
 
                 if (mode == CastMode.RELAY) {
-                    // 强制手机中转：中转起不来就直接报错，不再偷偷改直连
-                    val relay = CastRelayServer.start(mediaUrl)
+                    val relay = CastRelayServer.start(mediaUrl, 0, context)
                         ?: throw IllegalStateException("手机中转启动失败，请检查局域网或稍后重试")
-                    playbackUrl = relay
                     relayStarted = true
                     fallbackReason = "手动选择手机中转"
-                    result = DlnaCastManager.castMedia(device, relay, title, startPositionSec)
+                    if (!tryDeliver(relay, "手机中转", checkState = false)) {
+                        throw IllegalStateException(lastError ?: "电视拒绝手机中转地址")
+                    }
                 } else {
-                    // 先直连下发；SOAP 成功即算直连已交付，不再因短时间内未上报 PLAYING 就误切中转
-                    result = DlnaCastManager.castMedia(device, mediaUrl, title, startPositionSec)
-                    var directErr = result.exceptionOrNull()?.message
-                    // 部分电视不支持 TLS：先探测同域 http 直链，能用就仍由电视直拉，不进手机中转
-                    if (result.isFailure && mediaUrl.startsWith("https://")) {
+                    // 1) 电视直连原始地址
+                    var delivered = tryDeliver(mediaUrl, "电视直连")
+                    // 部分电视不支持 TLS：尝试同域 http 直链
+                    if (!delivered && mediaUrl.startsWith("https://")) {
                         val httpUrl = "http://" + mediaUrl.removePrefix("https://")
                         if (CastProbe.probeHttpDirect(httpUrl)) {
-                            val httpResult = DlnaCastManager.castMedia(device, httpUrl, title, startPositionSec)
-                            if (httpResult.isSuccess) {
-                                result = httpResult
-                                playbackUrl = httpUrl
-                                directErr = null
-                            } else {
-                                directErr = httpResult.exceptionOrNull()?.message
-                            }
+                            delivered = tryDeliver(httpUrl, "HTTP 直连")
                         }
                     }
-                    if (result.isFailure && (mode == CastMode.AUTO || mode == CastMode.DIRECT_CLOUD)) {
-                        // 自动/直连+云端：电视直拉云端服务器，手机只发控制指令，不进手机中转。
+
+                    // 2) 云端代理（仅非 IP 绑定地址）：电视直接拉服务器中转，手机不参与推流
+                    if (!delivered && (mode == CastMode.AUTO || mode == CastMode.DIRECT_CLOUD) && !ipBound) {
                         val proxyUrl = cloudProxyUrl(mediaUrl, proxyBase)
-                        val cloudResult = DlnaCastManager.castMedia(device, proxyUrl, title, startPositionSec)
-                        if (cloudResult.isSuccess) {
-                            result = cloudResult
-                            playbackUrl = proxyUrl
+                        if (tryDeliver(proxyUrl, "云端代理")) {
                             viaCloudProxy = true
-                            directErr = null
-                        } else {
-                            directErr = cloudResult.exceptionOrNull()?.message
+                            delivered = true
                         }
                     }
-                    if (result.isFailure) {
-                        // 把电视返回的真实错误码/描述带到面板，避免只显示笼统的“电视拒绝直连”
-                        val sig = runCatching {
-                            val u = URL(mediaUrl)
-                            "${u.protocol}://${u.host}${u.path.take(28)}"
-                        }.getOrDefault(mediaUrl.take(28))
-                        fallbackReason = when {
-                            directErr != null -> "直连被拒：$directErr；地址：$sig"
-                            !directProbe -> "直连探测未通过；地址：$sig"
-                            else -> "电视拒绝直连；地址：$sig"
-                        }
-                        android.util.Log.w("YxjCast", "直连失败 fallback=$fallbackReason")
+
+                    // 3) 手机本地中转（IP 绑定源最可靠的兜底：电视只连手机局域网 HTTP，手机按正确公网 IP 拉流）
+                    if (!delivered) {
                         if (mode == CastMode.DIRECT) {
-                            // 强制直连：失败就明确报错，绝不自动切手机中转
                             throw IllegalStateException(
-                                "强制直连失败：${directErr ?: "电视拒绝播放"}；地址：$sig"
+                                "强制直连失败：${lastError ?: "电视拒绝播放"}；地址：${CastUrlResolver.shortLabel(mediaUrl)}"
                             )
                         }
                         if (mode == CastMode.DIRECT_CLOUD) {
-                            // 直连+云端：云端也失败就停在云端，不再退回手机中转
                             throw IllegalStateException(
-                                "直连和云端都不行：${directErr ?: "电视拒绝播放"}；地址：$sig"
+                                if (ipBound) {
+                                    "该源地址绑定了当前设备公网 IP，云端代理无法代拉；请改用「自动」或「手机中转」"
+                                } else {
+                                    "直连和云端都不行：${lastError ?: "电视拒绝播放"}；地址：${CastUrlResolver.shortLabel(mediaUrl)}"
+                                }
                             )
                         }
-                        val relay = CastRelayServer.start(mediaUrl)
+                        val relay = CastRelayServer.start(mediaUrl, 0, context)
                         if (relay != null) {
+                            fallbackReason = when {
+                                ipBound -> "源地址含公网 IP 限制，已切手机本地中转"
+                                directProbe -> "电视直连不可用，已切手机中转"
+                                else -> "直连探测未通过，已切手机中转"
+                            }
                             relayStarted = true
-                            playbackUrl = relay
-                            result = DlnaCastManager.castMedia(device, relay, title, startPositionSec)
+                            delivered = tryDeliver(relay, "手机中转兜底", checkState = false)
                         }
                     }
+                    result.getOrThrow()
                 }
-                result.getOrThrow()
 
                 val active = ActiveCast(
                     deviceId = device.controlUrl,
@@ -126,6 +144,7 @@ object CastController {
                     serviceType = device.serviceType,
                     title = title,
                     mediaUrl = mediaUrl,
+                    rawUrl = effectiveRaw,
                     playbackUrl = playbackUrl,
                     relay = relayStarted,
                     mode = mode,
@@ -157,6 +176,27 @@ object CastController {
                 }
             }
         }
+    }
+
+    /**
+     * SOAP SetAVTransportURI 成功只代表电视收下了 URI；像云端代理拉 403 这类情况，
+     * 电视会在 1~3 秒内掉到 STOPPED / NO_MEDIA_PRESENT。这里短轮询一次，及时进入下一条候选路径。
+     */
+    private suspend fun verifyTvAcceptedStream(device: DlnaDevice, timeoutMs: Long = 4200L): Boolean {
+        delay(1100L)
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var lastState: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            val s = DlnaCastManager.transportState(device)?.uppercase()
+            if (s != null) {
+                lastState = s
+                if (s == "STOPPED" || s == "NO_MEDIA_PRESENT") return false
+                if (s == "PLAYING") return true
+            }
+            delay(550L)
+        }
+        // 设备不支持 GetTransportInfo（返回 null）时按 SOAP 成功处理；返回 TRANSITIONING 也继续给缓冲机会
+        return lastState == null || lastState == "TRANSITIONING" || lastState == "PLAYING"
     }
 
     suspend fun stop(context: Context) = withContext(Dispatchers.IO) {
@@ -194,6 +234,7 @@ private object CastProbe {
                 readTimeout = 3500
                 instanceFollowRedirects = true
                 requestMethod = "GET"
+                // 显式不设置 Referer/Origin，避免触发 HH 等 CDN 防盗链
                 setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36")
                 setRequestProperty("Range", "bytes=0-2047")
             }

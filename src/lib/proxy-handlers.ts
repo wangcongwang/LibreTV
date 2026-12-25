@@ -3,6 +3,7 @@ import { guardRequest, jsonError } from '@/lib/api-guard';
 import { checkLiveUrlAllowed, isValidProxyUrl } from '@/lib/ssrf';
 import { fetchWithSafeRedirects } from '@/lib/fetch-utils';
 import { rewriteM3u8, LIVE_STREAM_BASE } from '@/lib/m3u8';
+import { buildSignedProxyUrl, publicRequestOrigin, verifyProxyCastToken } from '@/lib/cast-auth';
 
 /**
  * 代理目标地址的两种传入形式：
@@ -86,8 +87,44 @@ export function decodePathTarget(encodedUrl: string): string {
  * - 未登录仅放行图片目标（豆瓣封面等），且同样受 SSRF 防护约束；
  * - m3u8 文本重写为代理地址，分片/key/map 全部经本站转发，规避上游 CORS。
  */
+/** 电视端拉流列表：每个子列表/分片/key 单独签发免 cookie 令牌，并使用绝对地址（部分电视不解析相对 URI） */
+export function rewriteTvM3u8(text: string, baseUrl: string, origin: string): string {
+  return rewriteM3u8(text, baseUrl, 0, `${origin.replace(/\/$/, '')}/api/proxy?url=`, (abs) =>
+    buildSignedProxyUrl(origin, abs)
+  );
+}
+
+/** 由服务端拉取指定 m3u8 并返回电视可直接播放的重写列表（HH 等 IP 绑定地址必须先经服务端解析/拉取） */
+export async function fetchTvM3u8Playlist(req: Request, targetUrl: string): Promise<Response> {
+  try {
+    const result = await fetchWithSafeRedirects(
+      targetUrl,
+      { headers: { 'User-Agent': UA, Accept: '*/*', 'Accept-Encoding': 'identity' } },
+      { headerTimeoutMs: 20_000 }
+    );
+    if (!result.res.ok) {
+      await result.res.body?.cancel().catch(() => {});
+      return new NextResponse(`上游播放列表返回 ${result.res.status}`, { status: 502 });
+    }
+    const text = await result.res.text();
+    const body = text.trimStart().startsWith('#EXTM3U') ? rewriteTvM3u8(text, result.finalUrl, publicRequestOrigin(req)) : text;
+    return new NextResponse(body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/vnd.apple.mpegurl',
+        'Cache-Control': 'no-store',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  } catch (err) {
+    return new NextResponse(`播放列表拉取失败: ${err instanceof Error ? err.message : '未知错误'}`, { status: 502 });
+  }
+}
+
 export async function handleProxyRequest(req: Request, targetUrl: string): Promise<Response> {
-  const guarded = guardRequest(req);
+  const url = new URL(req.url);
+  const isCastToken = verifyProxyCastToken(targetUrl, url.searchParams);
+  const guarded = isCastToken ? null : guardRequest(req);
   if (guarded && !looksLikeImageUrl(targetUrl)) return guarded;
 
   if (!isValidProxyUrl(targetUrl)) {
@@ -96,7 +133,9 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   // 不再前置 isBlockedByDNS：fetchWithSafeRedirects 会对首跳和每一跳都做
   // checkUpstreamAllowed，重复一次 dns.lookup 没有收益。被拒绝时在下方映射回 403。
 
-  const headers: Record<string, string> = { 'User-Agent': UA, Accept: '*/*' };
+  // 注意：不要给视频 CDN 伪造 Referer 为其自身域名（HH 等源会判盗链直接 403）；
+  // 默认不带 Referer/Origin，仅豆瓣图片保留白名单 Referer。
+  const headers: Record<string, string> = { 'User-Agent': UA, Accept: '*/*', 'Accept-Encoding': 'identity' };
   try {
     if (isDoubanHost(new URL(targetUrl).hostname)) {
       headers.Referer = 'https://movie.douban.com/';
@@ -106,20 +145,31 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   const range = req.headers.get('range');
   if (range) headers.Range = range;
 
+  // 客户端（电视）断开时终止上游连接；只对响应头等待限时，不对整个视频流设 8s 死线。
   let response: Response | undefined;
   let finalUrl = targetUrl;
   let lastError: unknown = null;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    // 每次尝试独立的内部 controller：首跳 header 超时中止后不会污染下一次重试
+    const attemptController = new AbortController();
+    const abortAttempt = () => attemptController.abort();
+    if (req.signal.aborted) attemptController.abort();
+    else req.signal.addEventListener('abort', abortAttempt, { once: true });
     try {
-      const result = await fetchWithSafeRedirects(targetUrl, {
-        headers,
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
+      const result = await fetchWithSafeRedirects(
+        targetUrl,
+        {
+          headers,
+          signal: attemptController.signal,
+        },
+        { headerTimeoutMs: Math.max(TIMEOUT_MS, 20_000) }
+      );
       response = result.res;
       finalUrl = result.finalUrl;
       lastError = null;
       break;
     } catch (err) {
+      req.signal.removeEventListener('abort', abortAttempt);
       lastError = err;
       // 前置 DNS 预检已移除，这里把逐跳校验的拒绝恢复成原来的 403 语义；
       // SSRF 拒绝不会因重试而改变，没必要浪费请求。
@@ -146,7 +196,10 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
   // m3u8 文本：重写为代理地址（以重定向后的最终 URL 为 base 解析相对地址）
   if (isM3u8) {
     const text = await response.text();
-    return new NextResponse(rewriteM3u8(text, finalUrl), {
+    const body = isCastToken
+      ? rewriteTvM3u8(text, finalUrl, publicRequestOrigin(req))
+      : rewriteM3u8(text, finalUrl);
+    return new NextResponse(body, {
       status: response.status,
       headers: {
         'Content-Type': 'application/vnd.apple.mpegurl',
@@ -158,7 +211,7 @@ export async function handleProxyRequest(req: Request, targetUrl: string): Promi
 
   // 其余（图片 / JSON / 分片 / key）流式透传
   const outHeaders = new Headers();
-  for (const name of ['content-type', 'accept-ranges', 'content-range', 'etag', 'last-modified']) {
+  for (const name of ['content-type', 'content-length', 'accept-ranges', 'content-range', 'etag', 'last-modified']) {
     const v = response.headers.get(name);
     if (v) outHeaders.set(name, v);
   }

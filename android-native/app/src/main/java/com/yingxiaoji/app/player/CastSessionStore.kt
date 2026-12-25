@@ -26,6 +26,7 @@ object CastSessionStore {
                 put("serviceType", cast.serviceType)
                 put("title", cast.title)
                 put("mediaUrl", cast.mediaUrl)
+                put("rawUrl", cast.rawUrl.ifBlank { cast.mediaUrl })
                 put("playbackUrl", cast.playbackUrl)
                 put("relay", cast.relay)
                 put("mode", cast.mode.value)
@@ -70,6 +71,7 @@ object CastSessionStore {
             ),
             title = json.optString("title", "正在投屏"),
             mediaUrl = mediaUrl,
+            rawUrl = json.optString("rawUrl").takeIf { it.isNotBlank() } ?: mediaUrl,
             playbackUrl = json.optString("playbackUrl", mediaUrl),
             relay = json.optBoolean("relay", false),
             mode = CastMode.from(json.optString("mode", "auto")),
