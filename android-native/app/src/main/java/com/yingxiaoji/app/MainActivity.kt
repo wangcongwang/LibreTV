@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { /* 拒绝也不影响播放，只是没有通知栏 */ }
 
     private val openMusicSignal = mutableIntStateOf(0)
+    private val updateCheckSignal = mutableIntStateOf(0)
 
     override fun onResume() {
         super.onResume()
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
         // 审核要求：进入正式页面前不联网 —— 未解锁门控且非 TV 版时跳过启动期同步
         val yxjApp = application as YingxiaojiApp
         if (TvSupport.isTvFlavor || EntryGateStore.isUnlocked(this)) {
+            updateCheckSignal.intValue++
             lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 runCatching { yxjApp.api.syncTvBoxSubscriptions(force = false) }
                 runCatching { yxjApp.musicFreeEngine.syncSubscriptions(force = false) }
@@ -241,12 +243,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // 启动后自动检查新版本：发现更新弹窗，可在线下载 APK 安装
+            // 启动后 / 回到前台 / 后台周期检查新版本：发现更新弹窗，可在线下载 APK 安装
             var updateInfo by remember { mutableStateOf<VersionInfo?>(null) }
+            var dismissedUpdateVersion by rememberSaveable { mutableStateOf("") }
+            var lastUpdateCheckAt by remember { mutableLongStateOf(0L) }
+            val updateCheckTick by updateCheckSignal
+
+            suspend fun checkUpdateIfNeeded(minIntervalMs: Long, initialDelayMs: Long = 0L) {
+                if (initialDelayMs > 0L) delay(initialDelayMs)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (lastUpdateCheckAt > 0L && now - lastUpdateCheckAt < minIntervalMs) return
+                lastUpdateCheckAt = now
+                runCatching { app.api.checkVersion() }.onSuccess { info ->
+                    if (info.hasUpdate && info.latestVersion != dismissedUpdateVersion) {
+                        updateInfo = info
+                    }
+                }
+            }
+
+            LaunchedEffect(updateCheckTick) {
+                // 首次进入正式页延迟 2.2 秒；之后每次回前台至少间隔 1 分钟再查
+                val initial = lastUpdateCheckAt == 0L
+                checkUpdateIfNeeded(
+                    minIntervalMs = if (initial) 0L else 60_000L,
+                    initialDelayMs = if (initial) 2200L else 0L
+                )
+            }
+            // 进程/前台音乐服务存活期间，每 30 分钟在后台静默检测一次
             LaunchedEffect(Unit) {
-                delay(2200)
-                runCatching { app.api.checkVersion() }
-                    .onSuccess { info -> if (info.hasUpdate) updateInfo = info }
+                while (true) {
+                    delay(30 * 60 * 1000L)
+                    checkUpdateIfNeeded(minIntervalMs = 25 * 60 * 1000L)
+                }
             }
 
             val baseDensity = LocalDensity.current
@@ -769,7 +797,14 @@ class MainActivity : ComponentActivity() {
 
                     // 发现新版本弹窗（手机版 / TV 版通用）
                     updateInfo?.let { info ->
-                        UpdateAvailableDialog(info = info, api = app.api, onDismiss = { updateInfo = null })
+                        UpdateAvailableDialog(
+                            info = info,
+                            api = app.api,
+                            onDismiss = {
+                                dismissedUpdateVersion = info.latestVersion
+                                updateInfo = null
+                            }
+                        )
                     }
 
                     // 启动页：背景跟随当前主题色，中间 120×120 透明 Logo

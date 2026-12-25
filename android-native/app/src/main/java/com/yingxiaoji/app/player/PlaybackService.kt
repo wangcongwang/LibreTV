@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -26,6 +29,23 @@ import com.yingxiaoji.app.R
 class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var notificationProvider: MusicNotificationProvider
+    private var wakeLock: PowerManager.WakeLock? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun updateWakeLock(active: Boolean) {
+        runCatching {
+            if (!active) {
+                wakeLock?.let { if (it.isHeld) it.release() }
+                return
+            }
+            if (wakeLock?.isHeld == true) return
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            val lock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "yxj:musicPlayback")
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            wakeLock = lock
+        }
+    }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -114,6 +134,7 @@ class PlaybackService : MediaSessionService() {
 
         exoPlayer.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                updateWakeLock(isPlaying || exoPlayer.playWhenReady)
                 mediaSession?.let { session ->
                     if (exoPlayer.mediaItemCount > 0) {
                         onUpdateNotification(session, isPlaying || exoPlayer.playWhenReady)
@@ -121,8 +142,23 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                updateWakeLock(playWhenReady || exoPlayer.isPlaying)
+            }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    // 播完一首：保持唤醒锁与前台通知，直接交给管理器解析下一首，避免后台被冻结导致中断
+                    mediaSession?.let { session ->
+                        if (exoPlayer.mediaItemCount > 0) {
+                            onUpdateNotification(session, true)
+                        }
+                    }
+                    mainHandler.post { onTrackEnded?.invoke() }
+                    return
+                }
                 if (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING) {
+                    updateWakeLock(exoPlayer.playWhenReady || exoPlayer.isPlaying)
                     mediaSession?.let { session ->
                         if (exoPlayer.mediaItemCount > 0) {
                             onUpdateNotification(session, exoPlayer.isPlaying || exoPlayer.playWhenReady)
@@ -148,10 +184,12 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP_FOREGROUND) {
+            updateWakeLock(false)
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+        updateWakeLock(mediaSession?.player?.playWhenReady == true || mediaSession?.player?.isPlaying == true)
         // 通过 startForegroundService 启动时立即调用 startForeground，避免 Android 12+ 前台超时异常；
         // 随后歌曲开始播放时，MediaSessionService 会通过 MusicNotificationProvider 自动刷新为带媒体控制按钮的通知。
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (mediaSession?.player?.mediaItemCount ?: 0) == 0) {
@@ -195,6 +233,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        updateWakeLock(false)
+        mainHandler.removeCallbacksAndMessages(null)
         mediaSession?.run {
             player.release()
             release()
@@ -207,6 +247,7 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_STOP_FOREGROUND = "com.yingxiaoji.app.action.STOP_MUSIC_FOREGROUND"
         var onSkipNext: (() -> Unit)? = null
         var onSkipPrev: (() -> Unit)? = null
+        var onTrackEnded: (() -> Unit)? = null
 
         fun startForeground(context: Context) {
             val intent = Intent(context, PlaybackService::class.java)

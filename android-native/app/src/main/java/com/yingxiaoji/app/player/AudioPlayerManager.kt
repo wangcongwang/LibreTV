@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.update
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 data class MusicPlayerUiState(
     val current: Track? = null,
@@ -58,6 +59,10 @@ class AudioPlayerManager(
     private var controllerReady = CompletableDeferred<MediaController>()
     private var progressJob: Job? = null
     private var playJob: Job? = null
+    private var prefetchJob: Job? = null
+    /** 预解析好的下一首（歌曲、直链），后台自动切歌时避免重新走网络解析卡住 */
+    private val prefetched = ConcurrentHashMap<String, Pair<Track, String>>()
+    private var endingGuardKey: String? = null
     private val _unavailableTrackKeys = MutableStateFlow<Set<String>>(emptySet())
     /** 本次进程内确认取不到音源的歌曲，推荐列表会据此隐藏，避免反复出现死链。 */
     val unavailableTrackKeys: StateFlow<Set<String>> = _unavailableTrackKeys.asStateFlow()
@@ -81,6 +86,7 @@ class AudioPlayerManager(
     init {
         PlaybackService.onSkipNext = { next() }
         PlaybackService.onSkipPrev = { prev() }
+        PlaybackService.onTrackEnded = { onTrackEnded() }
         notchIsland?.setCallbacks(
             onToggle = { toggle() },
             onNext = { next() },
@@ -135,9 +141,7 @@ class AudioPlayerManager(
                     }
 
                     override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_ENDED) {
-                            onTrackEnded()
-                        } else if (playbackState == Player.STATE_READY) {
+                        if (playbackState == Player.STATE_READY) {
                             _state.update {
                                 it.copy(
                                     loading = false,
@@ -404,13 +408,19 @@ class AudioPlayerManager(
             )
         }
         store.recordRecentTrack(track)
+        endingGuardKey = null
+        prefetchJob?.cancel()
 
         playJob?.cancel()
         playJob = scope.launch {
             val localFile = findLocalMusicPath(track)
+            val key = trackKey(track)
+            val cached = prefetched.remove(key)
 
             val (resolvedTrack, streamUrl) = if (localFile != null) {
                 track to Uri.fromFile(File(localFile)).toString()
+            } else if (cached != null && cached.first.favoriteKey().equals(track.favoriteKey(), ignoreCase = true)) {
+                cached
             } else {
                 resolvePlayableUrl(track)
             }
@@ -435,7 +445,10 @@ class AudioPlayerManager(
 
             val ctrl = awaitController()
             if (ctrl != null) {
-                val artwork = loadArtwork(resolvedTrack)
+                // 封面网络加载不能阻塞下一首起播：后台切歌时最多等 1.4 秒，拿不到就先用标题/歌手/封面 URL
+                val artwork = runCatching {
+                    withTimeoutOrNull(1400L) { loadArtwork(resolvedTrack) }
+                }.getOrNull()
                 val rawCover = com.yingxiaoji.app.data.catalog.MusicCatalog.trackCoverUrl(resolvedTrack)
                 val coverUriStr = api.resolveCoverUrl(rawCover)
                 val metaBuilder = MediaMetadata.Builder()
@@ -465,6 +478,7 @@ class AudioPlayerManager(
                 }
                 ctrl.play()
                 _state.update { it.copy(current = resolvedTrack, loading = false) }
+                prefetchNext(resolvedTrack)
                 notchIsland?.onFavoriteChanged(store.isFavorite(resolvedTrack))
                 notchIsland?.onProgressChanged(initialPosition, (resolvedTrack.duration ?: 0) * 1000L)
                 notchIsland?.onPlaybackChanged(resolvedTrack, true)
@@ -538,6 +552,32 @@ class AudioPlayerManager(
         }
     }
 
+    /** 当前歌曲起播后，后台顺手解析下一首直链，避免播完一首后再走网络解析导致鸿蒙/兼容环境中断 */
+    private fun prefetchNext(current: Track) {
+        prefetchJob?.cancel()
+        val st = _state.value
+        val nextTrack = nextPlayable(st.queue, current, st.playMode) ?: return
+        if (nextTrack.favoriteKey().equals(current.favoriteKey(), ignoreCase = true)) return
+        val key = trackKey(nextTrack)
+        if (prefetched.containsKey(key)) return
+        prefetchJob = scope.launch {
+            val localPath = withContext(Dispatchers.IO) { findLocalMusicPath(nextTrack) }
+            val pair = if (localPath != null) {
+                nextTrack to Uri.fromFile(File(localPath)).toString()
+            } else {
+                resolvePlayableUrl(nextTrack)
+            }
+            val url = pair.second
+            if (!url.isNullOrBlank()) {
+                while (prefetched.size >= 8) {
+                    val firstKey = prefetched.keys.firstOrNull() ?: break
+                    prefetched.remove(firstKey)
+                }
+                prefetched[key] = pair.first to url
+            }
+        }
+    }
+
     private fun handlePlaybackFailure(track: Track, reason: String) {
         markUnavailable(track)
         val queue = _state.value.queue
@@ -562,12 +602,23 @@ class AudioPlayerManager(
 
     private fun onTrackEnded() {
         val st = _state.value
-        if (st.playMode == PlayMode.REPEAT_ONE && st.current != null) {
+        val cur = st.current
+        if (cur != null && endingGuardKey == trackKey(cur)) return
+        if (cur != null) endingGuardKey = trackKey(cur)
+        if (st.playMode == PlayMode.REPEAT_ONE && cur != null) {
+            endingGuardKey = null
             seekTo(0L)
             controller?.play()
-        } else {
-            next()
+            return
         }
+        val nextTrack = nextPlayable(st.queue, cur, st.playMode)
+        if (nextTrack == null) {
+            endingGuardKey = null
+            _state.update { it.copy(playing = false) }
+            PlaybackService.stopForegroundService(context)
+            return
+        }
+        play(nextTrack, st.queue)
     }
 
     fun cyclePlayMode() {
